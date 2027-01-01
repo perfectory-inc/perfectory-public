@@ -59,15 +59,16 @@ _RARER_SURNAMES = "갈감경공국금기단맹명모목반복빈사소승시어�
 _LOT = r"[^\S\n]*(?:산\s*)?\d{1,4}(?:\s?-\s?\d{1,4})?(?![\d,.\-]|\s?[호동층세㎡%])"
 # What an office writes over the letters of a name it hides.
 _HIDDEN = "*＊ㅇ○◯〇●"
-# A name its office hides one letter of, and one it shows any part of.
-ALMOST_A_NAME = re.compile(rf"(?<![가-힣{_HIDDEN}])[{_SURNAMES}][ \t]?(?:[{_HIDDEN}][ \t]?[가-힣]|[가-힣][ \t]?[{_HIDDEN}])(?![가-힣{_HIDDEN}])")
-_PART_OF_A_NAME = re.compile(rf"(?<![가-힣{_HIDDEN}])[{_SURNAMES}][ \t]?[가-힣]?[{_HIDDEN}]{{1,3}}(?![{_HIDDEN}])[가-힣]?(?![가-힣])")
+# A name its office hides the end of: of one it hides more of, or the middle, no two letters stand together to be taken for
+# one. After a surname alone stands the rest of a whole one written apart, and the mark is not of it.
+_HALF_A_NAME = re.compile(
+    rf"(?<![가-힣{_HIDDEN}])(?<!(?<![가-힣])[{_SURNAMES}][ \t])[{_SURNAMES}][ \t]?[가-힣][{_HIDDEN}]{{1,3}}(?![{_HIDDEN}])[가-힣]?(?![가-힣])"
+)
 # A row of a list of land: a lot, what the land is, or was and is, and how much of it.
 _KINDS = "(?:전|답|대|임야?|도로?|구거?|목|목장용지|잡|잡종지|장|공장용지|하?천|유지?|제방?|과|과수원|묘지?|종|창|창고용지|주|주차장|체|공원?|수|철|학|사|광|염|양)"
 _LAND = re.compile(rf"\d\s*{_KINDS}(?:\s+{_KINDS})?\s+[\d*]")
 _IN_A_TOWN = re.compile(rf"{_HOME}(?:[ \t]*(?:[가-힣\d]+[구읍면동리가]|산?\d|\(|$)|$)")
 _A_DOOR = re.compile(r"[가-힣][로길]\s?\d|\d\s*동\s*\d+\s*호|\d\s*[가-힣]{2,}(?:아파트|빌라|맨션)|\d\s*\([가-힣]{1,5}[동리가]\d?[,)]")
-_A_LOT_IN_A_TOWN = re.compile(rf"{_HOME}[^\n\d*]*(?<=[동리가])\s?산?\s?\d")
 # How far above and below its line a day's column of names is looked for.
 NEAR_LINES = 3
 
@@ -187,13 +188,9 @@ def lives_beside_land(names: Collection[str], text: str) -> bool:
     return any(any(addresses[max(0, at - NEAR_LINES) : at + NEAR_LINES + 1]) for at, line in enumerate(lines) if said.search(line))
 
 
-def lists_homes_of_the_half_named(text: str) -> bool:
-    """Whether a list of names or of land shows a home whole beside a name it shows a part of."""
-    if ADDRESSES.search(re.sub(r"[^가-힣]", "", text)) is None and not _is_of_land(text):
-        return False
-    lines = text.split("\n")
-    homes = [_A_DOOR.search(line) is not None or _LAND.search(line) is None and _A_LOT_IN_A_TOWN.search(line) is not None for line in lines]
-    return any(any(homes[max(0, at - NEAR_LINES) : at + NEAR_LINES + 1]) for at, line in enumerate(lines) if _PART_OF_A_NAME.search(line))
+def without_the_half_named(text: str) -> str:
+    """A text without the names its office has hidden the end of: whom it hid is told to no one."""
+    return _HALF_A_NAME.sub("*", text)
 
 
 def _is_of_land(text: str) -> bool:

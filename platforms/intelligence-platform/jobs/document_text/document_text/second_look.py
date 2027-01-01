@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 
-from .person import ALMOST_A_NAME, in_a_register, is_a_company, is_a_place, lists_homes_of_the_half_named, lives_at, lives_beside_land, may_have_an_address, may_be_called
+from .person import in_a_register, is_a_company, is_a_place, lives_at, lives_beside_land, may_be_called, may_have_an_address, without_the_half_named
 
 # How sure it has to be of a word that a Korean name may be, and of any other: a foreigner's, or no name at all.
 SURE, SURE_OF_ANY = 0.5, 0.95
@@ -52,15 +52,13 @@ People = Callable[[str], list[tuple[str, float]]]
 
 def tells_of_a_life(text: str, people_in: People, is_told_everyone: bool = False) -> bool:
     """Whether a page names a person and what they pay for the place, their home or their family."""
-    # What stands beside a tenant's name in a sale's papers is the sold place's own address.
-    if in_a_register(text) or _is_let_to_one_unknown(text) or is_told_everyone and lists_homes_of_the_half_named(text):
+    text = without_the_half_named(text)
+    if in_a_register(text) or _is_let_to_one_unknown(text):
         return True
     said = re.sub(r"[^가-힣]", "", text)
     rents = _RENTS_IN_A_NOTICE if is_told_everyone else _RENTS
     is_of_a_life = any(words.search(said) for words in (rents, _FAMILY, _LIVES)) or any(words.search(text) for words in (_LET_FOR, _OF_ANOTHER))
     pays = [] if is_told_everyone else [re.sub(r"\s", "", line) for line in text.splitlines() if _is_a_tenants_row(line)]
-    if is_of_a_life and ALMOST_A_NAME.search(text):
-        return True
     if not is_of_a_life and not pays and not may_have_an_address(text):
         return False
     people = {

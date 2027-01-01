@@ -80,14 +80,28 @@ class SecondLookTest(unittest.TestCase):
         for text in ("㈜가상 대표 홍길동 합성시 합성로 12", "담당자 홍길동 합성시 합성로 12", "예금주 홍길동"):
             self.assertFalse(told(text, "홍길동", of_a_notice=True), text)
 
-    def test_a_name_shown_in_part_is_one_beside_a_whole_home(self):
+    def test_a_name_its_office_hid_a_part_of_closes_nothing_and_a_whole_one_beside_it_does(self):
+        def told(text, *names, of_a_notice=False):
+            # The model finds only what it is given, and may take what is left of a hidden name for one.
+            return second_look.tells_of_a_life(text, lambda given: [(name, 0.99) for name in ("홍길", "홍 길", *names) if name in given], of_a_notice)
+
         head = "지번 지목 성명 주소\n"
-        for text in (head + "999-1 답 홍** 합성시 가상로 12, 3동 45호", head + "999-1 답 홍ㅇ동\n합성시 가상동 3동 45호", "전입 2099.9.9. 홍*동 101호", "전입 2099.9.9. 홍길* 101호", "전입 2099.9.9. 홍〇동 101호", "전입 2099.9.9. 홍●동 101호",
-            head + "999-1 답 홍＊＊ 합성시 가상로 12",
-            "가상면 999-1 답 99 99 홍**\n합성시 가상동 12-3\n가상면 999-2 전 99 99", "999-1 9-1 도 도 9.9 9.9 국(가상부)\n999-2 전 9.9 홍** 9-9 합성아파트"):
-            self.assertTrue(told(text, of_a_notice=True), text)
-        for text in (head + "999-1 답 홍** 합성시 가상로 **, *동 ***호", head + "999-1 답 홍*동 합성시 가상동", head + "999-1 답 국(가상부) 합성시 가상로 12", "전입 2099.9.9. 홍** 101호"):
-            self.assertFalse(told(text, of_a_notice=True), text)
+        for hidden in ("홍**", "홍*동", "홍길*", "홍 길*", "홍ㅇ동", "홍〇동", "홍●동", "홍＊＊"):
+            for text, whole, closes in (
+                (f"세대주 {hidden} 전입 2099.9.9. 101호", "세대주 임꺽정 전입 2099.9.9. 102호", (False, True)),
+                (f"{hidden} 월세 101호", "임꺽정 월세 102호", (False, True)),
+                (f"임차인 보증금 월세\n1층 {hidden} 10,000,000 500,000", "2층 임꺽정 10,000,000 500,000", (False, True)),
+                (f"{head}999-1 답 {hidden} 합성시 가상로 12, 3동 45호", "999-2 답 임꺽정 합성시 가상로 13", (False, True)),
+                (f"가상면 999-1 답 99 99 {hidden}\n합성시 가상동 12-3\n가상면 999-2 전 99 99", "가상면 999-3 답 99 99 임꺽정\n합성시 가상동 12-4", (True,)),
+                (f"권리자 및 기타사항\n채무자 {hidden} 경기도 합성시 합성동 99", "채무자 임꺽정 경기도 합성시 합성동 98", (False, True)),
+            ):
+                for of_a_notice in (False, True):
+                    self.assertFalse(told(text, of_a_notice=of_a_notice), text)
+                for of_a_notice in closes:
+                    self.assertTrue(told(f"{text}\n{whole}", "임꺽정", of_a_notice=of_a_notice), text)
+        self.assertFalse(told("월세 참고\n관리상태 ○ 양호 ○ 다소양호"))
+        for whole in ("임 꺽 정*", "임꺽정*", "임꺽정 ○", "○임꺽정", "이 상 주*", "김 이수*", "김 정 주*", "김합 ○"):
+            self.assertTrue(told(f"월세 {whole}", whole.strip("*○ ")), whole)
 
     def test_a_list_of_land_that_goes_on_shows_no_home_near_a_name(self):
         land = "999-1 9-1 도 도 9.9 9.9 국(가상부)\n가상면 999-2 전 9.9 9.9 홍길동"
