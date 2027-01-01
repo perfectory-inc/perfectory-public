@@ -101,10 +101,6 @@ schema:
         physicalType: "string"
         logicalType: "string"
         required: false
-      - name: "building_title_unit_count"
-        physicalType: "int"
-        logicalType: "integer"
-        required: false
       - name: "normalization_status"
         physicalType: "string"
         logicalType: "string"
@@ -184,7 +180,6 @@ schema:
             - "building_link_input_sha256"
             - "building_link_reason"
             - "building_main_or_annex"
-            - "building_title_unit_count"
             - "normalization_status"
             - "normalization_reason"
             - "normalization_application_id"

@@ -5542,11 +5542,6 @@
           "required": false
         },
         {
-          "name": "title_unit_count",
-          "logical_type": "int",
-          "required": false
-        },
-        {
           "name": "indoor_mechanical_parking_count",
           "logical_type": "int",
           "required": false
@@ -5743,11 +5738,6 @@
         {
           "name": "building_main_or_annex",
           "logical_type": "string",
-          "required": false
-        },
-        {
-          "name": "building_title_unit_count",
-          "logical_type": "int",
           "required": false
         },
         {
