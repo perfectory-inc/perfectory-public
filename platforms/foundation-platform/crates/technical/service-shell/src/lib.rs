@@ -31,16 +31,18 @@
 
 pub mod access;
 pub mod api;
+pub mod duty;
 pub mod page;
 pub mod problem;
 pub mod request;
 pub mod run;
 
 pub use access::{
-    Caller, Door, GuestOrMember, Identities, Member, MemberEvenSuspended, Members, Public, Service,
-    SignedIn, Staff, Standing, Tokens,
+    Caller, Door, GuestOrMember, Identities, Member, MemberEvenSuspended, Members, Passes, Public,
+    Service, SignedIn, Staff, Standing, Tokens, WithPass,
 };
 pub use api::{Api, Behind};
+pub use duty::Duty;
 pub use page::{Page, PageQuery};
 pub use problem::{Bytes, Json, Path, Problem, Query, Refused, Violation};
 pub use request::RequestId;

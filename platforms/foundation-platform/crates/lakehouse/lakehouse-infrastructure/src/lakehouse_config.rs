@@ -25,6 +25,8 @@ pub enum LakehouseCatalogProvider {
     R2DataCatalog,
     /// Generic Apache Iceberg REST catalog.
     IcebergRest,
+    /// AWS Glue's Iceberg REST catalog: the task's own role signs every request, and opens the table files.
+    AwsGlue,
 }
 
 impl LakehouseCatalogProvider {
@@ -36,6 +38,7 @@ impl LakehouseCatalogProvider {
         match raw {
             "r2_data_catalog" => Ok(Self::R2DataCatalog),
             "iceberg_rest" => Ok(Self::IcebergRest),
+            "aws_glue" => Ok(Self::AwsGlue),
             other => Err(LakehouseCatalogConfigError::UnknownProvider(
                 other.to_owned(),
             )),
@@ -48,6 +51,7 @@ impl LakehouseCatalogProvider {
         match self {
             Self::R2DataCatalog => "r2_data_catalog",
             Self::IcebergRest => "iceberg_rest",
+            Self::AwsGlue => "aws_glue",
         }
     }
 }
@@ -68,7 +72,7 @@ pub struct LakehouseCatalogConfig {
 /// Which catalog, where: what every reader and writer of it shares.
 #[derive(clap::Args, Clone, Debug, Eq, PartialEq)]
 pub struct CatalogLocation {
-    /// The catalog provider (`r2_data_catalog`, `iceberg_rest`).
+    /// The catalog provider (`r2_data_catalog`, `iceberg_rest`, `aws_glue`).
     #[arg(long = "lakehouse-catalog-provider", env = PROVIDER_ENV, value_parser = provider)]
     pub provider: LakehouseCatalogProvider,
     /// The Iceberg REST catalog URI.
@@ -134,6 +138,20 @@ impl LakehouseCatalogConfig {
             warehouse: location.warehouse.clone(),
             catalog_token: token.map(str::to_owned),
         }
+    }
+
+    /// The Region of an AWS Glue catalog, read from its address (`https://glue.<region>.amazonaws.com/iceberg`):
+    /// what a request to it is signed for, and where its tables' bucket is. `None` for any other catalog.
+    #[must_use]
+    pub fn aws_region(&self) -> Option<&str> {
+        if self.provider != LakehouseCatalogProvider::AwsGlue {
+            return None;
+        }
+        self.catalog_uri
+            .strip_prefix("https://glue.")?
+            .split_once(".amazonaws.com/")
+            .map(|(region, _)| region)
+            .filter(|region| !region.is_empty() && !region.contains(['.', '/']))
     }
 
     /// The catalog with its writer token, from the environment ([`LakehouseCatalogWriterSettings`]).

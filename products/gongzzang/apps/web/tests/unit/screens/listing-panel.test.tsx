@@ -249,6 +249,22 @@ it("says when what it offers was approved, and the parking as all of the land's"
   expect(beside("땅 전체 주차")).toBeUndefined();
 });
 
+it("says of a land the zoning its listing answers, as its card does", async () => {
+  const zoned = (zone_code: string, zone_name: string) => ({ zone_code, zone_name });
+  const answers = {
+    [`/v1/parcels/by-pnu/${PNU}`]: {
+      schema_version: "1",
+      pnu: PNU,
+      characteristics: { area_m2: 330.5, road_contact: "소로한면" },
+      zonings: [zoned("UQA430", "자연녹지지역"), zoned("UQA320", "일반공업지역")],
+    },
+  };
+  open({ category: "land", spaces: [] }, { view: { zone_name: "일반공업지역" }, answers });
+  await screen.findAllByText("소로한면");
+  const [top] = screen.getAllByText("용도지역");
+  expect(top?.nextElementSibling?.textContent).toBe("일반공업지역");
+});
+
 it("calls an industry by its name, not its code", async () => {
   open(
     { spaces: [{ pnu: PNU, facilities: { industry_codes: ["011", "259"] } }] },

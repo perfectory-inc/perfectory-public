@@ -15,11 +15,11 @@ BEGIN;
 REVOKE ALL ON ALL TABLES IN SCHEMA member, listing FROM foundation_api, foundation_audit_importer,
     foundation_broker_roster, foundation_listing, foundation_listing_eraser, foundation_listing_holder,
     foundation_listing_import, foundation_member, foundation_member_erase, foundation_member_import,
-    foundation_operator_requests, foundation_publisher, foundation_staff;
+    foundation_operator_requests, foundation_publisher, foundation_reader, foundation_staff;
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA member, listing FROM foundation_api, foundation_audit_importer,
     foundation_broker_roster, foundation_listing, foundation_listing_eraser, foundation_listing_holder,
     foundation_listing_import, foundation_member, foundation_member_erase, foundation_member_import,
-    foundation_operator_requests, foundation_publisher, foundation_staff;
+    foundation_operator_requests, foundation_publisher, foundation_reader, foundation_staff;
 REVOKE ALL ON SCHEMA member, listing FROM foundation_api;
 
 GRANT INSERT ON TABLE catalog.publication_revision TO foundation_publisher;
@@ -84,8 +84,9 @@ GRANT SELECT (organization_id) ON TABLE member.deal_brokerage TO foundation_list
 -- not who they are.
 GRANT INSERT ON TABLE listing.validity_answer TO foundation_listing;
 GRANT SELECT ON TABLE member.buyer_wants TO foundation_listing;
--- The photo uploads a member asked for, counted over a day (x-listing.photo_upload).
+-- The photo uploads a member asked for, counted over a day (x-listing.photo_upload), and the photo each became.
 GRANT SELECT, INSERT ON TABLE listing.photo_upload TO foundation_listing;
+GRANT UPDATE (photo) ON TABLE listing.photo_upload TO foundation_listing;
 -- What it held in the catalog goes.
 REVOKE USAGE ON SCHEMA catalog FROM foundation_listing, foundation_listing_eraser;
 GRANT EXECUTE ON FUNCTION
@@ -133,6 +134,11 @@ GRANT INSERT ON TABLE member.listing_document, member.listing_document_look TO f
 GRANT INSERT ON TABLE member.identity_verification, member.identity_record TO foundation_member;
 -- When an account signed in or out.
 GRANT INSERT ON TABLE member.access_record TO foundation_member;
+-- A pass that opens a member's news once, within a minute: used, it is gone.
+GRANT INSERT, DELETE ON TABLE member.stream_pass TO foundation_member;
+-- The wrong passwords of a name within a minute.
+GRANT INSERT, DELETE ON TABLE member.wrong_password TO foundation_member;
+GRANT UPDATE (tries) ON TABLE member.wrong_password TO foundation_member;
 -- When a member read a notification.
 GRANT UPDATE (read_at) ON TABLE member.notification TO foundation_member;
 -- A member's request for help buying as it stands now, each of its steps, and the listings sent for it.
@@ -197,10 +203,8 @@ GRANT SELECT, DELETE ON TABLE member.contact_version, member.interest_version, m
     member.claim, member.document, member.listing_document,
     member.member_suspension, member.gongzzang_import, member.deal_request, member.conversation_message, member.alias,
     member.paper_statement, member.access_record, member.conversation_photo, member.conversation_report,
-    member.conversation_report_memo, member.saved_reply TO foundation_member_erase;
+    member.conversation_report_memo, member.saved_reply, member.conversation TO foundation_member_erase;
 GRANT UPDATE (version, status, end_reason, ended_at) ON TABLE member.deal_request TO foundation_member_erase;
--- Which messages staff wrote a member.
-GRANT SELECT ON TABLE member.conversation TO foundation_member_erase;
 -- Which reports of a message taken back wait for staff.
 GRANT SELECT ON TABLE member.conversation_report_decision TO foundation_member_erase;
 GRANT INSERT ON TABLE member.deal_request_step TO foundation_member_erase;
@@ -248,9 +252,10 @@ GRANT EXECUTE ON FUNCTION
 -- erase-owner ends a leaving owner's listings, or lets their office have its own, with a version and one audit event of
 -- source erasure (listing.erase, listing.hand_over); the version's trigger holds it to those. Deleting a closed listing
 -- once its period ends comes with its own narrow function, not a DELETE: listing.photos_past_retention names its photos
--- for the erasure run to delete first, then listing.listings_past_retention deletes it with its versions. A report
--- leaves once its own period (dispute_record) ends through listing.listing_reports_past_retention. The count of a
--- leaving member's photo uploads, and of anyone's past its day, leaves through listing.photo_uploads_ended.
+-- for the erasure run to delete first, as listing.photos_of_no_listing does those a leaving member uploaded and no
+-- listing names, then listing.listings_past_retention deletes it with its versions. A report
+-- leaves once its own period (dispute_record) ends through listing.listing_reports_past_retention. A leaving
+-- member's photo uploads, and anyone's that came to no photo in its day, leave through listing.photo_uploads_ended.
 GRANT USAGE ON SCHEMA listing TO foundation_listing_eraser;
 GRANT SELECT, INSERT ON TABLE listing.listing_version TO foundation_listing_eraser;
 GRANT SELECT, UPDATE ON TABLE listing.listing TO foundation_listing_eraser;
@@ -258,7 +263,8 @@ GRANT SELECT, UPDATE ON TABLE listing.listing TO foundation_listing_eraser;
 GRANT USAGE ON SCHEMA member TO foundation_listing_eraser;
 GRANT SELECT (member_id) ON TABLE member.acting_member TO foundation_listing_eraser;
 GRANT SELECT (organization_id) ON TABLE member.organization_open TO foundation_listing_eraser;
-GRANT EXECUTE ON FUNCTION listing.photos_past_retention(integer), listing.listings_past_retention(integer),
+GRANT EXECUTE ON FUNCTION listing.photos_past_retention(integer), listing.photos_of_no_listing(uuid[]),
+    listing.listings_past_retention(integer),
     listing.listing_reports_past_retention(integer), listing.photo_uploads_ended(uuid[]) TO foundation_listing_eraser;
 GRANT EXECUTE ON FUNCTION
     listing.audit(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean,
@@ -273,7 +279,7 @@ GRANT SELECT, INSERT ON TABLE listing.listing_version TO foundation_listing_hold
 GRANT SELECT, UPDATE ON TABLE listing.listing TO foundation_listing_holder;
 GRANT USAGE ON SCHEMA member TO foundation_listing_holder;
 GRANT SELECT ON TABLE member.organization_ending TO foundation_listing_holder;
-GRANT SELECT (organization_id, member_id, role, joined_at) ON TABLE member.membership_current TO foundation_listing_holder;
+GRANT SELECT (organization_id, member_id, kind, role, joined_at) ON TABLE member.membership_current TO foundation_listing_holder;
 GRANT SELECT ON TABLE listing.entrusted TO foundation_listing_holder;
 GRANT SELECT, INSERT ON TABLE listing.validity_notice TO foundation_listing_holder;
 GRANT EXECUTE ON FUNCTION

@@ -41,9 +41,9 @@ pub struct IndustrialComplexCatalogRow {
     pub area_m2: u64,
     /// Lifecycle status the source stated.
     pub status: Option<IndustrialComplexStatus>,
-    /// Province-level administrative code the address resolution produced.
+    /// Province-level administrative code the address source stated.
     pub sido_code: Option<String>,
-    /// City/county/district administrative code the address resolution produced.
+    /// City/county/district administrative code the address source stated.
     pub sigungu_code: Option<String>,
     /// Current name of `sido_code` in the 법정동 code table.
     pub sido_name: Option<String>,

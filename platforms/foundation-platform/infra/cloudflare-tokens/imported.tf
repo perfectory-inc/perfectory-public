@@ -5,7 +5,7 @@
 locals {
   imported = {
     "AGENCY-PUBLIC-ASSETS" = {
-      id       = "f3ebb6984afaa001d989f6e44ca3a71a"
+      id = "f3ebb6984afaa001d989f6e44ca3a71a"
       policies = [
         {
           effect = "allow"
@@ -17,7 +17,7 @@ locals {
       ]
     }
     "foundation-platform-lakehouse-catalog-reader-prod" = {
-      id       = "88ea4d13f029fd289af5b84c61807d82"
+      id = "88ea4d13f029fd289af5b84c61807d82"
       policies = [
         {
           effect = "allow"
@@ -29,7 +29,7 @@ locals {
       ]
     }
     "foundation-platform-lakehouse-catalog-writer-prod" = {
-      id       = "383e793ff3bf78142c65a4720abfe5ef"
+      id = "383e793ff3bf78142c65a4720abfe5ef"
       policies = [
         {
           effect = "allow"
@@ -43,7 +43,7 @@ locals {
       ]
     }
     "foundation-platform-lakehouse-reader-prod" = {
-      id       = "d22239e17bdf57357138809d3ea05787"
+      id = "d22239e17bdf57357138809d3ea05787"
       policies = [
         {
           effect = "allow"
@@ -54,32 +54,8 @@ locals {
         },
       ]
     }
-    "foundation-platform-postgres-recovery-reader-prod" = {
-      id       = "84f242a43c5503073cd9cb63e1f81669"
-      policies = [
-        {
-          effect = "allow"
-          groups = [
-            ["6a018a9f2fc74eb6b293b0c548f38b39", "Workers R2 Storage Bucket Item Read"],
-          ]
-          resources = jsonencode({ "com.cloudflare.edge.r2.bucket.${local.edge.account_id}_default_foundation-platform-postgres-recovery-prod" = "*" })
-        },
-      ]
-    }
-    "foundation-platform-postgres-recovery-writer-prod" = {
-      id       = "337e550e829561626bf3e9e6867def7b"
-      policies = [
-        {
-          effect = "allow"
-          groups = [
-            ["2efd5506f9c8494dacb1fa10a3e7d5b6", "Workers R2 Storage Bucket Item Write"],
-          ]
-          resources = jsonencode({ "com.cloudflare.edge.r2.bucket.${local.edge.account_id}_default_foundation-platform-postgres-recovery-prod" = "*" })
-        },
-      ]
-    }
     "foundation-platform-tile-derivatives-reader-prod" = {
-      id       = "998b5d761c393ddbf9a556ff2f7735c4"
+      id = "998b5d761c393ddbf9a556ff2f7735c4"
       policies = [
         {
           effect = "allow"
@@ -91,7 +67,7 @@ locals {
       ]
     }
     "perfectory-ci-sccache-read" = {
-      id       = "a9d24fb63118a0cbb3a055a166a3900d"
+      id = "a9d24fb63118a0cbb3a055a166a3900d"
       policies = [
         {
           effect = "allow"
@@ -103,7 +79,7 @@ locals {
       ]
     }
     "perfectory-ci-sccache-write" = {
-      id       = "5cef9125e6fb0d3514415ec659bf40ac"
+      id = "5cef9125e6fb0d3514415ec659bf40ac"
       policies = [
         {
           effect = "allow"
@@ -115,7 +91,7 @@ locals {
       ]
     }
     "perfectory-ci-tofu-state" = {
-      id       = "08bee3dd14ac023b9145f1b78ffbc9ba"
+      id = "08bee3dd14ac023b9145f1b78ffbc9ba"
       policies = [
         {
           effect = "allow"
@@ -127,7 +103,7 @@ locals {
       ]
     }
     "perfectory-ci-workers-deploy" = {
-      id       = "ce743fb834dcf8c649c4fbda6c3a5cbf"
+      id = "ce743fb834dcf8c649c4fbda6c3a5cbf"
       policies = [
         {
           effect = "allow"
@@ -151,7 +127,7 @@ locals {
     # The Lakekeeper canary's (aws-platform ci.canary, its value in the old dev rig's slot): account-wide R2, as
     # Lakekeeper vends R2 credentials only from an account token. Named for what uses it (was perfectory-lakekeeper-dev).
     "perfectory-ci-lakekeeper-canary" = {
-      id       = "30c76e85c70b3f4ac6cf97e4a3ce3699"
+      id = "30c76e85c70b3f4ac6cf97e4a3ce3699"
       policies = [
         {
           effect = "allow"
@@ -165,7 +141,7 @@ locals {
       ]
     }
     "perfectory-lakekeeper-prod" = {
-      id       = "b41ee39a3e42eee35f3c5ba426a7b31f"
+      id = "b41ee39a3e42eee35f3c5ba426a7b31f"
       policies = [
         {
           effect = "allow"
@@ -179,7 +155,7 @@ locals {
       ]
     }
     "perfectory-r2-vend-prod" = {
-      id       = "ba5d8fcb0dcc6921c64744590713e2f8"
+      id = "ba5d8fcb0dcc6921c64744590713e2f8"
       policies = [
         {
           effect = "allow"
@@ -193,7 +169,7 @@ locals {
       ]
     }
     "resource-center-derivatives-reader-prod" = {
-      id       = "a6abd2e31e4b6203015a49d04ed9f2c9"
+      id = "a6abd2e31e4b6203015a49d04ed9f2c9"
       policies = [
         {
           effect = "allow"
@@ -205,7 +181,7 @@ locals {
       ]
     }
     "resource-center-derivatives-writer-prod" = {
-      id       = "198c058d7c7a0f5512b83aae8f3cea2b"
+      id = "198c058d7c7a0f5512b83aae8f3cea2b"
       policies = [
         {
           effect = "allow"
@@ -218,7 +194,7 @@ locals {
       ]
     }
     "resource-center-originals-reader-prod" = {
-      id       = "929d8af4231521afc3c8f04f34160ccf"
+      id = "929d8af4231521afc3c8f04f34160ccf"
       policies = [
         {
           effect = "allow"
@@ -230,7 +206,7 @@ locals {
       ]
     }
     "resource-center-originals-writer-prod" = {
-      id       = "c3b2aedbeb967ab212ca91d1056e11c3"
+      id = "c3b2aedbeb967ab212ca91d1056e11c3"
       policies = [
         {
           effect = "allow"

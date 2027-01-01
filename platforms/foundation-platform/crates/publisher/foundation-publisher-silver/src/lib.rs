@@ -134,6 +134,7 @@ pub mod parcel_registry_stage;
 pub mod parcel_shape;
 /// The door of the place: where a number a source wrote becomes the place that holds it.
 pub mod place_door;
+pub mod place_files_stage;
 /// When the rows a table put on places are asked about again.
 pub mod place_follow;
 /// The parcel place ids every kind row carries, by one rule.
@@ -161,6 +162,7 @@ pub mod parcel_boundary_served_stage;
 
 /// The one place-identity resolver every parcel source calls at ingestion.
 pub mod place_identity_stage;
+pub mod place_named;
 /// Each shared read part against a recording catalog with its jobs' lists.
 #[cfg(test)]
 mod shared_read_parts;

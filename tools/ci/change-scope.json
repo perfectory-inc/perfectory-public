@@ -78,11 +78,13 @@
       "platforms/foundation-platform/generated/openapi/listing.v1.json",
       "platforms/foundation-platform/generated/openapi/member.v1.json",
       "platforms/foundation-platform/infra/**",
+      "platforms/foundation-platform/jobs/platform.definition.json",
       "platforms/foundation-platform/orchestration/foundation_dagster/privacy.py",
       "platforms/foundation-platform/orchestration/foundation_dagster/restore_sign_in.py",
       "platforms/foundation-platform/orchestration/foundation_dagster/restore_validation.py",
       "platforms/foundation-platform/orchestration/foundation_dagster/tile_edge.py",
       "platforms/foundation-platform/scripts/ops/by-pnu-edge-probe.py",
+      "platforms/foundation-platform/services/edge-worker/visitor-address.mjs",
       "platforms/foundation-platform/services/foundation-by-pnu-gateway/src/documents.json",
       "platforms/foundation-platform/services/foundation-by-pnu-gateway/src/originals.json",
       "platforms/identity-platform/config/**",
@@ -193,6 +195,18 @@
       "reaches": "platforms/foundation-platform",
       "main_only": true,
       "database_tests": "platforms/foundation-platform"
+    },
+    "foundation-db-before": {
+      "workflow": "ci.yml",
+      "paths": [
+        "platforms/foundation-platform/migrations/**",
+        "platforms/foundation-platform/infra/aws-base/*.sql",
+        "platforms/foundation-platform/infra/compose/*.sql",
+        "tools/xtask/**",
+        ".cargo/config.toml",
+        "rust-toolchain.toml"
+      ],
+      "branch_only": true
     },
     "foundation-dagster": {
       "workflow": "ci.yml",

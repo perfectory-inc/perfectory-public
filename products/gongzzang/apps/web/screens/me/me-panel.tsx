@@ -180,7 +180,7 @@ function Settings({
 /** 로그아웃, 모든 기기에서 로그아웃, 탈퇴. */
 function Ways(): React.ReactElement {
   const t = useTranslations("me.out");
-  const { logOut } = useLogOut();
+  const { sending, logOut } = useLogOut();
   const [asking, setAsking] = useState(false);
   const everywhere = useMutation({
     mutationFn: signOutEverywhere,
@@ -188,7 +188,7 @@ function Ways(): React.ReactElement {
   });
   return (
     <Stack row wrap gap="16">
-      <TextButton size="body-small" color="neutral" onPress={() => logOut()}>
+      <TextButton size="body-small" color="neutral" disabled={sending} onPress={() => logOut()}>
         {t("here")}
       </TextButton>
       <TextButton size="body-small" color="neutral" onPress={() => setAsking(true)}>

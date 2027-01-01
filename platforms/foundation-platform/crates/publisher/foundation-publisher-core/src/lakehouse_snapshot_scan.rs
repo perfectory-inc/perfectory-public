@@ -25,6 +25,7 @@ use std::{
     ops::Range,
 };
 
+use crate::lakehouse_catalog::CatalogAccess;
 use anyhow::{ensure, Context};
 use async_trait::async_trait;
 use foundation_outbox::{object_storage::R2ObjectStorageConfig, R2ObjectStorage};
@@ -83,17 +84,17 @@ pub trait LakehouseByteReader: Send + Sync {
     async fn read_range(&self, location: &str, range: Range<u64>) -> anyhow::Result<Vec<u8>>;
 }
 
-/// Reads one table's files with the credential the catalog vends for it on load:
-/// in Lakekeeper mode a lane's own key pair reaches its Bronze prefixes only, never `tables/`
+/// Reads one table's files with what the catalog's connection gives for it on load, a vended credential or the
+/// task's role: in Lakekeeper mode a lane's own key pair reaches its Bronze prefixes only, never `tables/`
 /// (W129: the by-PNU bake on AWS). iceberg-rust's `FileIO` of the loaded table.
 pub struct TableFileReader {
     file_io: iceberg::io::FileIO,
 }
 
-/// The reader of one table's files: the table's vended credential in Lakekeeper mode, the
-/// lakehouse key pair on the current catalog.
+/// The reader of one table's files: the table's vended credential in Lakekeeper mode, the task's role at AWS
+/// Glue, the lakehouse key pair on the current catalog.
 pub enum TableReader {
-    /// Lakekeeper mode.
+    /// Lakekeeper mode, and AWS Glue.
     Vended(TableFileReader),
     /// The current catalog.
     Keys(LakehouseObjectReader),
@@ -106,10 +107,10 @@ impl TableReader {
     /// Returns a missing setting, and the catalog's refusal to load the table.
     pub async fn for_table(table_name: lakehouse_domain::TableName) -> anyhow::Result<Self> {
         let settings = crate::lakehouse_catalog::CatalogSettings::reader_from_env()?;
-        if settings.client.is_none() {
+        if matches!(settings.access(), CatalogAccess::Token) {
             return Ok(Self::Keys(LakehouseObjectReader::from_env()?));
         }
-        let catalog = crate::lakehouse_rest_catalog::open(settings.properties(&[])).await?;
+        let (catalog, _) = settings.open(&[]).await?;
         let table = catalog
             .load_table(&crate::lakehouse_catalog::table_ident(table_name)?)
             .await
@@ -429,53 +430,6 @@ pub async fn scan_snapshot_rows_kept(
     max_kept: Option<usize>,
     prefix: Option<KeptPrefix<'_>>,
 ) -> anyhow::Result<ScannedRows> {
-    Ok(scan_rows(
-        contract,
-        lakehouse,
-        snapshot,
-        keep,
-        max_kept,
-        prefix,
-        |_| true,
-    )
-    .await?
-    .0)
-}
-
-/// Decodes the live rows of the snapshot's data files `read_file` accepts, retaining only rows
-/// `keep` accepts, and returns them with the path of every data file the snapshot holds.
-///
-/// The incremental read of an append-only table (Iceberg's own `IncrementalAppendScan`, Spark's
-/// `start-snapshot-id`): a reader that keeps the paths it has read passes `read_file` as "not read
-/// before" and decodes only the files committed since, without a column filter that depends on
-/// manifest statistics. A file it skips is counted as skipped, so [`ScannedRows::ensure_complete`]
-/// still accounts for every row of the snapshot. A compaction that rewrites old rows into a new
-/// file makes that file new: its rows are read again, never lost.
-///
-/// # Errors
-/// Returns an error when a manifest or a data file cannot be read or decoded.
-pub async fn scan_snapshot_rows_in_files(
-    contract: &LakehouseTableContract,
-    lakehouse: &impl LakehouseByteReader,
-    snapshot: &IcebergSnapshotManifestList,
-    keep: impl Fn(&JsonMap<String, JsonValue>) -> bool,
-    read_file: impl Fn(&str) -> bool,
-) -> anyhow::Result<(ScannedRows, Vec<String>)> {
-    scan_rows(contract, lakehouse, snapshot, keep, None, None, |file| {
-        read_file(file.file_path.as_str())
-    })
-    .await
-}
-
-async fn scan_rows(
-    contract: &LakehouseTableContract,
-    lakehouse: &impl LakehouseByteReader,
-    snapshot: &IcebergSnapshotManifestList,
-    keep: impl Fn(&JsonMap<String, JsonValue>) -> bool,
-    max_kept: Option<usize>,
-    prefix: Option<KeptPrefix<'_>>,
-    read_file: impl Fn(&iceberg_scan::ScannedDataFile) -> bool,
-) -> anyhow::Result<(ScannedRows, Vec<String>)> {
     if let Some(prefix) = prefix {
         for name in std::iter::once(prefix.column).chain(prefix.null_falls_back_to) {
             ensure!(
@@ -501,17 +455,13 @@ async fn scan_rows(
         range_requests: 0,
         keep_limit_exceeded: false,
     };
-    let paths = data_files
-        .iter()
-        .map(|file| file.file_path.clone())
-        .collect::<Vec<_>>();
     let mut read = Vec::with_capacity(data_files.len());
     for data_file in &data_files {
         scanned.manifest_record_count = scanned
             .manifest_record_count
             .checked_add(data_file.record_count)
             .context("manifest record count overflow")?;
-        if prefix.is_some_and(|prefix| data_file.excludes_kept(&prefix)) || !read_file(data_file) {
+        if prefix.is_some_and(|prefix| data_file.excludes_kept(&prefix)) {
             scanned.skipped_data_file_count += 1;
             scanned.skipped_record_count = scanned
                 .skipped_record_count
@@ -579,7 +529,7 @@ async fn scan_rows(
             .context("range request count overflow")?;
         if past_limit {
             scanned.keep_limit_exceeded = true;
-            return Ok((scanned, paths));
+            return Ok(scanned);
         }
     }
     tracing::info!(
@@ -590,7 +540,7 @@ async fn scan_rows(
         range_requests = scanned.range_requests,
         "read the data files by byte range"
     );
-    Ok((scanned, paths))
+    Ok(scanned)
 }
 
 /// Appends `row` when `keep` accepts it and `rows` holds fewer than `max_kept`; a row `keep`

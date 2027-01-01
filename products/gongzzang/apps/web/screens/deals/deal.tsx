@@ -1,8 +1,10 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
+import { formatDay } from "@perfectory/korean";
 import type {
   DealAnswer,
+  DealListing,
   DealNotice,
   DealRequest,
   DealRequestDetail,
@@ -29,7 +31,6 @@ import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { formatDay } from "@/lib/data/business";
 import { dealNoticeQuery, dealQuery, useDealAct, useSeeDeal } from "@/lib/data/deals";
 import type { MyListing } from "@/lib/listings/mutations";
 import { useDealPrice } from "@/lib/listings/price";
@@ -95,8 +96,14 @@ function Open({
   const sold = useSold(request);
   const [asking, setAsking] = useState<Asking | null>(null);
   useSeeDeal(id, request.new_listings);
+  // 누른 답은 서비스의 답이 오기 전에 보여요. 거절되면 전의 답으로 돌아가고 이유가 나와요.
+  const sentTo = ({ listing_id }: DealListing): DealAnswer | undefined => {
+    const now = act.isPending ? act.variables : undefined;
+    if (now?.do === "answer" && now.listing_id === listing_id) return now.answer;
+    return now?.do === "entrust" && now.listing_id === listing_id ? "broker" : undefined;
+  };
   const stop = () => setAsking({ stop: true });
-  const askOf = useAsk(request, notice, () => setAsking(null), act.mutate);
+  const askOf = useAsk(request, notice, () => setAsking(null), act);
   const steps = live && <Steps of={request} />;
   const form = buy ? ROUTES.me.help : ROUTES.me.agent;
 
@@ -126,7 +133,7 @@ function Open({
       </PanelSection>
       {buy && live && (
         <Received
-          listings={listings}
+          listings={listings.map((each) => ({ ...each, answer: sentTo(each) ?? each.answer }))}
           open={open}
           busy={act.isPending}
           onAnswer={(listing_id, answer) => act.mutate({ do: "answer", listing_id, answer })}
@@ -397,7 +404,7 @@ function useAsk(
   { side, contract }: DealRequest,
   notice: DealNotice | null | undefined,
   onClose: () => void,
-  act: ReturnType<typeof useDealAct>["mutate"],
+  { mutate: act, isPending }: ReturnType<typeof useDealAct>,
 ): (asking: Asking) => PanelProps["ask"] {
   const t = useTranslations("deals.deal");
   const how = useTranslations("deals.how");
@@ -414,10 +421,8 @@ function useAsk(
             <Button
               block
               size="l"
-              onPress={() => {
-                act({ do: "end" });
-                onClose();
-              }}
+              loading={isPending}
+              onPress={() => act({ do: "end" }, { onSettled: onClose })}
             >
               {t(`stop.${side}`)}
             </Button>

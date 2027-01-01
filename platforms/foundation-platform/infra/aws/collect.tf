@@ -30,7 +30,7 @@ locals {
   lane_prefixes = jsondecode(file("${path.module}/../../config/collect-lane-prefixes.v1.json")).lanes
   # All a lane writes: a by-PNU bake also its lane's gate sample, which the edge probe reads.
   lane_writes = { for id, lane in local.collect.lanes : id => concat(local.lane_prefixes[id].write_prefixes,
-    ["${local.collect.state_prefix}${id}/"], lane.command == "run-by-pnu-bake" ? ["${local.gate_samples}${lane.environment.LANE}/"] : []) }
+  ["${local.collect.state_prefix}${id}/"], lane.command == "run-by-pnu-bake" ? ["${local.gate_samples}${lane.environment.LANE}/"] : []) }
   # Which of them are in the work store (contract collect.work_store.prefixes), where the run's own role reaches them
   # (lane_work), and which are on R2.
   in_work_store = { for prefix in distinct(flatten([values(local.lane_writes), [for lane in values(local.lane_prefixes) : lane.read_prefixes]])) :
@@ -375,8 +375,9 @@ data "aws_iam_policy_document" "lane_work" {
 }
 
 data "aws_iam_policy_document" "lane" {
-  for_each                = local.collect.lanes
-  source_policy_documents = [data.aws_iam_policy_document.lane_work[each.key].json]
+  for_each = local.collect.lanes
+  source_policy_documents = concat([data.aws_iam_policy_document.lane_work[each.key].json],
+  [for id, tables in data.aws_iam_policy_document.lane_tables : tables.json if id == each.key])
   statement {
     sid       = "AskTheVendorForThisLane"
     actions   = ["lambda:InvokeFunction"]

@@ -4,7 +4,7 @@ import { PlatformError } from "@perfectory/platform";
 import { onlineManager, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { publicRead } from "@/lib/http/public-read";
+import { publicRead, ReadError } from "@/lib/http/public-read";
 import { useKeptText } from "@/lib/kept-text";
 import { makeQueryClient } from "@/lib/query";
 
@@ -39,6 +39,8 @@ it("인터넷이 끊겨 있으면 바로 못 읽었다고 하고, 이어지면 �
 
 it.each([
   ["한 번 못 읽은 것은 다시 읽어 봐요", new PlatformError(502, undefined, {}), 2],
+  ["거절한 것은 다시 물어도 같아요", new ReadError("parcel", 403), 1],
+  ["너무 잦다고 한 것은 조금 뒤에 다시 물어요", new ReadError("parcel", 429), 2],
   ["우리 서버가 오래 기다린 것은 또 기다리지 않아요", new PlatformError(504, undefined, {}), 1],
   ["공개 자료를 오래 기다린 것도 그래요", LATE, 1],
 ])("%s", async (_, error, times) => {

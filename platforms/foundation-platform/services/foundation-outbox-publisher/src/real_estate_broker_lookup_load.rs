@@ -128,6 +128,11 @@ struct ChangedKey {
 }
 
 #[derive(Deserialize)]
+struct NewestFile {
+    file: Option<String>,
+}
+
+#[derive(Deserialize)]
 struct OfficeRow {
     sigungu_code: String,
     registration_no: String,
@@ -289,6 +294,19 @@ fn changed_offices(
         keys.insert((row.sigungu_code, row.registration_no));
     }
     Ok((keys, newest))
+}
+
+/// The newest file the table holds rows of (`source_snapshot_id`, the file's date).
+fn newest_file(reader: &LakehouseReader, pinned: &Pinned) -> anyhow::Result<String> {
+    let sql = format!(
+        "SELECT max(source_snapshot_id) AS file FROM {}",
+        pinned.source()?
+    );
+    reader
+        .rows::<NewestFile>(&sql)?
+        .pop()
+        .and_then(|row| row.file)
+        .with_context(|| format!("{} has no rows", pinned.contract.table_name))
 }
 
 /// The current rows of `keys`, a chunk of keys per query; every office when `all`.
@@ -664,6 +682,7 @@ pub async fn run() -> anyhow::Result<()> {
     let member_watermark = member_newest
         .or_else(|| last.as_ref().map(|(_, member)| member.clone()))
         .context("silver.real_estate_broker_member has no rows")?;
+    let office_file = newest_file(&reader, &office)?;
     // A batch before the last carries the watermarks the load started from: a run stopped after it
     // reads the same changes again and skips the offices it committed (`resumed`).
     let (start_office, start_member) = last
@@ -709,6 +728,7 @@ pub async fn run() -> anyhow::Result<()> {
                 &start_member
             },
             place_inputs: &places.inputs,
+            office_file: &office_file,
             changed: batch,
             office_lines: &office_lines,
             member_lines: &member_lines,
@@ -930,6 +950,7 @@ struct Load<'a> {
     office_watermark: &'a str,
     member_watermark: &'a str,
     place_inputs: &'a str,
+    office_file: &'a str,
     changed: &'a [&'a OfficeKey],
     office_lines: &'a [String],
     member_lines: &'a [String],
@@ -1006,8 +1027,8 @@ async fn write_load(conn: &mut PgConnection, load: &Load<'_>) -> anyhow::Result<
     sqlx::query(
         "INSERT INTO member.real_estate_broker_lookup_load
              (id, office_snapshot_id, member_snapshot_id, office_watermark, member_watermark,
-              changed_offices, inserted_rows, retired_rows, completes_load, place_inputs)
-         OVERRIDING SYSTEM VALUE VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
+              changed_offices, inserted_rows, retired_rows, completes_load, place_inputs, office_file)
+         OVERRIDING SYSTEM VALUE VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
     )
     .bind(load_id)
     .bind(load.office.snapshot_id)
@@ -1019,6 +1040,7 @@ async fn write_load(conn: &mut PgConnection, load: &Load<'_>) -> anyhow::Result<
     .bind(i32::try_from(retired)?)
     .bind(load.completes)
     .bind(load.place_inputs)
+    .bind(load.office_file)
     .execute(&mut *tx)
     .await?;
     if load.completes {
@@ -1118,6 +1140,7 @@ mod tests {
                 office_watermark: "2099-01-02 00:00:00",
                 member_watermark: "2099-01-02 00:00:00",
                 place_inputs: "titles=2",
+                office_file: "SYNTHETIC-2",
                 changed: &[&("99009".to_owned(), "99001-1".to_owned())],
                 office_lines: &office_lines,
                 member_lines: &[],
@@ -1129,6 +1152,12 @@ mod tests {
             assert_eq!(write_load(&mut conn, &load).await?.1, 1);
             let after = last_completed(&mut conn).await?.context("the load")?;
             assert_eq!((after.0, after.3.as_deref()), (4, Some("titles=2")));
+            let file: Option<String> = sqlx::query_scalar(
+                "SELECT office_file FROM member.real_estate_broker_lookup_load WHERE id = 4",
+            )
+            .fetch_one(&mut *conn)
+            .await?;
+            assert_eq!(file.as_deref(), Some("SYNTHETIC-2"));
             let places = roster_places(&mut conn).await?;
             assert_eq!(
                 places.get(&("99999".to_owned(), "99999-2026-00001".to_owned())),

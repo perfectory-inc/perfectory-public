@@ -110,6 +110,7 @@ LAKEKEEPER = PLATFORM_ROOT / "config" / "lakekeeper-declaration.v1.json"
 LANE_PREFIXES = PLATFORM_ROOT / "config" / "collect-lane-prefixes.v1.json"  # each lane's R2 prefixes (generated)
 LAKEKEEPER_CONTRACT = PLATFORM_ROOT / "config" / "lakekeeper-prod.contract.json"
 CONTRACTS = PLATFORM_ROOT / "generated" / "data-contracts"
+SERVING_EDITION = "serving/edition.json"  # names the files of every dataset an edition has (foundation-serving-files)
 PUBLISHER = "foundation-outbox-publisher"
 MATERIALIZES = "changed"
 # A rule ended the run (a provider's block or refusal, or every planned API parked until its quota's reset;
@@ -418,7 +419,8 @@ def producers(job_id, platform=None, job_list=None, declaration=None):
     only where the Bronze slugs their edges name meet (feeds_through), or that write a Bronze prefix it reads
     (contract `write_prefixes` and `read_prefixes`: the graph draws a source's Bronze and its Silver as one node, so a
     load and its own collector carry the same edge and the graph alone named no producer of
-    legal_dong_code_snapshot_silver, nor the own collector of three more loads; W147, 2026-12-16); and the loads here
+    legal_dong_code_snapshot_silver, nor the own collector of three more loads; W147, 2026-12-16); the loads here that
+    write files of an edition (SERVING_EDITION) it reads, as the lane that puts one in service does; and the loads here
     that write a table it reads as an input (input_tables; the declaration's write grants are each table's one owner),
     so a load starts after the load it reads, not beside it (W135, coordinator 2026-12-09)."""
     platform = platform or contract()
@@ -437,18 +439,36 @@ def producers(job_id, platform=None, job_list=None, declaration=None):
     reads = platform["collect"]["lanes"].get(job_id, {}).get("read_prefixes", [])
 
     def writes_what_it_reads(other):
-        return any(read.startswith(write) or write.startswith(read)
-                   for read in reads for write in here[other].get("write_prefixes", []))
+        writes = here[other].get("write_prefixes", [])
+        return (not started_by_inputs(here[other]) or SERVING_EDITION in writes) and any(
+            read.startswith(write) or write.startswith(read) for read in reads for write in writes)
 
-    collectors = {other for other in here if other != job_id and other in by_id and not started_by_inputs(here[other])
-                  and (feeds(other) or writes_what_it_reads(other))}
+    before = {other for other in here if other != job_id and other in by_id
+              and (writes_what_it_reads(other) or not started_by_inputs(here[other]) and feeds(other))}
     if job_id not in here:
-        return sorted(collectors)
+        return sorted(before)
     declaration = declaration or lakekeeper_declaration()
     owners = table_owners(here, declaration)
     loads = {owners[table] for table in input_tables(job_id, here[job_id], declaration, job_list)
              if owners.get(table, job_id) != job_id}
-    return sorted(collectors | loads)
+    return sorted(before | loads)
+
+
+def bronze_read(job_id, other, platform=None):
+    """The Bronze sources lane `other` lands that lane `job_id` reads, by the prefixes each is granted (the contract's
+    `write_prefixes` and `read_prefixes`): a run reads no other. None when `job_id` is granted no prefix, so what it reads
+    of them is not known."""
+    lanes = (platform or contract())["collect"]["lanes"]
+    reads = lanes[job_id].get("read_prefixes", [])
+    if not reads:
+        return None
+    return [source for source in bronze_written(lanes[other])
+            if any(f"{source}/".startswith(read) or read.startswith(f"{source}/") for read in reads)]
+
+
+def bronze_written(lane):
+    """The Bronze sources a lane lands, as the first two parts of their objects' keys (`bronze/source=<slug>`)."""
+    return sorted(prefix.rstrip("/") for prefix in lane.get("write_prefixes", []) if prefix.startswith("bronze/source="))
 
 
 # An edge the graph has switched off (its `status`, as scripts/catalog/declared_definitions.py DISABLED): its code
@@ -939,13 +959,24 @@ def client_parameters(catalog_name, principal):
             **{field: f"/{catalog_name}/catalog/{field}" for field in CATALOG_FIELDS}}
 
 
+def glue_client(platform):
+    """{env name: value} of a run whose tables are at AWS Glue's catalog, where its task's role is all it is known by."""
+    return {env_name("LAKEHOUSE_CATALOG_PROVIDER"): "aws_glue",
+            env_name("LAKEHOUSE_CATALOG_URI"): f"https://glue.{platform['region']}.amazonaws.com/iceberg",
+            env_name("LAKEHOUSE_WAREHOUSE"): platform["account"]["id"]}
+
+
 def catalog_client(parameters, job_id, declaration=None, catalog=None):
     """{env name: value} of the lane's Lakekeeper client, read by `parameters` (an SSM client) in one GetParameters,
     or {} for a lane that holds no grant: the publisher is then in Lakekeeper mode (lakehouse_catalog::CatalogSettings).
     NotReady names the fields that are not there yet (an apply that has not written them). `job_id` may be the checks'
-    reader principal (contract checks.catalog_principal), which selects every declared table."""
+    reader principal (contract checks.catalog_principal), which selects every declared table. A lane whose tables are at
+    AWS Glue (contract lakehouse.glue_lanes) asks for none (glue_client)."""
+    platform = contract()
+    if job_id in platform["lakehouse"]["glue_lanes"]:
+        return glue_client(platform)
     declaration = declaration or lakekeeper_declaration()
-    if job_id not in declaration["lanes"] and job_id != contract()["checks"]["catalog_principal"]:
+    if job_id not in declaration["lanes"] and job_id != platform["checks"]["catalog_principal"]:
         return {}
     catalog = catalog or json.loads(LAKEKEEPER_CONTRACT.read_text(encoding="utf-8"))
     names = client_parameters(catalog["name"], job_id)

@@ -5,7 +5,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { ProgressBar } from "react-aria-components/ProgressBar";
 import { cls } from "../cls";
 import { useEscape } from "./escape";
-import { useReturnFocus } from "./focus";
+import { useNextQuestion, useReturnFocus } from "./focus";
 import { IconButton } from "./IconButton";
 import { watchKeyboard } from "./keyboard";
 import { PanelAsk, type PanelQuestion } from "./PanelAsk";
@@ -66,6 +66,7 @@ export function Panel<Sort extends string>(props: PanelProps<Sort>) {
   useEscape(open, props.ask?.onClose ?? props.onBack ?? props.onClose);
 
   useReturnFocus(open, box);
+  useNextQuestion(open, box);
   useEffect(watchKeyboard, []);
   useEffect(() => {
     if (!here && !shown) gone?.();

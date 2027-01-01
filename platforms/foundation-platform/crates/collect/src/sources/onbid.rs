@@ -174,7 +174,7 @@ impl Api {
             return Ok(line);
         };
         let store = out.media.context("there is no store for the media")?;
-        Ok(media.stored(&line, store).await.unwrap_or(line))
+        Ok(media.stored(&line, &out.seen, store).await.unwrap_or(line))
     }
 }
 
@@ -215,6 +215,9 @@ impl Source for Api {
         }
         if !lines.is_empty() {
             out.answers(&lines, Whole::body()).await?;
+        }
+        if let Some(media) = &self.media {
+            println!("onbid files: {}", media.became());
         }
         failed.pop().map_or(Ok(()), Err)
     }
@@ -562,7 +565,7 @@ fn told_bid_infos(_seen: &Seen, lines: Lines<'_>) -> anyhow::Result<BTreeMap<Str
     Ok(items)
 }
 
-/// The details by the number they were asked with, whole once every file they name is stored.
+/// The details by the number they were asked with, whole once every file they name is stored; and those files.
 fn told_details(
     seen: &Seen,
     lines: Lines<'_>,
@@ -572,6 +575,7 @@ fn told_details(
     let mut details = BTreeMap::new();
     for line in lines {
         let line = line?;
+        details.extend(media::told_files(&line));
         let whole = match contract.answered(&line) {
             Some(Answer::Rows { items, .. }) => {
                 items.iter().all(|item| contract.media.all_stored(item))
@@ -580,7 +584,13 @@ fn told_details(
             Some(Answer::QuotaRefused) | None => continue,
         };
         if let Some(name) = line["request"][number].as_str() {
-            details.insert(name.to_owned(), said(seen, name, whole));
+            let said = if whole || media::kept_every_kind(&line) {
+                said(seen, name, whole)
+            } else {
+                // No ask: what it lacks is what that collector did not store.
+                format!("{NOT_WHOLE}0")
+            };
+            details.insert(name.to_owned(), said);
         }
     }
     Ok(details)

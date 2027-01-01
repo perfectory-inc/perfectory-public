@@ -6,7 +6,7 @@
 
 use std::path::Path;
 
-use anyhow::{bail, ensure, Context};
+use anyhow::{ensure, Context};
 use foundation_outbox::errors::PublishError;
 use foundation_outbox::object_storage::{
     ByteStream, ObjectStorageStreamingService, ObjectWriteMode, R2KeyNamespace,
@@ -212,16 +212,6 @@ fn validate_bucket(bucket: &str) -> anyhow::Result<()> {
         bucket.contains("tile") || bucket.contains("derivative"),
         "{BUCKET} must be a dedicated tile-derivative bucket"
     );
-    for protected in [
-        "foundation-platform-lakehouse-prod",
-        "gongzzang-lakehouse-prod",
-        "agency-public-assets",
-        "dawneer-lakehouse-prod",
-    ] {
-        if bucket == protected {
-            bail!("{BUCKET} may not target protected bucket {protected}");
-        }
-    }
     Ok(())
 }
 

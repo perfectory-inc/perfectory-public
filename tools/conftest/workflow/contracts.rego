@@ -109,11 +109,12 @@ codeql_trigger(document) if {
 
 # After each release of main, by hand, and on a schedule: cloudflare-apply.yml applies the edge
 # stacks after the same release build and plans them daily to tell drift; W123o's CI-health reports (main-health.yml,
-# security-alerts.yml) run after it because GitHub runs this repository's schedules about once a day.
+# security-alerts.yml) run after it because GitHub runs this repository's schedules about once a day. By hand it
+# takes nothing but the release aws-apply.yml puts the services back on.
 after_release_trigger(document) if {
 	trigger_names(document) == {"workflow_run", "schedule", "workflow_dispatch"}
 	triggers(document).workflow_run == {"workflows": ["release"], "types": ["completed"], "branches": ["main"]}
-	object.get(triggers(document), "workflow_dispatch", null) == null
+	object.keys(object.get(triggers(document), ["workflow_dispatch", "inputs"], {})) - {"back_to"} == set()
 }
 
 # main-health.yml also runs after the gating workflows' runs on main, so a push run that
@@ -141,7 +142,7 @@ aws_oidc_jobs(path) := {"infra-plan"} if {
 } else := {"plan", "images"} if {
 	# The images' pusher (perfectory-ci-images, environment ci-cache-write, main only).
 	file_name(path) == "release.yml"
-} else := {"base", "platform", "lakekeeper-canary", "lakekeeper-prod", "ci", "ci-check", "ci-rollback", "ci-root"} if {
+} else := {"base", "platform", "back", "lakekeeper-canary", "lakekeeper-prod", "ci", "ci-check", "ci-rollback", "ci-root"} if {
 	file_name(path) == "aws-apply.yml"
 } else := {"identity-edge", "shape-ledger", "lakehouse-bucket", "cdn", "workers"} if {
 	file_name(path) == "cloudflare-apply.yml"

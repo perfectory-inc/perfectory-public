@@ -206,7 +206,9 @@ body {
 .popover__in:focus-visible,
 .dialog__in:focus-visible,
 .dialog__window:focus-visible,
-.panel-ask__sheet {
+.panel-ask__sheet,
+.panel__name:focus-visible,
+.panel-section__question [tabindex="-1"]:focus-visible {
   outline: none;
 }
 

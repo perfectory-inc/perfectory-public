@@ -99,7 +99,7 @@ from foundation_dagster import event_log_cleanup  # noqa: E402
 from foundation_dagster import member_standing  # noqa: E402
 from foundation_dagster import privacy  # noqa: E402
 from foundation_dagster import approved_rebuilds  # noqa: E402
-from foundation_dagster import by_pnu_rollback, contract_check, refetch, rehearsal_lane  # noqa: E402
+from foundation_dagster import by_pnu_rollback, contract_check, refetch, rehearsal_lane, table_move  # noqa: E402
 from foundation_dagster import restored_database  # noqa: E402
 from foundation_dagster import serving_clearing  # noqa: E402
 from foundation_dagster import sido_partitions  # noqa: E402
@@ -117,6 +117,8 @@ GROUP = "collect"
 READY = "ready"
 COLLECTED = "collected"
 LOADED = "loaded"
+# The assets of the Bronze sources the files' lanes land (bronze_key).
+BRONZE = "bronze"
 UNFETCHED = "unfetched"
 # A load's table whose run did not end on a rule (a deterministic stop, contract collect.step_retry_reason): failed only
 # when one did, so failed_again() never asks again for what a retry would only meet again.
@@ -252,6 +254,17 @@ INPUTS_CHANGED = AutomationCondition.any_deps_match(AutomationCondition.data_ver
 # operand of a code version not yet materialized. It asks once no run of the table or of its inputs is in progress.
 CODE_CHANGED = (until_asked(AutomationCondition.code_version_changed())
     & ~AutomationCondition.in_progress() & ~AutomationCondition.any_deps_in_progress()).with_label("code_changed")
+
+
+# A run is landing files of a source the load reads: the load waits for its end, as eager() waits for an input's run.
+# No run makes the source's own asset (bronze_key), so the files' asset above it is asked.
+RECEIVING = (AutomationCondition.any_deps_match(AutomationCondition.any_deps_in_progress())
+             .allow(AssetSelection.key_prefixes(BRONZE, include_sources=True))).with_label("receiving")
+
+
+def once_received(condition, deps):
+    """`condition` of a lane with the inputs `deps`, held while files of a source among them land (RECEIVING)."""
+    return condition & ~RECEIVING if any(isinstance(dep, AssetKey) and dep.path[0] == BRONZE for dep in deps) else condition
 
 
 def waiting(key):
@@ -398,15 +411,22 @@ def files_key(job_id):
     return AssetKey(["collect", job_id, "files"])
 
 
+def bronze_key(source):
+    """The asset of one Bronze source (`bronze/source=<slug>`) a files' lane lands. A lane's files are one asset whatever
+    their source, so a load that read them started on every source's files; this one's data version moves only when its
+    own files land (files_step)."""
+    return AssetKey([BRONZE, source.rpartition("=")[2]])
+
+
 def files_partitions(job_id):
     return DynamicPartitionsDefinition(name=f"{job_id}_files")
 
 
 def output_keys(job_id, lane, declaration):
-    """What a lane's readers depend on: its files' asset when it has files (they land there), else its own assets
-    (lane_keys: a load's tables, a collector's own key). A load lane that read the own key of a load producer depended
-    on an asset nothing makes and never started on its inputs (W129, 2026-12-04: the B5 Gold builds behind the Silver
-    loads)."""
+    """What a lane's readers depend on: its files' asset when it has files (they land there; lane_inputs names the
+    sources of them it reads), else its own assets (lane_keys: a load's tables, a collector's own key). A load lane that
+    read the own key of a load producer depended on an asset nothing makes and never started on its inputs (W129,
+    2026-12-04: the B5 Gold builds behind the Silver loads)."""
     return [files_key(job_id)] if "files" in lane else lane_keys(job_id, lane, declaration)
 
 
@@ -779,12 +799,17 @@ def fetching_files(instance, job_id, added):
 
 def lane_inputs(job_id, lane, platform, job_list, granted):
     """What a lane reads, as its assets' deps, and the tables of them: a load depends on what its producers write that it
-    reads (a load producer's tables it selects, else the producer's own asset: a collector's, its files', a bake's), and
-    a lane on each observed source it reads (observed.py: a sensor records the store's head when it moves, W135)."""
+    reads (a load producer's tables it selects, the sources of a collector's files it reads (bronze_key), else the
+    producer's own asset: a collector's, a bake's), and a lane on each observed source it reads (observed.py: a sensor records the store's head when it moves, W135)."""
     lanes = platform["collect"]["lanes"]
     reads = {table_key(table) for table in collect_lane.input_tables(job_id, lane, granted)}
+
+    def outputs(other):
+        read = collect_lane.bronze_read(job_id, other, platform) if "files" in lanes[other] else None
+        return output_keys(other, lanes[other], granted) if read is None else map(bronze_key, read)
+
     deps = [key for other in collect_lane.producers(job_id, platform, job_list, granted)
-            for key in output_keys(other, lanes[other], granted)
+            for key in outputs(other)
             if key.path[0] != "iceberg" or key in reads] if collect_lane.started_by_inputs(lane) else []
     deps += [observed.key(name) for name in lane.get("observes", [])]
     return deps, reads
@@ -908,8 +933,9 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                                   description=collect_lane.description(job_id, lane, job_list),
                                   kinds={"iceberg"} if each.path[0] == "iceberg"
                                   else {"serving"} if load else {"bronze"},
-                                  automation_condition=None if hand else start_condition(
+                                  automation_condition=None if hand else once_received(start_condition(
                                       lane, key if each == key else None, each if load and each != key else None, gathered),
+                                      deps),
                                   code_version=collect_lane.asset_code_version(lane, each),
                                   freshness_policy=freshness_policy(lane, job_entry),
                                   owners=table_owners(each),
@@ -1334,8 +1360,19 @@ def files_version(landed):
     return DataVersion(hashlib.sha256(json.dumps(pairs).encode("utf-8")).hexdigest())
 
 
+def bronze_landed(landed):
+    """The materialization of each Bronze source the files `landed` are of (bronze_key), at the version of its own."""
+    of = {}
+    for file, entry in landed.items():
+        of.setdefault("/".join(entry["object_key"].split("/")[:2]), {})[file] = entry
+    return [AssetMaterialization(asset_key=bronze_key(source), metadata={"files": len(files)},
+                                 tags={DATA_VERSION_TAG: files_version(files).value})
+            for source, files in sorted(of.items())]
+
+
 def files_definitions(job_id, lane, platform, job_list):
-    """The files asset of lane `job_id` (one dynamic partition per provider file), its automation sensor and its job."""
+    """The files asset of lane `job_id` (one dynamic partition per provider file) and the assets of the sources they are of,
+    its automation sensor and its job."""
     key = files_key(job_id)
     # A lane whose plan gives its files' task many files runs them in runs of that many (task_lane.files_per_run, W123o):
     # its sensor emits backfills, whose runs follow this policy and carry the sensor's tags. Without backfills the
@@ -1391,6 +1428,8 @@ def files_definitions(job_id, lane, platform, job_list):
             else:
                 landed[file] = entry
         version = files_version(landed)
+        for each in bronze_landed(landed):
+            context.log_event(each)
         unmeasured = (summary.get("measured") or {}).get("failed", 0)
         if failed or unmeasured:
             # The files that landed are recorded before the run fails, so only a failed file shows failed (its
@@ -1416,7 +1455,10 @@ def files_definitions(job_id, lane, platform, job_list):
                            run_tags=tags, description=(
                                f"Materializes a file partition of {job_id} by hand with its run's tags: the one way "
                                "to start a file that failed twice again."))
-    return files, sensor, job
+    sources = [AssetSpec(bronze_key(source), deps=[key], group_name=collect_lane.kind(job_id, lane, job_list), kinds={"bronze"},
+                         description=f"The files of {source} that {job_id} landed.")
+               for source in collect_lane.bronze_written(lane)]
+    return [files, *sources], sensor, job
 
 
 def latest_evaluations(instance):
@@ -1716,10 +1758,11 @@ def definitions():
         if edition_lane.by_edition(lane):
             # A lane by edition exports each edition in a partition of its own; its tables commit them.
             tables = lane_keys(job_id, lane, declaration)
+            inputs, _ = lane_inputs(job_id, lane, platform, job_list, declaration)
             edition_assets, edition_sensor, edition_jobs = edition_lane.definitions(
-                job_id, lane, platform, job_list, lane_inputs(job_id, lane, platform, job_list, declaration)[0],
+                job_id, lane, platform, job_list, inputs,
                 lane_code_version(job_id, lane, declaration),
-                edition_rebuild(job_id, lane, platform, tables), start_condition(lane),
+                edition_rebuild(job_id, lane, platform, tables), once_received(start_condition(lane), inputs),
                 lambda context, key: pipes_launcher(context, platform, key, COLLECTED, checks=False),
                 step_retry_policy(platform))
             assets.extend(edition_assets)
@@ -1737,7 +1780,7 @@ def definitions():
             loads[job_id] = job
         if "files" in lane:
             files, files_sensor, files_job = files_definitions(job_id, lane, platform, job_list)
-            assets.append(files)
+            assets.extend(files)
             sensors.append(files_sensor)
             jobs.append(files_job)
         checks.extend(filter(None, [contract_definitions(job_id, lane, platform, declaration)]))
@@ -1751,7 +1794,7 @@ def definitions():
     # The console's run-now requests start the lane jobs here (operator_requests.py).
     sensors.extend(operator_requests.sensors(jobs, platform, collect_lane.in_one_run(platform, lanes, job_list)))
     collectors = Definitions(assets=[*assets, *read_assets(set(lanes), job_list)], asset_checks=checks, sensors=sensors,
-                             jobs=[*jobs, contract_check.contract_check_job(platform, latest_evaluations),
+                             jobs=[*jobs, contract_check.contract_check_job(platform, latest_evaluations), *table_move.jobs(platform),
                                    *rehearsal_lane.jobs(lanes, platform, job_list, pipes_launcher),
                                    *by_pnu_rollback.jobs(lanes, platform, job_list, pipes_launcher,
                                                          lambda job_id: AssetCheckKey(asset_key(job_id), READY))])

@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import type { DawneerClient, DealRow, SessionInfo } from "../api/client";
-import { cardTitle, DEAL_STATUS, dealRefusal, dealStatus, NOT_SHOWN, PURPOSE, SIDE, waited, wanted } from "../lib/deals";
+import { cardTitle, DEAL_STATUS, dealUnread, dealStatus, NOT_SHOWN, PURPOSE, SIDE, waited, wanted } from "../lib/deals";
 import { CATEGORY_LABEL } from "../lib/listingReview";
 import { type NameOf, useRegionNames } from "../lib/regions";
 import { type StaffNameOf, useStaffNames } from "../lib/staffNames";
@@ -88,7 +88,7 @@ export function DealsPage({ client, me }: { client: DawneerClient; me: SessionIn
           />
         </Stack>
         {page.isError ? (
-          <Failed title="의뢰를 불러오지 못했습니다" why={dealRefusal(page.error)} query={page} />
+          <Failed title="의뢰를 불러오지 못했습니다" why={dealUnread(page.error)} query={page} />
         ) : page.data?.items.length === 0 ? (
           <Result
             title={

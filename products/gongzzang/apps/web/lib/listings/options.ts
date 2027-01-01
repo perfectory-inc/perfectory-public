@@ -1,5 +1,5 @@
 // The listing contract's facilities of a building or a unit and utilities of a parcel (config/listing.contract.json)
-// as label–value rows: what the seller filled, in the contract's order, in the words of listings.ko.json.
+// as label–value rows: what the seller filled, in the contract's order, in the words the contract names them by.
 
 /** Labels a field (`fields.<key>`) or an enum value (`values.<key>.<value>`); `null` when it has no message. */
 export type Label = (key: string) => string | null;

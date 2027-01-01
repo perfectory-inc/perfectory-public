@@ -4,9 +4,9 @@
 //! the same way: the collector reads each owed notice's detail, stores every attachment once in the
 //! shared content-addressed media store, and lands the detail in Bronze with each attachment
 //! annotated by its hash. The Silver load appends one read row per notice read — the record the
-//! collector's next frontier is computed from — and one attachment row per stored file: the index
-//! the media reconciler reads the store through. A notice is named by its source
-//! and the source's own id; nothing here interprets the notice (areas, prices, periods are later).
+//! collector's next frontier is computed from — and one attachment row per stored file. A notice is
+//! named by its source and the source's own id; nothing here interprets the notice (areas, prices,
+//! periods are later).
 
 use crate::lakehouse::{
     LakehouseColumn, LakehouseCurrentRowLatest, LakehouseLayer, LakehouseLoadUnit,

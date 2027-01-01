@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { AxeBuilder } from "@axe-core/playwright";
-import { test as base, expect, type Locator, type Page } from "@playwright/test";
+import { type Browser, type BrowserContextOptions, test as base, expect, type Locator, type Page } from "@playwright/test";
 
 export function setting(name: string): string {
   const value = process.env[name];
@@ -15,6 +15,13 @@ export function watchPolicy(page: Page, refused: string[]): void {
     // The map's own hosts are not stood in for; the policy lets them, the network does not.
     if (message.type() === "error" && /Content Security Policy/i.test(message.text())) refused.push(message.text());
   });
+}
+
+/** A person's own browser. */
+export async function person(browser: Browser, refused: string[], options: BrowserContextOptions = {}): Promise<Page> {
+  const page = await (await browser.newContext(options)).newPage();
+  watchPolicy(page, refused);
+  return page;
 }
 
 /** What Playwright says when WebKit's network process has died under a page. */

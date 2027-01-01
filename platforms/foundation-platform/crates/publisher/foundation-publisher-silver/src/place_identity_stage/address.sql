@@ -1,7 +1,7 @@
 -- The macros that read a Korean address: `offers.sql` reads each row's address
--- with them, and a source that parses a lot itself (the court auction search rows) uses the same
--- pattern. Needs `python_values.sql` (py_ws) and nothing else: DuckDB binds a macro's calls when it is
--- made, so `place_address_words` (it reads reference.sql's place_words) stays in offers.sql.
+-- with them, and its lot with datasets/functions/lot_of.sql. Needs `python_values.sql` (py_ws) and nothing else:
+-- DuckDB binds a macro's calls when it is made, so `place_address_words` (it reads reference.sql's place_words)
+-- stays in offers.sql.
 
 -- Python's \s, \S and \d in a text pattern: Unicode whitespace (str.isspace) and decimal digits.
 CREATE OR REPLACE MACRO place_s() AS '[' || py_ws() || ']';
@@ -56,6 +56,6 @@ CREATE OR REPLACE MACRO place_register_road(t) AS
     '^[^ \t\n\x0B\f\r]+[ \t\n\x0B\f\r]+(?:[^\n\r\x{85}\x{2028}\x{2029}]+?[ \t\n\x0B\f\r]+)?([^ \t\n\x0B\f\r]+(?:로|길))[ \t\n\x0B\f\r]+([0-9]+)(?:-([0-9]+))?',
     ['road_name', 'main_no', 'sub_no']);
 
-CREATE OR REPLACE MACRO place_lot_re() AS '^(산)?(\p{Nd}+)(?:-(\p{Nd}+))?(?:번지)?$';
+-- The word a lot would be, with the 산 that stands before it.
 CREATE OR REPLACE MACRO place_lot_word(w, i) AS
-  CASE WHEN w[i] = '산' AND i + 1 <= len(w) THEN w[i + 1] ELSE w[i] END;
+  CASE WHEN w[i] = '산' AND i + 1 <= len(w) THEN '산' || w[i + 1] ELSE w[i] END;

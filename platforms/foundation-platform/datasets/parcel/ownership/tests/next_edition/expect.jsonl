@@ -1,0 +1,5 @@
+{"place_id":"owned_alone","value":{"owner_kinds":[{"name":"법인","count":1}],"owner_total":1,"latest_change":{"changed_on":"2023-01-01","reason":"매매"},"unit_owner_kinds":[],"unit_owner_total":0},"other_source":false}
+{"place_id":"complex","value":{"owner_kinds":[{"name":"개인","count":3}],"owner_total":3,"latest_change":null,"unit_owner_kinds":[],"unit_owner_total":0},"other_source":true}
+{"place_id":"ledger_only","value":{"owner_kinds":[{"name":"군유지","count":1}],"owner_total":1,"latest_change":null,"unit_owner_kinds":[],"unit_owner_total":0},"other_source":false}
+{"place_id":"ledger_disagrees","value":{"owner_kinds":[{"name":"법인","count":1}],"owner_total":1,"latest_change":null,"unit_owner_kinds":[],"unit_owner_total":0},"other_source":true}
+{"place_id":"split_off","value":{"owner_kinds":[{"name":"일본인, 창씨명등","count":1}],"owner_total":1,"latest_change":null,"unit_owner_kinds":[],"unit_owner_total":0},"other_source":false}

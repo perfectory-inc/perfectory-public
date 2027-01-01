@@ -9,6 +9,7 @@ import { useTranslations } from "next-intl";
 import { refusalOf } from "@/lib/api/refusal";
 import { comeBack, recordIdentity, verifyMe } from "@/lib/data/membership";
 import { identityToken } from "@/lib/members/identity";
+import { Leave } from "./leave";
 import { Failure, Head, Linked, LogOut, LookAround } from "./pieces";
 
 /** 한 번 본인인증하고 `next` 로. 다른 회원의 로그인이었으면 그 회원에 이어졌다고 말해요. */
@@ -46,6 +47,7 @@ export function VerifyOnce({ next }: { readonly next: string }): React.ReactElem
         {t("submit")}
       </Button>
       <LogOut />
+      <Leave />
     </>
   );
 }

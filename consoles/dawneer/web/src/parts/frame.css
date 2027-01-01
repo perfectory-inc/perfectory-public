@@ -1,3 +1,28 @@
+/* 자판으로 닿았을 때만 보인다. */
+.frame__skip {
+  position: absolute;
+  z-index: 1;
+  top: 10px;
+  left: 16px;
+  padding: 8px 16px;
+  border: 0;
+  border-radius: var(--radius-m);
+  background-color: var(--bg-solid-strong);
+  color: var(--fg-inverse);
+  font: inherit;
+  font-size: var(--text-body-small-size);
+  font-weight: 600;
+  line-height: var(--text-body-small-line);
+}
+
+.frame__skip:not(:focus) {
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  clip-path: inset(50%);
+}
+
 .frame__bar {
   border-bottom: 1px solid var(--line-hairline);
   background-color: var(--bg-surface);
@@ -23,6 +48,7 @@
 
 .frame__menu {
   display: flex;
+  min-height: 38px;
   flex: 1;
   gap: 4px;
   overflow-x: auto;
@@ -67,6 +93,7 @@
   max-width: 1600px;
   margin: 0 auto;
   padding: 24px;
+  outline: none;
 }
 
 @media (max-width: 767px) {

@@ -87,6 +87,7 @@ aws-credential-types = "1"
 aws-sdk-lambda = { version = "1", default-features = false, features = ["rt-tokio", "default-https-client"] }
 aws-sdk-s3 = { version = "1", default-features = false, features = ["rt-tokio", "default-https-client"] }
 aws-sdk-sqs = { version = "1", default-features = false, features = ["rt-tokio", "default-https-client"] }
+aws-sigv4 = "1"
 axum = "0.8"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time", "signal"] }
 # Every program's command line: derive, and `string` for the names a contract
@@ -196,6 +197,7 @@ sqlx = { version = "0.8", default-features = false, features = [
 ] }
 
 # HTTP 클라이언트 (Zitadel JWKS / outbound)
+reqsign-core = "3"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "json", "stream"] }
 # Meilisearch's official client: the search index sync. Its JWT backend is the workspace's (aws-lc-rs).
 meilisearch-sdk = { version = "0.33", default-features = false, features = ["reqwest", "tls", "jwt_aws_lc_rs"] }
@@ -257,6 +259,8 @@ foundation-publisher-tiles = { path = "crates/publisher/foundation-publisher-til
 lto = "off"
 codegen-units = 1
 strip = "symbols"
+# A sum of money or area that no longer fits stops the work instead of wrapping to a wrong number (a bake's CPU: 4.6% more).
+overflow-checks = true
 
 [profile.dev]
 opt-level = 0

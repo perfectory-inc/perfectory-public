@@ -180,6 +180,10 @@ const SPOOL_HEAD_BYTES: usize = 1 << 20;
 /// not the file says (a CAPTCHA or error page).
 const SPOOL_START_BYTES: usize = 4096;
 
+/// How a provider's page in place of a file tells itself. `<` alone does not: a file its owner's document guard wrapped
+/// starts with it too, and is kept.
+const PAGE: [&str; 3] = ["<!doctype html", "<html", "<script"];
+
 /// A file written to disk as it arrives and hashed chunk by chunk (2026-11-23
 /// revision §3), so a file of any size passes through one chunk of memory: holding a notice
 /// attachment whole, and a copy of it for the put, took Factory-on's first run to 977.6 MB under its
@@ -206,11 +210,21 @@ pub struct Spooled {
     /// Whether [`MediaFormat::sniff`] names the format: a photo source stores only such a file.
     pub shown: bool,
     /// The file's first bytes (at most [`SPOOL_START_BYTES`]).
-    // Read by the court auction collector, which is built on unix only.
-    #[cfg_attr(not(any(unix, test)), allow(dead_code))]
     pub start: Vec<u8>,
     pub oversize: bool,
+    /// The answer calls itself a file (`Content-Disposition`), which a login or an error page does not.
+    pub attached: bool,
     longest_px: Option<u32>,
+}
+
+impl Spooled {
+    /// Whether nothing or a page came: no signature names its format, and its start is empty or holds a page's mark.
+    #[must_use]
+    pub fn is_no_file(&self) -> bool {
+        let start = String::from_utf8_lossy(&self.start).to_ascii_lowercase();
+        self.format == MediaFormat::Binary
+            && (start.is_empty() || PAGE.iter().any(|mark| start.contains(mark)))
+    }
 }
 
 impl Spool {
@@ -298,6 +312,7 @@ impl Spool {
             shown: MediaFormat::sniff(&self.head).is_some(),
             start: self.head[..self.head.len().min(SPOOL_START_BYTES)].to_vec(),
             oversize: self.size_bytes > self.max_bytes,
+            attached: false,
             longest_px,
         })
     }
@@ -318,6 +333,9 @@ pub async fn spool_response(
     max_bytes: u64,
 ) -> anyhow::Result<Spooled> {
     let mut spool = Spool::create(max_bytes)?;
+    let attached = response
+        .headers()
+        .contains_key(reqwest::header::CONTENT_DISPOSITION);
     while let Some(chunk) = response
         .chunk()
         .await
@@ -325,7 +343,9 @@ pub async fn spool_response(
     {
         spool.push(&chunk).await?;
     }
-    spool.finish().await
+    let mut spooled = spool.finish().await?;
+    spooled.attached = attached;
+    Ok(spooled)
 }
 
 /// Stores a spooled file as received under `<prefix>/display/sha256/<hex>.<ext>`, whatever its format,

@@ -99,6 +99,7 @@ export function AppShell({
   return (
     <Shell
       name={t("brand")}
+      skip={t("skip")}
       brand={<Link href={ROUTES.listings.index as Route}>{t("brand")}</Link>}
       search={DATA_API_SERVING ? <Search /> : null}
       searchOnPhone={path === ROUTES.listings.index && !covered}

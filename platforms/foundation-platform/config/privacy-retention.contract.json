@@ -25,7 +25,7 @@
       "kind": "member_activity",
       "on_leave": "erase",
       "days": null,
-      "basis": "개인정보 보호법 제21조. A message its writer took back is shut to both sides at once and kept 30 days for the one who received it to report (until staff decide a report of it, when that is later); then the erasure run deletes it with its photos. A leaving deletes it with the rest.",
+      "basis": "개인정보 보호법 제21조. A message its writer took back is shut to both sides at once and kept 30 days for the one who received it to report (until staff decide a report of it, when that is later); then the erasure run deletes it with its photos. A leaving deletes it with the rest, and a conversation with the last word in it: what the other side wrote stays theirs.",
       "stores": ["member.interest_version", "member.interest", "member.notification", "member.membership_version", "member.membership", "member.claim", "member.claim_decision", "member.document", "member.document_reading", "member.refused_attempt", "member.paper_statement", "member.member_suspension", "member.deal_request", "member.deal_request_step", "member.deal_offer", "member.deal_lead", "listing.proposal", "member.seller_look", "member.conversation", "member.conversation_message", "member.conversation_photo", "member.conversation_visit", "member.conversation_report_memo", "member.alias", "member.saved_reply", "listing.photo_upload", "gongzzang.session"]
     },
     {
@@ -103,6 +103,8 @@
   ],
   "not_personal": {
     "member.organization": "A broker office or a business by its registration number, and a corporation's own, alone, which the public registries confirm to anyone who asks; who is in it is in its membership versions.",
+    "member.stream_pass": "The hash of a pass that opens a member's news once, beside the member's id: used, taken back by a sign-out or over in a minute, it is deleted.",
+    "member.wrong_password": "How many wrong passwords one name gave within a minute, by the name's hash alone: the next sign-in deletes what is older, and no backup has it.",
     "member.workplace": "A workplace of a business by its registration number alone, which the National Tax Service confirms to anyone who asks.",
     "member.workplace_standing": "What the National Tax Service said of a workplace's standing (open, paused, closed, merged) on the day it changed: the business's, never a person's.",
     "member.brokerage_refusal": "Which businesses want no more from the brokerage that writes to them for its buyers: two organizations, whether, and when, and not who of them said it.",

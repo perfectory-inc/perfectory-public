@@ -1,6 +1,5 @@
 # The members' data keys (infra/aws member-keys.tf, contract member_api.contact_keys): deleting one is erasing that member,
-# so only the erasure run does it. The CI ceiling refuses a CI role any bucket policy, so this one is the fixed layer's
-# and no merged change of a CI stack can loosen it; IAM alone would let any role a stack grants s3:DeleteObject delete a
+# so only the erasure run does it. This policy is the fixed layer's, so no merged change of a CI stack can loosen it; IAM alone would let any role a stack grants s3:DeleteObject delete a
 # key. A key deleted by the erasure run stays as an old version for noncurrent_days, then the lifecycle removes it.
 
 locals {

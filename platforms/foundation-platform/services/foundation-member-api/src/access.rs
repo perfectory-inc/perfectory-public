@@ -10,6 +10,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::{
+    live,
     sign_in::{an_id, Records, Turned},
     Answer, AppState,
 };
@@ -32,6 +33,29 @@ impl Records for PgPool {
     async fn signed_in(&self, user: &str) -> anyhow::Result<()> {
         add(self, "login", user).await
     }
+
+    async fn may_try(&self, name: &[u8], most: i32) -> anyhow::Result<bool> {
+        sqlx::query("DELETE FROM member.wrong_password WHERE since < now() - interval '1 minute'")
+            .execute(self)
+            .await?;
+        let counted = sqlx::query(
+            "INSERT INTO member.wrong_password AS counted (name_sha256) VALUES ($1) \
+             ON CONFLICT (name_sha256) DO UPDATE SET tries = counted.tries + 1 WHERE counted.tries < $2",
+        )
+        .bind(name)
+        .bind(most)
+        .execute(self)
+        .await?;
+        Ok(counted.rows_affected() == 1)
+    }
+
+    async fn not_wrong(&self, name: &[u8]) -> anyhow::Result<()> {
+        sqlx::query("UPDATE member.wrong_password SET tries = tries - 1 WHERE name_sha256 = $1 AND tries > 0")
+            .bind(name)
+            .execute(self)
+            .await?;
+        Ok(())
+    }
 }
 
 /// 로그아웃한 사람.
@@ -43,7 +67,8 @@ pub struct SignedOut {
     sub: String,
 }
 
-/// 로그아웃을 접속 기록에 남긴다. 세션을 쥔 공짱 웹 서버가 세션을 끝낸 뒤 부른다(로그아웃, 탈퇴). 로그인은 끝날 때 저절로 남는다.
+/// 로그아웃을 접속 기록에 남기고, 그 회원이 열어 둔 신호를 모두 끊는다. 아직 로그인해 있는 기기는 바로 다시 잇는다. 세션을 쥔
+/// 공짱 웹 서버가 세션을 끝낸 뒤 부른다(로그아웃, 탈퇴). 로그인은 끝날 때 저절로 남는다.
 #[utoipa::path(
     post,
     path = "/v1/sign-out",
@@ -62,5 +87,6 @@ pub async fn signed_out(
         return Err(Turned::Refused.into());
     }
     add(&state.pool, "logout", &body.sub).await?;
+    live::pass::end(&state.pool, &body.sub).await?;
     Ok(StatusCode::NO_CONTENT)
 }

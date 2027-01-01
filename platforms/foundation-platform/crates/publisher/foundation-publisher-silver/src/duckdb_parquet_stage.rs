@@ -21,6 +21,7 @@ use std::path::Path;
 use anyhow::{bail, ensure, Context};
 use chrono::{DateTime, Utc};
 use duckdb::{Config, Connection};
+use foundation_publisher_core::lakehouse_catalog::CatalogAccess;
 use foundation_publisher_core::lakehouse_data_commit::{StagedFile, TableShape};
 use lakehouse_domain::LakehouseTableContract;
 
@@ -419,7 +420,28 @@ fn attach_lakehouse_vended(warehouse: &str, catalog_uri: &str, access: &str) -> 
     )
 }
 
-/// The secret a Lakekeeper stage reads the lane's own objects with (its Bronze and handoff prefixes):
+/// The secret AWS Glue's catalog and its tables' files are reached with: what the SDK's default chain gives, the role the
+/// task runs as. `DuckDB` asks the chain again as it signs a catalog request, and when the store refuses the keys it
+/// holds. It names no bucket, so the lane's own objects keep their narrower secrets ([`object_secret`],
+/// [`work_store_secret`]): the lakehouse's bucket has one name on R2 and on S3.
+fn role_secret(region: &str) -> String {
+    format!(
+        "CREATE SECRET lakehouse_catalog (TYPE s3, PROVIDER credential_chain, REFRESH auto, REGION '{region}')"
+    )
+}
+
+/// The statement that attaches AWS Glue's catalog of the account `warehouse` as [`LAKEHOUSE_CATALOG`].
+///
+/// `DuckDB` makes its address from the secret's Region, and signs with the secret. A table is read from the metadata file
+/// the catalog names: Glue's own answer holds metadata it rebuilds, which may lack the table's schema.
+fn attach_lakehouse_glue(warehouse: &str, access: &str) -> String {
+    format!(
+        "ATTACH '{warehouse}' AS {LAKEHOUSE_CATALOG} (TYPE iceberg, ENDPOINT_TYPE 'glue', SECRET lakehouse_catalog, \
+         ACCESS_DELEGATION_MODE 'none', USE_METADATA_LOCATION true, {access})"
+    )
+}
+
+/// The secret a stage reads the lane's own objects with (its Bronze and handoff prefixes):
 /// no table's vended credential reaches them (incident: B1's land lanes on AWS, 2026-12-03 20:41Z,
 /// read their handoff parts with no R2 secret and were answered 404 by AWS S3). Scoped to the
 /// `bronze` and `work` roots, apart from the tables' own vended secrets under `tables/`.
@@ -783,6 +805,13 @@ pub enum LakehouseReadAccess {
         /// prefixes, `read_json`/`read_parquet` of an `s3://` URL); `None` for a lane with none.
         objects: Option<Box<foundation_outbox::object_storage::R2ObjectStorageConfig>>,
     },
+    /// AWS Glue's catalog: the role the task runs as signs the catalog's requests and opens the tables' files.
+    Role {
+        /// The catalog's Region, and its tables' bucket's.
+        region: String,
+        /// As [`Self::Client`]'s.
+        objects: Option<Box<foundation_outbox::object_storage::R2ObjectStorageConfig>>,
+    },
 }
 
 impl LakehouseRead {
@@ -795,22 +824,29 @@ impl LakehouseRead {
         let settings =
             foundation_publisher_core::lakehouse_catalog::CatalogSettings::reader_from_env()
                 .context("failed to configure the lakehouse catalog for a DuckDB read")?;
-        if let Some(client) = settings.client {
-            return Ok(Self {
-                extensions: crate::duckdb_extensions::release_directory()?,
-                catalog_uri: settings.config.catalog_uri,
-                warehouse: settings.config.warehouse,
-                // A lane that names no prefix of its own reads tables only.
-                access: LakehouseReadAccess::Client {
-                    client,
-                    objects:
-                        foundation_outbox::object_storage::R2ObjectStorageConfig::lakehouse_reader_from_env()
-                            .ok()
-                            .map(Box::new),
-                },
-            });
-        }
-        Self::with_catalog(&read_catalog_config()?)
+        // A lane that names no prefix of its own reads tables only.
+        let objects = || {
+            foundation_outbox::object_storage::R2ObjectStorageConfig::lakehouse_reader_from_env()
+                .ok()
+                .map(Box::new)
+        };
+        let access = match settings.access() {
+            CatalogAccess::Token => return Self::with_catalog(&read_catalog_config()?),
+            CatalogAccess::Client(client) => LakehouseReadAccess::Client {
+                client: client.clone(),
+                objects: objects(),
+            },
+            CatalogAccess::Role { region } => LakehouseReadAccess::Role {
+                region: region.to_owned(),
+                objects: objects(),
+            },
+        };
+        Ok(Self {
+            extensions: crate::duckdb_extensions::release_directory()?,
+            catalog_uri: settings.config.catalog_uri,
+            warehouse: settings.config.warehouse,
+            access,
+        })
     }
 
     /// `catalog` and the read-only key pair (`R2ObjectStorageConfig::lakehouse_reader_from_env`),
@@ -841,6 +877,94 @@ impl LakehouseRead {
             },
         })
     }
+
+    /// The statement that makes the catalog's secret, the one that attaches it with `access`, and the pair of the
+    /// lane's own objects.
+    fn statements(
+        &self,
+        access: &str,
+    ) -> anyhow::Result<(
+        String,
+        String,
+        Option<&foundation_outbox::object_storage::R2ObjectStorageConfig>,
+    )> {
+        let (warehouse, uri) = (&self.warehouse, &self.catalog_uri);
+        plain([warehouse, uri])?;
+        Ok(match &self.access {
+            LakehouseReadAccess::Keys {
+                catalog_token,
+                s3_endpoint,
+                s3_access_key_id,
+                s3_secret_access_key,
+            } => {
+                plain([
+                    catalog_token,
+                    s3_endpoint,
+                    s3_access_key_id,
+                    s3_secret_access_key,
+                ])?;
+                let endpoint = s3_endpoint
+                    .trim_start_matches("https://")
+                    .trim_end_matches('/');
+                let secrets = format!(
+                    "CREATE SECRET lakehouse_catalog (TYPE iceberg, TOKEN '{catalog_token}'); \
+                     CREATE SECRET lakehouse_objects (TYPE s3, KEY_ID '{s3_access_key_id}', \
+                     SECRET '{s3_secret_access_key}', ENDPOINT '{endpoint}', URL_STYLE 'path', REGION 'auto')"
+                );
+                (secrets, attach_lakehouse(warehouse, uri, access), None)
+            }
+            LakehouseReadAccess::Client { client, objects } => {
+                plain([
+                    &client.client_id,
+                    &client.client_secret,
+                    &client.token_uri,
+                    &client.scope,
+                ])?;
+                // The process's token of the client when it holds one (a step handed its run's, or its
+                // own Rust catalog's): the stage starts with it and asks the client's endpoint only
+                // when it expires or is refused, not once a stage (2026-12-10: 26 of 190 tokens an
+                // hour, W136).
+                let token = foundation_publisher_core::lakehouse_rest_catalog::kept_token(
+                    &client.token_uri,
+                    &client.client_id,
+                    &client.scope,
+                )
+                .filter(|(token, _)| !token.contains(QUOTE))
+                .map_or_else(String::new, |(token, attached)| {
+                    format!("TOKEN '{token}', EXPIRES_IN {attached}, ")
+                });
+                let secret = format!(
+                    "CREATE SECRET lakehouse_catalog (TYPE iceberg, {token}CLIENT_ID '{}', CLIENT_SECRET '{}', \
+                     OAUTH2_SERVER_URI '{}', OAUTH2_SCOPE '{}')",
+                    client.client_id, client.client_secret, client.token_uri, client.scope
+                );
+                (
+                    secret,
+                    attach_lakehouse_vended(warehouse, uri, access),
+                    objects.as_deref(),
+                )
+            }
+            LakehouseReadAccess::Role { region, objects } => {
+                plain([region])?;
+                (
+                    role_secret(region),
+                    attach_lakehouse_glue(warehouse, access),
+                    objects.as_deref(),
+                )
+            }
+        })
+    }
+}
+
+/// Refuses a setting that cannot stand between a statement's quotes.
+fn plain<const N: usize>(values: [&String; N]) -> anyhow::Result<()> {
+    ensure!(
+        values
+            .iter()
+            .all(|value| !value.is_empty() && !value.contains(QUOTE)),
+        "a lakehouse read setting is empty or holds a quote"
+    );
+    Ok(())
 }
 
 /// The catalog settings a stage reads with: the read-only token when the environment holds one,
@@ -957,7 +1081,6 @@ impl DuckDbParquetStage {
         Self::open_lakehouse(parent, read, CURRENT_TABLE_ACCESS)
     }
 
-    #[allow(clippy::too_many_lines)] // One attach, in the order DuckDB needs its settings.
     fn open_lakehouse(parent: &Path, read: &LakehouseRead, access: &str) -> anyhow::Result<Self> {
         std::fs::create_dir_all(parent)?;
         let directory = tempfile::Builder::new()
@@ -969,102 +1092,20 @@ impl DuckDbParquetStage {
         )?;
         crate::duckdb_extensions::load(&connection, &read.extensions)?;
         connection.execute_batch(&r2_read_settings()?)?;
-        for value in [&read.catalog_uri, &read.warehouse] {
-            ensure!(
-                !value.is_empty() && !value.contains(QUOTE),
-                "a lakehouse read setting is empty or holds a quote"
-            );
-        }
+        let (secret, attach, objects) = read.statements(access)?;
         // DuckDB's message for a failed statement repeats the statement: a secret's is dropped, since it
         // holds the credential; an attach's is kept, since it holds none and is the only word of why
         // (2026-12-17: a lane's first attach failed and said nothing more).
-        match &read.access {
-            LakehouseReadAccess::Keys {
-                catalog_token,
-                s3_endpoint,
-                s3_access_key_id,
-                s3_secret_access_key,
-            } => {
-                for value in [
-                    catalog_token,
-                    s3_endpoint,
-                    s3_access_key_id,
-                    s3_secret_access_key,
-                ] {
-                    ensure!(
-                        !value.is_empty() && !value.contains(QUOTE),
-                        "a lakehouse read setting is empty or holds a quote"
-                    );
-                }
-                let endpoint = s3_endpoint
-                    .trim_start_matches("https://")
-                    .trim_end_matches('/');
-                connection
-                    .execute_batch(&format!(
-                        "CREATE SECRET lakehouse_catalog (TYPE iceberg, TOKEN '{catalog_token}'); \
-                         CREATE SECRET lakehouse_objects (TYPE s3, KEY_ID '{s3_access_key_id}', \
-                         SECRET '{s3_secret_access_key}', ENDPOINT '{endpoint}', URL_STYLE 'path', REGION 'auto')"
-                    ))
-                    .map_err(|_| anyhow::anyhow!("DuckDB refused the lakehouse credentials"))?;
-                connection
-                    .execute_batch(&attach_lakehouse(
-                        &read.warehouse,
-                        &read.catalog_uri,
-                        access,
-                    ))
-                    .map_err(|error| {
-                        anyhow::anyhow!("DuckDB could not attach the lakehouse catalog: {error}")
-                    })?;
-            }
-            LakehouseReadAccess::Client { client, objects } => {
-                for value in [
-                    &client.client_id,
-                    &client.client_secret,
-                    &client.token_uri,
-                    &client.scope,
-                ] {
-                    ensure!(
-                        !value.is_empty() && !value.contains(QUOTE),
-                        "a lakehouse read setting is empty or holds a quote"
-                    );
-                }
-                // The process's token of the client when it holds one (a step handed its run's, or its
-                // own Rust catalog's): the stage starts with it and asks the client's endpoint only
-                // when it expires or is refused, not once a stage (2026-12-10: 26 of 190 tokens an
-                // hour, W136).
-                let token = foundation_publisher_core::lakehouse_rest_catalog::kept_token(
-                    &client.token_uri,
-                    &client.client_id,
-                    &client.scope,
-                )
-                .filter(|(token, _)| !token.contains(QUOTE))
-                .map_or_else(String::new, |(token, attached)| {
-                    format!("TOKEN '{token}', EXPIRES_IN {attached}, ")
-                });
-                connection
-                    .execute_batch(&format!(
-                        "CREATE SECRET lakehouse_catalog (TYPE iceberg, {token}CLIENT_ID '{}', CLIENT_SECRET '{}', \
-                         OAUTH2_SERVER_URI '{}', OAUTH2_SCOPE '{}')",
-                        client.client_id, client.client_secret, client.token_uri, client.scope
-                    ))
-                    .map_err(|_| anyhow::anyhow!("DuckDB refused the lakehouse credentials"))?;
-                connection
-                    .execute_batch(&attach_lakehouse_vended(
-                        &read.warehouse,
-                        &read.catalog_uri,
-                        access,
-                    ))
-                    .map_err(|error| {
-                        anyhow::anyhow!("DuckDB could not attach the lakehouse catalog: {error}")
-                    })?;
-                if let Some(objects) = objects {
-                    connection
-                        .execute_batch(&object_secret(objects)?)
-                        .map_err(|_| {
-                            anyhow::anyhow!("DuckDB refused the lane's object credentials")
-                        })?;
-                }
-            }
+        connection
+            .execute_batch(&secret)
+            .map_err(|_| anyhow::anyhow!("DuckDB refused the lakehouse credentials"))?;
+        connection.execute_batch(&attach).map_err(|error| {
+            anyhow::anyhow!("DuckDB could not attach the lakehouse catalog: {error}")
+        })?;
+        if let Some(objects) = objects {
+            connection
+                .execute_batch(&object_secret(objects)?)
+                .map_err(|_| anyhow::anyhow!("DuckDB refused the lane's object credentials"))?;
         }
         Ok(Self {
             connection,

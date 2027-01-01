@@ -1,5 +1,6 @@
 import { ROUTES } from "@/lib/routes";
 import { answerFirst } from "@/lib/session/answer-first";
+import { Leave } from "@/screens/gate/leave";
 import { NotReady } from "@/screens/gate/not-ready";
 import { LogOut } from "@/screens/gate/pieces";
 import { VerifyOnce } from "@/screens/gate/verify-once";
@@ -17,6 +18,7 @@ export default async function IdentityPage({
     <>
       <NotReady />
       <LogOut />
+      <Leave />
     </>
   );
 }

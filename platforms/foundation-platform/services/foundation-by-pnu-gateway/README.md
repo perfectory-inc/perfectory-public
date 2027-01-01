@@ -74,13 +74,14 @@ Worker다. 브라우저는 PNU만 알고, 현재 서빙 세대는 R2 의 serving
     isolate 마다 한 번 읽어 sha256·스키마·항목·세대·해시·조각 수(2 이상)를 확인하고 메모리에 둔다(몇 개까지).
     어긋나거나 없으면 503 이다. PNU 의 단위는 법정동, 또는 목록이 K > 1 이라 하면 `{법정동}-{fnv1a32(PNU) mod K}` 이고,
     기본 묶음과 그 세대의 패치 묶음이 같은 단위를 쓴다. schema 3 블록은 `parts` 를 가질 수 없고, schema 4 블록은
-    하나는 가져야 한다. 미리보기(`?packs=g{n}`)는 manifest 블록이 없으니 관례 키의 목록을 읽고, 없으면 조각 없는
-    세대로 읽는다. 목록 읽기는 미리보기 `Server-Timing` 에 `parts-{항목};dur=…;desc="{r2|memory|absent} gets=…"` 로
+    하나는 가져야 한다. 목록 읽기는 미리보기 `Server-Timing` 에 `parts-{항목};dur=…;desc="{r2|memory} gets=…"` 로
     따로 적는다(`r2` 의 gets 는 묶음 읽기만 센다).
   - 읽기(계약 `by_pnu_section_packs.read_path`): 범위 없는 GET 하나가 머리를 찾는다. 묶음이 `whole_pack_max_bytes`
     이하면 그 GET 으로 통째 읽고 문서도 그 바이트에서 꺼낸다(R2 한 번). 크면 머리까지만 읽고 끊은 뒤 문서를
     범위 읽기로 꺼내고, 답의 `etag` 가 머리의 것과 다르면 합치지 않는다(조건 `onlyIf` 는 보내지 않는다: 키가
     create-only 라 아무것도 가르지 않으면서 CPU 를 썼다). R2 가 범위를 잘라 주기를 기대하지 않는다.
+    장소로 담긴 항목은 장소를 찾는 동안 물은 번호의 법정동 묶음 머리를 같이 읽는다: 번호가 바뀐 동이나 조각난 항목이
+    아니면 답이 그 묶음에 있어, 처음 읽는 동에서 머리를 기다리는 차례가 하나 준다.
   - 묶음 사본은 isolate 메모리(바이트 예산 LRU)에만 둔다. 엣지 캐시에는 두지 않는다: Worker 를 버킷
     옆에 두면(계약 `placement`) 한 번 읽힌 묶음의 R2 읽기가 엣지 조회만큼 싸고, 사본 쓰기가 나머지 읽기보다 CPU 를
     더 썼다.
@@ -93,9 +94,8 @@ Worker다. 브라우저는 PNU만 알고, 현재 서빙 세대는 R2 의 serving
   - 미리보기 버전은 `Server-Timing` 을 낸다: `outcome`, `r2;dur=…;desc="gets=… retries=…"`, 항목마다
     `pack-{항목};dur=…;desc="{memory|edge|r2}-{whole|head}[+range]"`, `total`.
     묶음 경로를 끄던 `*_PACK_SERVING` 바인딩은 은퇴했다 — 끌 객체 경로가 없다.
-  `?packs=g{n}` 은 미리보기 Worker(바인딩 `FOUNDATION_PLATFORM_BUILDING_PACK_PREVIEW=true`, 계약
-  `section_packs.preview_worker`, `wrangler.<레인>.jsonc` 의 `env.preview`)에서만 미발행 세대를 서빙하고, 운영 경로에서는
-  manifest 가 그 세대를 가리킬 때만 답한다(전환 관문).
+  미리보기 Worker 는 바인딩 `*_PACK_PREVIEW=true`(계약 `section_packs.preview_worker`, `wrangler.<레인>.jsonc` 의
+  `env.preview`)로 뜬다. 운영과 같은 manifest 를 읽고, 발행하지 않은 세대는 어디에서도 답하지 않는다.
 - **manifest 를 신뢰할 수 없으면 503** (부재·비파싱·다른 unit/schema/세대 0): 포인터 장애는
   레인 전체의 장애다. R2 읽기 실패도 503이며 `no-store`로 캐시되지 않는다. manifest 읽기도 묶음 읽기와
   같은 재시도·기한(`read_path.r2_attempts`, `r2_deadline_ms`)을 한 요청 안에서 함께 쓴다.

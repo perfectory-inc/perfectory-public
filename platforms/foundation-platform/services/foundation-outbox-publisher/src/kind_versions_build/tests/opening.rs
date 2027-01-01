@@ -17,7 +17,7 @@ use crate::gold_versions_commit::BUILD_TAG;
 
 /// Answers every table with one commit, a Gold's with the pins of its inputs.
 #[derive(Debug)]
-struct AnyTable;
+pub(crate) struct AnyTable;
 
 #[async_trait]
 impl TableMetadataSource for AnyTable {
@@ -52,16 +52,20 @@ impl TableMetadataSource for AnyTable {
         })))
     }
 
-    async fn authorization(&self) -> Result<reqwest::header::HeaderValue, LakehouseError> {
-        Ok(reqwest::header::HeaderValue::from_static("Bearer fixture"))
+    async fn authorize(&self, request: &mut reqwest::Request) -> Result<(), LakehouseError> {
+        request.headers_mut().insert(
+            reqwest::header::AUTHORIZATION,
+            reqwest::header::HeaderValue::from_static("Bearer fixture"),
+        );
+        Ok(())
     }
 }
 
 /// [`AnyTable`], but `table` holds no row: nothing was ever written to it, or what was is gone.
 #[derive(Debug)]
-struct Empty {
-    table: &'static str,
-    written: bool,
+pub(crate) struct Empty {
+    pub(crate) table: &'static str,
+    pub(crate) written: bool,
 }
 
 #[async_trait]
@@ -82,13 +86,13 @@ impl TableMetadataSource for Empty {
         Ok(answer)
     }
 
-    async fn authorization(&self) -> Result<reqwest::header::HeaderValue, LakehouseError> {
-        AnyTable.authorization().await
+    async fn authorize(&self, request: &mut reqwest::Request) -> Result<(), LakehouseError> {
+        AnyTable.authorize(request).await
     }
 }
 
 /// The catalog of a run whose job names `tables`, answered by `source`.
-pub(super) fn catalog(
+pub(crate) fn catalog(
     source: impl TableMetadataSource + 'static,
     tables: &str,
 ) -> anyhow::Result<IcebergRestCatalog> {

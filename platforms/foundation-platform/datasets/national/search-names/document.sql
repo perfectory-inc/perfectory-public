@@ -40,17 +40,14 @@ WITH dong_points AS (
   QUALIFY row_number() OVER (
     PARTITION BY code ORDER BY round((lon - mid_lon) ** 2 + (lat - mid_lat) ** 2, 12), dong) = 1
 ), undrawn AS (
-  -- 자기 경계가 없어 단지 표에 점이 없는 단지와, 그 주소가 처음 말하는 읍면동. 단지 전체와 그 구역들은 번호의 앞 다섯
-  -- 글자가 같고, 전체의 끝 글자는 0 이다. 주소는 대저1동과 대저2동을 대저동으로도, 시 아래의 구를 빼고도 적는다.
-  SELECT c.complex_id, left(c.official_complex_code, 5) AS family, right(c.official_complex_code, 1) = '0' AS whole,
-         left(n.code, 8) || '00' AS dong
+  -- 자기 경계가 없어 단지 표에 점이 없는 단지와, 그 주소가 처음 말하는 읍면동(place_named). 단지 전체와 그 구역들은 번호의
+  -- 앞 다섯 글자가 같고, 전체의 끝 글자는 0 이다.
+  SELECT c.complex_id, left(c.official_complex_code, 5) AS family, right(c.official_complex_code, 1) = '0' AS whole, n.dong
   FROM complexes c
-  LEFT JOIN (SELECT code, unnest([full_name, regexp_replace(full_name, '[0-9]+동$', '동'),
-                                  regexp_replace(full_name, '시 [^ ]+구 ', '시 ')]) AS said
-             FROM regions WHERE level IN ('legal_dong', 'ri')) n
-    ON starts_with(replace(c.address_text, ',', ' ') || ' ', n.said || ' ')
+  LEFT JOIN (SELECT address, arg_min(left(code, 8) || '00', (pos, code)) AS dong
+             FROM place_named((SELECT list(address_text) FROM complexes WHERE lon IS NULL))
+             WHERE right(code, 5) <> '00000' GROUP BY address) n ON n.address = c.address_text
   WHERE c.lon IS NULL
-  QUALIFY row_number() OVER (PARTITION BY c.complex_id ORDER BY length(n.said) DESC NULLS LAST, n.code) = 1
 ), outlines AS (
   -- 스스로 엇갈린 도형은 겹친 부분을 셈하지 못하고 멈추므로 먼저 바로잡는다.
   SELECT id, ST_MakeValid(ST_Transform(ST_GeomFromWKB(geometry_wkb), 'EPSG:' || geometry_srid::VARCHAR, 'EPSG:4326',

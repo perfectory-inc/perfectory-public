@@ -1,6 +1,6 @@
 # The domain-3 member API (contract member_api): one always-on task of two containers, after
 # the listing API's shape (listing-api.tf):
-#   api          foundation-member-api on api_port, from the release's code-location image: the tunnel's on the loopback
+#   api          foundation-member-api on api_port, from its own image (service-images.tf): the tunnel's on the loopback
 #                and our own services' (internal-apis.tf), each route behind its own door. It reads the
 #                store as its own database role, the only role on the schema member, and verifies a member's token with
 #                the public issuer's published keys for the platform project (its audience, identity.secrets.results).
@@ -31,18 +31,6 @@ data "aws_secretsmanager_secret" "member_api_tunnel" {
 # The identity verification agency's client (NICE 통합인증, contract member_api.identity_agency_secret): `{}` until the
 # owner's contract gives its client id and secret, and the service then answers verification with 503 (fail-closed).
 # Written once as `{}`: the values are put in the secret, never in this repository (NICE's guide forbids a public one).
-# Imported, not created: the first apply made it, the revert's apply deleted it, and the reapply's create was refused
-# ("already scheduled for deletion") until it was restored by hand outside the state. Its id is its ARN, whose suffix
-# AWS chose, so the import reads it by name. Once in the state the import plans nothing.
-data "aws_secretsmanager_secret" "member_api_identity_agency_restored" {
-  name = local.member_api.identity_agency_secret
-}
-
-import {
-  to = aws_secretsmanager_secret.member_api_identity_agency
-  id = data.aws_secretsmanager_secret.member_api_identity_agency_restored.arn
-}
-
 resource "aws_secretsmanager_secret" "member_api_identity_agency" {
   name        = local.member_api.identity_agency_secret
   description = "NICE 통합인증 client of the member API: {\"client_id\", \"client_secret\"}, or {} before the contract."
@@ -437,6 +425,7 @@ resource "aws_vpc_security_group_egress_rule" "member_api_tunnel" {
 
 resource "aws_ecs_task_definition" "member_api" {
   family                   = local.member_api.task.family
+  skip_destroy             = true # scripts/deploy/service_back.py runs it again
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
   cpu                      = local.member_api_service.size.cpu
@@ -450,9 +439,9 @@ resource "aws_ecs_task_definition" "member_api" {
   container_definitions = jsonencode([
     {
       name      = "api"
-      image     = var.dagster_image
+      image     = var.service_images["member-api"]
       essential = true
-      command   = ["/opt/foundation-platform/release/foundation-member-api"]
+      command   = ["foundation-member-api"]
       # The password reaches sqlx as PGPASSWORD (the URL names none), as the listing task's (listing-api.tf).
       environment = [
         { name = "FOUNDATION_PLATFORM_MEMBER_API_LISTEN", value = "0.0.0.0:${local.member_api_service.api_port}" },
@@ -515,11 +504,11 @@ resource "aws_ecs_service" "member_api" {
   name             = local.member_api_service.name
   cluster          = aws_ecs_cluster.platform.id
   task_definition  = aws_ecs_task_definition.member_api.arn
-  desired_count    = local.member_api_service.desired_count
+  desired_count    = local.member_api_service.scaling.min_tasks
   launch_type      = "FARGATE"
   platform_version = "LATEST"
   propagate_tags   = "SERVICE"
-  # One task; a new one may start beside the old, since the store is its only state.
+  # A new task may start beside the old, since the store is its only state.
   deployment_minimum_healthy_percent = 100
   deployment_maximum_percent         = 200
   deployment_circuit_breaker {
@@ -544,4 +533,8 @@ resource "aws_ecs_service" "member_api" {
   }
   # The identity configuration writes the results' <service>_audience its task reads; it runs first.
   depends_on = [aws_iam_role_policy.member_api_execution, aws_secretsmanager_secret_version.member_api_identity_agency, terraform_data.identity_config]
+  # Application Auto Scaling owns the count (autoscaling.tf).
+  lifecycle {
+    ignore_changes = [desired_count]
+  }
 }

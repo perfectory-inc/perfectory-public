@@ -1,7 +1,8 @@
 name: release
 # Main's images: each AWS image whose inputs changed is built, checked and pushed to the private registry under the hash of
 # those inputs (scripts/deploy/images.py), and an apply (aws-apply.yml, cloudflare-apply.yml) follows a release that
-# succeeded. Going back is a revert on main: the images of the commit it goes back to are there already.
+# succeeded. Going back is a revert on main (the images of the commit it goes back to are there already), after
+# aws-apply.yml's `back_to` when people cannot wait for it.
 on:
   push:
     branches: [main]
@@ -109,7 +110,7 @@ jobs:
         if: ${{ matrix.job == 'gongzzang-web' }}
         run: python3 scripts/deploy/images.py static
       - name: Save pinned release binaries
-        if: ${{ matrix.job == 'lanes' }}
+        if: ${{ matrix.job == 'foundation' }}
         uses: ./.github/actions/pinned-cache
         with:
           mode: save

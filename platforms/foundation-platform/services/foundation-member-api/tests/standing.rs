@@ -237,6 +237,7 @@ async fn the_roster_and_the_tax_office_end_the_memberships_they_no_longer_bear_o
                 business_ended: 2,
                 business_ended_broker_office: 1,
                 deal_requests_asked: 0,
+                ..StandingReport::default()
             }
         );
         let held: Vec<Uuid> = sqlx::query_scalar(
@@ -260,11 +261,13 @@ async fn the_roster_and_the_tax_office_end_the_memberships_they_no_longer_bear_o
         assert!(halted.iter().all(|id| standing[id] == "stopped"), "{standing:?}");
         assert_eq!((standing[&open_office].as_str(), standing[&open].as_str()), ("open", "open"));
 
-        // The same file read again closes nothing.
+        // The same file loaded again closes nothing, with rows added to it neither.
         sqlx::query(
             "INSERT INTO member.real_estate_broker_lookup_load (office_snapshot_id, member_snapshot_id, office_watermark, \
-                 member_watermark, changed_offices, inserted_rows, retired_rows, completes_load) \
-             SELECT office_snapshot_id, member_snapshot_id, office_watermark, member_watermark, 0, 0, 0, true \
+                 member_watermark, changed_offices, inserted_rows, retired_rows, completes_load, \
+                 office_file) \
+             SELECT office_snapshot_id, member_snapshot_id, '2100-01-01 00:00:00', member_watermark, 3, 3, 0, true, \
+                    office_file \
                FROM member.real_estate_broker_lookup_load WHERE id = $1",
         )
         .bind(second)
@@ -453,6 +456,20 @@ async fn stands(pool: &PgPool, asked: &[Uuid]) -> sqlx::Result<HashMap<Uuid, Str
     Ok(said.into_iter().collect())
 }
 
+/// A complete load of the roster from before a load named its file.
+async fn load_naming_no_file(pool: &PgPool) -> TestResult<i64> {
+    Ok(sqlx::query_scalar(
+        "INSERT INTO member.real_estate_broker_lookup_load (office_snapshot_id, member_snapshot_id, office_watermark, \
+             member_watermark, changed_offices, inserted_rows, retired_rows, completes_load) \
+         SELECT 1, 1, day, day, 1, 1, 0, true \
+           FROM (SELECT to_char(timestamp '2098-01-01' + count(*) * interval '1 day', 'YYYY-MM-DD HH24:MI:SS') AS day \
+                   FROM member.real_estate_broker_lookup_load) next \
+         RETURNING id",
+    )
+    .fetch_one(pool)
+    .await?)
+}
+
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_lister_is_open_only_while_the_roster_or_the_tax_office_and_its_members_bear_it_out(
@@ -496,16 +513,19 @@ async fn a_lister_is_open_only_while_the_roster_or_the_tax_office_and_its_member
         };
         tax_office_says(&admin, suspended, "closed").await?;
         assert_eq!(of(suspended).await?, "closed");
-        // An office one file left out is stopped, two in a row closed; one held under another district now is not closed,
+        // An office one file left out is stopped, two in a row closed; a load that names no file may be of the same file as
+        // one that does, and counts among its like alone. One held under another district now is not closed,
         // and another office of the same number there says nothing of it.
-        let second = load(&admin).await?;
+        let second = load_naming_no_file(&admin).await?;
         // The 업무정지 over, the office is open again with the members it had.
         retire(&admin, "real_estate_broker_office", "99999-2026-00006", second).await?;
         roster_office(&admin, second, "99999-2026-00006", "영업중").await?;
         assert_eq!(of(offices[5]).await?, "open");
         retire(&admin, "real_estate_broker_office", "99999-2026-00001", second).await?;
         assert_eq!(of(offices[0]).await?, "stopped");
-        let third = load(&admin).await?;
+        load(&admin).await?;
+        assert_eq!(of(offices[0]).await?, "stopped");
+        let third = load_naming_no_file(&admin).await?;
         assert_eq!(of(offices[0]).await?, "closed");
         for (district, name, said) in [("99997", "합성 남의 사무소", "closed"), ("99998", "합성중개사무소", "stopped")] {
             sqlx::query(

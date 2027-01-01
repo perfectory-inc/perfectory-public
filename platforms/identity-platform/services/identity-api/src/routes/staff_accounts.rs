@@ -197,7 +197,7 @@ pub async fn list(
         (status = 200, description = "Let in, or by half: `steps` says which", body = InviteStaffResponse),
         (status = 400, description = "An address, a name, a role or a reason that cannot be", body = ApiErrorResponse),
         (status = 401, description = "Credential is invalid, expired, or revoked", body = ApiErrorResponse),
-        (status = 403, description = "Not a working administrator", body = ApiErrorResponse),
+        (status = 403, description = "Not a working administrator, or one who may not give the data roles they hold", body = ApiErrorResponse),
         (status = 409, description = "`already_active`: they work here", body = ApiErrorResponse),
         (status = 503, description = "The login server or the record did not answer: nobody was let in", body = ApiErrorResponse)
     )
@@ -347,7 +347,7 @@ pub async fn deactivate(
         (status = 200, description = "The link they set a new password with; an earlier one is dead", body = PasswordLinkResponse),
         (status = 400, description = "A reason that cannot be", body = ApiErrorResponse),
         (status = 401, description = "Credential is invalid, expired, or revoked", body = ApiErrorResponse),
-        (status = 403, description = "Not a working administrator", body = ApiErrorResponse),
+        (status = 403, description = "Not a working administrator, or one who may not give the data roles they hold", body = ApiErrorResponse),
         (status = 404, description = "Nobody of the staff", body = ApiErrorResponse),
         (status = 409, description = "`not_active`: they are invited instead", body = ApiErrorResponse),
         (status = 503, description = "The login server or the record did not answer", body = ApiErrorResponse)

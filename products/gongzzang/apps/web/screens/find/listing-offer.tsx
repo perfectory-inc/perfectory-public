@@ -1,7 +1,7 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
-import { formatArea, formatPrice } from "@perfectory/korean";
+import { formatArea, formatDay, formatPrice } from "@perfectory/korean";
 import { Stack, Text } from "@perfectory/ui";
 import { useQueries } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
@@ -14,7 +14,6 @@ import {
 } from "@/features/parcel";
 import { dayLabel } from "@/features/parcel/provider-values";
 import { useAddresses } from "@/lib/api/use-addresses";
-import { formatDay } from "@/lib/data/business";
 import { wordOf } from "@/lib/i18n/word-of";
 import { facilitiesOf } from "@/lib/listings/facilities";
 import { type Lot, useListingLand } from "@/lib/listings/land";

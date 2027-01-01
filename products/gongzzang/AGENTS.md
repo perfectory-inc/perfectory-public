@@ -1,6 +1,6 @@
 # products/gongzzang
 
-B2C 산업용 부동산 제품의 웹이다. 매물·회원·관심 매물·알림의 정본은 플랫폼에 있다.
+B2C 산업용 부동산 제품의 웹이다. 무엇을 누가 가지는지는 루트 [AGENTS.md](../../AGENTS.md) 의 「경계」에 있다.
 
 ## 검증
 
@@ -8,8 +8,7 @@ B2C 산업용 부동산 제품의 웹이다. 매물·회원·관심 매물·알�
 
 ## 규칙
 
-- 매물의 등록·검수·노출과 검색·필터·지도 표시는 플랫폼 `/v1/listings` 것이다. 필지·건물·산단 카탈로그와 공공데이터 수집은 Foundation 것이고,
-  공짱은 그 공개 계약으로만 읽는다(경로 소유권: `contracts/foundation-platform-boundary.v1.json`).
-- 매물 위치의 정체성은 PNU 다. 매물 행에 정본 좌표를 두지 않는다.
+- 플랫폼의 것은 공개 계약으로만 읽고 쓴다. 경로마다 누구 것인지는 `contracts/foundation-platform-boundary.v1.json` 에 있다.
+- 매물이 가리키는 땅은 장소 ID(`place_id`)다. 지번(PNU)은 보이는 이름이다.
 - 사용자에게 보이는 글을 LLM 이 만들지 않는다. 제품 코드는 MCP 나 LLM SDK 를 직접 부르지 않는다.
 - 도메인 용어는 루트 [GLOSSARY.md](../../GLOSSARY.md) 의 영어 식별자를 쓴다.

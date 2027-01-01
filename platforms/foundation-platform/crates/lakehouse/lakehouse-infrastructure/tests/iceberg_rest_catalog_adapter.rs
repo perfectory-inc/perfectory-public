@@ -575,6 +575,50 @@ async fn several_tables_move_in_one_commit() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+/// AWS Glue has no commit of several tables: one goes to its table's own address, under a prefix of two parts.
+#[tokio::test]
+async fn aws_glue_commits_a_table_at_a_time() -> Result<(), Box<dyn Error>> {
+    let server = MockServer::start().await;
+    Mock::given(path("/v1/config"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(
+            serde_json::json!({"defaults": {}, "overrides": {"prefix": "catalogs/000000000000"}}),
+        ))
+        .mount(&server)
+        .await;
+    let change = |table: lakehouse_domain::TableName| TableChange {
+        table,
+        requirements: vec![],
+        updates: vec![serde_json::json!({"action": "set-properties", "updates": {"fixture": "1"}})],
+    };
+    let [registry, bridge] = [
+        lakehouse_domain::GOLD_PLACE_ID_REGISTRY.table_name,
+        lakehouse_domain::GOLD_PLACE_ID_BRIDGE.table_name,
+    ]
+    .map(change);
+    Mock::given(method("POST"))
+        .and(path(
+            "/v1/catalogs/000000000000/namespaces/gold/tables/place_id_registry",
+        ))
+        .and(wiremock::matchers::body_json(serde_json::json!({
+            "requirements": [], "updates": registry.updates.clone()
+        })))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(serde_json::json!({"metadata-location": "s3://lake/00002.json"})),
+        )
+        .expect(2)
+        .mount(&server)
+        .await;
+    let glue = IcebergRestCatalog::new(LakehouseCatalogConfig {
+        provider: LakehouseCatalogProvider::AwsGlue,
+        ..config(&server)
+    })?;
+    assert_eq!(glue.commit_change(&registry).await?, "s3://lake/00002.json");
+    glue.commit_tables(vec![registry.clone()]).await?;
+    assert!(glue.commit_tables(vec![registry, bridge]).await.is_err());
+    Ok(())
+}
+
 /// The parcel panel's commits of 2026-11-11..13: a merge-on-read MERGE, a compaction that rewrote
 /// the merged files and kept their delete files (17 deletes now point at no live file), and an
 /// empty append. Its rows stay 39,861,511; the summary arithmetic alone read 39,861,494.

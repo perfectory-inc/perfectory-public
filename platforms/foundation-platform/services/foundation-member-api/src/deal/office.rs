@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use super::{http::named, Card, Conditions, Purpose};
 use crate::{
-    membership::{store::role, Role},
+    membership::{store::duties, Duty},
     refusal::Reason,
     Answer, AppState,
 };
@@ -213,13 +213,13 @@ pub async fn unread(pool: &PgPool, member_id: Uuid) -> sqlx::Result<i64> {
     .await
 }
 
-/// The role of `member_id` in the office `organization_id`: another's office is none.
+/// What `member_id` may do in the office `organization_id`: another's office is none.
 async fn of_office(
     reads: &mut PgConnection,
     organization_id: Uuid,
     member_id: Uuid,
-) -> Answer<Role> {
-    role(reads, organization_id, member_id)
+) -> Answer<Vec<Duty>> {
+    duties(reads, organization_id, member_id)
         .await?
         .ok_or_else(|| Reason::NoSuchBrokerage.into())
 }
@@ -300,7 +300,8 @@ pub(crate) async fn set_areas(
     let seen = named(&headers)?;
     let areas = sound(areas).ok_or(Reason::ValuesInvalid)?;
     let mut tx = state.pool.begin().await?;
-    if of_office(&mut tx, organization_id, caller.member_id).await? == Role::Assistant {
+    let can = of_office(&mut tx, organization_id, caller.member_id).await?;
+    if !can.contains(&Duty::Offer) {
         return Err(Reason::BrokersOnly.into());
     }
     let now = works(&mut tx, organization_id)

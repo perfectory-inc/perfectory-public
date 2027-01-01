@@ -93,7 +93,7 @@ pub struct Bronze<'a> {
     /// When the run started: every object's `collected_at`.
     pub at: DateTime<Utc>,
     spec: &'a Spec,
-    dataset: &'a Dataset,
+    pub(crate) dataset: &'a Dataset,
     ledger: &'a dyn BronzeIngestUnitOfWork,
     storage: &'a dyn ObjectStorageService,
     /// Where the files its answers name are kept, for a source whose answers name some.

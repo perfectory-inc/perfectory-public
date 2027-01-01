@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# One member's way through the images a release ships: sign in, list with a photo, staff approve, the public sees it.
-# Then the way of each lane of lanes/ through them (lanes/run.py). Not beside it: a container that starts changes the
-# host's network, and Chrome drops the requests it has open (ERR_NETWORK_CHANGED).
-#   e2e/run.sh <images.json>     name -> image reference of runtime, code-location, identity, identity-config, console,
-#                                gongzzang-web, matching and documents (scripts/deploy/images.py writes it)
+# One member's way through the images a release ships: sign in, list with a photo, staff approve, the public sees it, and
+# leave, until nothing of theirs is anywhere. Then the way of each lane of lanes/ through them (lanes/run.py). Not beside
+# it: a container that starts changes the host's network, and Chrome drops the requests it has open (ERR_NETWORK_CHANGED).
+#   e2e/run.sh <images.json>     name -> image reference of runtime, code-location, member-api, listing-api, identity,
+#                                identity-config, console, gongzzang-web, matching and documents (scripts/deploy/images.py
+#                                writes it)
 # Every setting's value comes from the contract AWS runs on. Leaves the stack up when a step fails, for its logs.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"; root="$(dirname "$here")"
@@ -25,7 +26,7 @@ name_image() {
   [[ "$2" != *@* ]] || bash "$root/scripts/ci/docker-pull.sh" "$2"
   docker tag "$2" "e2e-$1:local"
 }
-for name in runtime code-location identity identity-config console gongzzang-web; do
+for name in runtime code-location member-api listing-api identity identity-config console gongzzang-web; do
   reference="$(image "$name")"
   name_image "$name" "$reference"
 done
@@ -35,20 +36,23 @@ for name in zitadel zitadel-login; do
   name_image "$name" "$reference"
 done
 # What only the sign-in's configuration makes, until it has.
-export LOGIN_TOKEN=none MEMBER_IMPORT_TOKEN=none MEMBER_LINK_TOKEN=none SIGN_IN_TOKEN=none CONSOLE_CLIENT_SECRET=none STAFF_RIGHTS=none
+export ADMIN_TOKEN=none LOGIN_TOKEN=none MEMBER_IMPORT_TOKEN=none MEMBER_LINK_TOKEN=none SIGN_IN_TOKEN=none CONSOLE_CLIENT_SECRET=none STAFF_RIGHTS=none
 REGION="$(contract .region)"
 MEMBER_KEYS_BUCKET="$(contract .member_api.contact_keys.bucket)"
 MEMBER_PAPERS_BUCKET="$(contract .member_api.papers.bucket)"
 WORK_BUCKET="$(contract .collect.work_store.bucket)"
+COPY_BUCKET="$(contract .customer_photos.copy_bucket)"
+LEDGER_BUCKET="$(contract .audit.bucket)"
+LEDGER_PREFIX="$(jq -er .ledger.requests_prefix "$platform/config/privacy-retention.contract.json")"
 API_HOST="$(contract .api_edge.hostname)"
 CONSOLE_HOST="$(contract '.staff.public_base_url | ltrimstr("https://")')"
 DB_ADMIN="$(contract .database.master_username)"
 GONGZZANG_DB="$(contract .database.gongzzang_app.name)"
 ISSUER_HOST="$(jq -er .public_issuer.host "$identity/config/identity-runtime-endpoints.contract.json")"
 WEB_HOST="$(jq -er '.applications[0].login_base_uri | ltrimstr("https://")' "$identity/config/member-applications.v1.json")"
-export REGION MEMBER_KEYS_BUCKET MEMBER_PAPERS_BUCKET WORK_BUCKET API_HOST CONSOLE_HOST DB_ADMIN GONGZZANG_DB ISSUER_HOST WEB_HOST
+export REGION MEMBER_KEYS_BUCKET MEMBER_PAPERS_BUCKET WORK_BUCKET COPY_BUCKET LEDGER_BUCKET LEDGER_PREFIX API_HOST CONSOLE_HOST DB_ADMIN GONGZZANG_DB ISSUER_HOST WEB_HOST
 INQUIRY_ADDRESS="$(contract .member_api.inquiry.address)"; export INQUIRY_ADDRESS
-export R2_BUCKET=e2e-photos LEDGER_BUCKET=e2e-ledger CONTACT_KEY LOOKUP_KEY
+export R2_BUCKET=e2e-photos CONTACT_KEY LOOKUP_KEY
 CONTACT_KEY="$(contract .member_api.keys.contact)"
 LOOKUP_KEY="$(contract .member_api.keys.lookup)"
 
@@ -57,7 +61,8 @@ LOOKUP_KEY="$(contract .member_api.keys.lookup)"
 browsers=$!
 
 # Each service is up when the command AWS asks it with says so.
-jq '{services: (.ecs.health_checks | map_values({healthcheck: {test: ., interval: "3s", timeout: "5s", retries: 60}}))}' \
+jq '.ecs.health_checks | . + {"identity-api-2": ."identity-api", "foundation-api-2": ."foundation-api", "console-2": .console}
+  | {services: map_values({healthcheck: {test: ., interval: "3s", timeout: "5s", retries: 60}})}' \
   "$platform/config/aws-platform.contract.json" >"$RUN/health.json"
 compose() { docker compose --progress quiet --project-name e2e --file "$here/compose.yml" --file "$RUN/health.json" "$@"; }
 once() { compose run --rm "$@"; }
@@ -115,11 +120,13 @@ done
 for database in foundation identity; do sql "$DB_ADMIN" "$database" <"$here/roles.sql"; done
 
 echo "== AWS stand-ins"
+PURGE_QUEUE="$(contract .listing_api.photo_purge.queue)"
 compose exec -T aws python - <<PY
 import boto3
 at = {"endpoint_url": "http://127.0.0.1:5000", "region_name": "$REGION", "aws_access_key_id": "e2e", "aws_secret_access_key": "e2e"}
-for bucket in ("$MEMBER_KEYS_BUCKET", "$MEMBER_PAPERS_BUCKET", "$LEDGER_BUCKET", "$WORK_BUCKET", "$R2_BUCKET"):
+for bucket in ("$MEMBER_KEYS_BUCKET", "$MEMBER_PAPERS_BUCKET", "$LEDGER_BUCKET", "$WORK_BUCKET", "$R2_BUCKET", "$COPY_BUCKET"):
     boto3.client("s3", **at).create_bucket(Bucket=bucket, CreateBucketConfiguration={"LocationConstraint": "$REGION"})
+boto3.client("sqs", **at).create_queue(QueueName="$PURGE_QUEUE")
 # The gateway reads the photo store by its binding, not by a signed request.
 boto3.client("s3", **at).put_bucket_policy(Bucket="$R2_BUCKET", Policy='{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":"*","Action":"s3:GetObject","Resource":"arn:aws:s3:::$R2_BUCKET/*"}]}')
 kms = boto3.client("kms", **at)
@@ -139,7 +146,8 @@ export TF_VAR_zitadel_host=zitadel TF_VAR_zitadel_port=8080 TF_VAR_issuer_host="
   TF_VAR_state_passphrase="$SECRET" TF_VAR_smtp_user=e2e TF_VAR_smtp_password=e2e TF_VAR_member_idps='{}' TF_VAR_recoveries='[]' TF_VAR_sign_outs='[]' \
   TF_VAR_staff_owner="{\"email\":\"$STAFF_LOGIN\"}" \
   TF_VAR_load_members_credentials="{\"password\":\"$PASSWORD\"}" TF_VAR_owner_trial_credentials="{\"password\":\"$PASSWORD\"}"
-TF_VAR_admin_token="$(tr -d '\n' <"$RUN/tokens/admin")"
+ADMIN_TOKEN="$(tr -d '\n' <"$RUN/tokens/admin")"
+TF_VAR_admin_token="$ADMIN_TOKEN"
 # Read below by their prefix.
 # shellcheck disable=SC2034
 {
@@ -160,8 +168,8 @@ TF_VAR_admin_token="$(tr -d '\n' <"$RUN/tokens/admin")"
   TF_VAR_synthetic_members="$(contract '.identity.synthetic_members | tojson')"
   TF_VAR_console_applications="$(<"$config/staff-console-applications.v1.json")"
   TF_VAR_member_applications="$(<"$config/member-applications.v1.json")"
-  # The one staff member of this stack verifies offices too, which production's was given at the console.
-  TF_VAR_staff_grants="$(jq '.grants += [{who: "owner", role: "BrokerVerifier"}]' "$config/staff-grants.v1.json")"
+  # The one staff member of this stack verifies offices and works on requests too, which production's was given at the console.
+  TF_VAR_staff_grants="$(jq '.grants += ["BrokerVerifier", "DealAgent" | {who: "owner", role: .}]' "$config/staff-grants.v1.json")"
   TF_VAR_login_policy="$(<"$config/staff-login-policy.v1.json")"
   TF_VAR_member_login_policy="$(<"$config/member-login-policy.v1.json")"
   TF_VAR_principal_policy="$(<"$config/workload-principal-policy.v1.json")"
@@ -202,7 +210,7 @@ PHOTO_MAX_BYTES="$(uploads max_bytes)"
 PHOTOS_A_DAY="$(uploads per_member_per_day)"
 export PHOTO_MAX_BYTES PHOTOS_A_DAY
 sql "$DB_ADMIN" foundation --set subject="$subject" --set photos_a_day="$PHOTOS_A_DAY" <"$here/seed.sql"
-compose up --detach --wait login identity-api foundation-api console member-api listing-api gongzzang-web
+compose up --detach --wait login {identity-api,foundation-api,console}{,-2} member-api listing-api gongzzang-web launcher
 while read -r host path; do
   at "$host" "$path" --output /dev/null --retry 30 --retry-delay 2 --retry-all-errors
   echo "up: https://$host$path"
@@ -277,9 +285,14 @@ kept_as "argon2id m=7168,t=5,p=1"
 # The floor on imported passwords goes back after the last import: one who signs in for the first time then still gets in.
 grep ARGON2_MINMEMORY "$RUN/hasher.env"; sed -i /ARGON2_MINMEMORY/d "$RUN/hasher.env"
 compose up --detach --wait zitadel
-zitadel=$(compose ps --quiet zitadel)
-settings=$(docker inspect --format '{{json .Config.Env}}' "$zitadel")
+settings=$(compose ps --quiet zitadel | xargs docker inspect --format '{{json .Config.Env}}')
 [[ "$settings" == *PASSWORDHASHER* && "$settings" != *ARGON2_MINMEMORY* ]]
+
+# Each web holds a quiet connection longer than the front door does, which would else write into one just closed (their Dockerfiles).
+for web in gongzzang-web:3000/robots.txt console:3120/; do
+  compose exec -T "${web%%:*}" node -e 'fetch(process.argv[1], { redirect: "manual" }).then(({ headers }) => {
+    console.log(process.argv[1], headers.get("keep-alive")); process.exit(headers.get("keep-alive") === "timeout=125" ? 0 : 1); })' "http://localhost:${web#*:}"
+done
 
 echo "== the flow"
 wait "$browsers" || { cat "$RUN/browsers.log"; exit 1; }
@@ -287,6 +300,15 @@ wait "$browsers" || { cat "$RUN/browsers.log"; exit 1; }
 EDGE_NAMES="$(compose config --format json | jq -er '.services.edge.networks.default.aliases | join(",")')"; export EDGE_NAMES
 sudo tee --append /etc/hosts >/dev/null <<<"127.0.0.1 ${EDGE_NAMES//,/ }"
 (cd "$here" && pnpm test)
+# Each copy answered a part of it.
+copies="$(compose ps --quiet member-api listing-api)"
+mapfile -t copies <<<"$copies"
+[[ ${#copies[@]} == 4 ]]
+for copy in "${copies[@]}"; do
+  docker logs "$copy" >"$RUN/copy.log" 2>&1
+  answered="$(grep -c '"route":"/v1/' "$RUN/copy.log")"
+  echo "a copy answered $answered requests"
+done
 echo "== a deploy's last look"
 # The two terms every member consents to, published as an approval in the console publishes them.
 sql "$DB_ADMIN" foundation <<'SQL'
@@ -303,7 +325,7 @@ SELECT terms_id, kind, effective_from, body FROM member.consent_terms_draft WHER
 SQL
 # Another load member than the browsers': the member service makes one at its first look.
 GONGZZANG_LOAD="$(jq -cn --arg site "https://$WEB_HOST" --arg member "${MEMBER_LOGIN%1}2" \
-  '{site: $site, members: [$member], password: env.PASSWORD, access: {client_id: "e2e", client_secret: "e2e"}}')"; export GONGZZANG_LOAD
+  '{site: $site, members: [$member], password: env.PASSWORD}')"; export GONGZZANG_LOAD
 once member-steps | jq -e '.metrics.step_ok.values.rate == 1'
 echo "== staff rights"
 # Every change has its two rows and none failed, and no link's code is in a row or a log.
@@ -319,10 +341,10 @@ done
 if grep -q failed <<<"$staff_rows"; then exit 1; fi
 told="$(old_members -d identity <<<"SELECT count(*) FROM identity.audit_event told WHERE told::text ~ 'code=|example\.test'")"
 [[ "$told" == 0 ]]
-if compose logs identity-api | grep -E 'code=|"level":"ERROR"'; then exit 1; fi
+if compose logs identity-api identity-api-2 | grep -E 'code=|"level":"ERROR"'; then exit 1; fi
 # The audit chain takes the record when foundation-api starts and every hour: whole, and each row as it is.
 record="$(old_members -d identity <<<"SELECT md5(string_agg(concat_ws('|', event_id, action, actor_staff_id, actor_subject, object_id, before, after, reason, result, change_id), E'\n' ORDER BY event_id)) FROM identity.audit_event")"
-compose restart foundation-api
+compose restart foundation-api foundation-api-2
 soon() { for _ in {1..45}; do if "$@"; then return; fi; sleep 2; done; return 1; }
 chained() {
   local rows
@@ -350,13 +372,35 @@ kept="$(rights)"
 
 kept_as "argon2id m=19456,t=2,p=1"  # each member signed in with the old password, which the login server then keeps its own way
 
+echo "== a login server that stopped is seen"
+# By the question AWS asks each copy (infra/aws/identity.tf): a Zitadel that died, one that hangs, and one that comes back,
+# also to a login that came up before it.
+question="$(contract '.ecs.health_checks.login[1:][]')"
+mapfile -t question <<<"$question"
+well() { compose exec -T login "${question[@]}" 2>/dev/null; }
+unwell() { ! well; }
+well
+compose pause zitadel; soon unwell; compose unpause zitadel; soon well
+compose stop --timeout 30 zitadel; soon unwell
+compose restart --timeout 30 login; soon unwell
+compose start zitadel; soon well
+
+# asset <key> <the words its counts follow in its log> [flags...]: a daily asset as Dagster runs it, and those counts.
+asset() {
+  once asset --select "key:\"$1\"" "${@:3}" >"$RUN/asset.log" 2>&1 || { cat "$RUN/asset.log" >&2; return 1; }
+  sed -n "s/.*$2: //p" "$RUN/asset.log" | tail -1
+}
+
 echo "== the daily standing run"
-# The secrets the contract lets the run's role read (infra/aws/member-standing.tf), and no other: a run that asks for
-# another is refused, as AWS refuses it.
-contract '.database.foundation as $db | [.secrets.declared | to_entries[] | select(.value.readers | index("aws:member_standing")) | .key as $name
+# The secrets the contract lets the run's role read (infra/aws/member-standing.tf), the erasure run's (privacy.tf), and no
+# other: a run that asks for another is refused, as AWS refuses it.
+contract '.database.foundation as $db | {host: "db", port: 5432, dbname: $db.name} as $at
+  | [.secrets.declared | to_entries[] | select(.value.readers | index("aws:member_standing")) | .key as $name
   | ([$db | to_entries[] | select(.value == $name) | .key | rtrimstr("_secret")] | first) as $role
-  | {Name: $name, SecretString: (if $role then ({username: $db["\($role)_username"], password: env.SECRET, host: "db", port: 5432, dbname: $db.name} | tojson)
-                                 else env.SECRET end)}] | tojson' |
+  | {Name: $name, SecretString: (if $role then ($at + {username: $db["\($role)_username"], password: env.SECRET} | tojson)
+                                 else env.SECRET end)}]
+  + [{Name: $db.erasure_secret, SecretString: ($at + ($db | {member_erase_username, listing_eraser_username})
+      + {member_erase_password: env.SECRET, listing_eraser_password: env.SECRET} | tojson)}] | tojson' |
   compose exec -T aws python -c "
 import boto3, json, sys
 at = {'endpoint_url': 'http://127.0.0.1:5000', 'region_name': '$REGION', 'aws_access_key_id': 'e2e', 'aws_secret_access_key': 'e2e'}
@@ -365,17 +409,123 @@ for secret in json.load(sys.stdin): boto3.client('secretsmanager', **at).create_
 standing() {
   local counts status
   tax_office_says "$1"
-  once standing >"$RUN/standing.log" 2>&1 || { cat "$RUN/standing.log"; return 1; }
-  counts="$(sed -n 's/.*member standing: //p' "$RUN/standing.log" | tail -1)"
+  counts="$(asset members/standing "member standing")"
   status="$(compose exec -T db psql --no-psqlrc --set ON_ERROR_STOP=1 -At -U "$DB_ADMIN" -d foundation -c 'SELECT publication FROM listing.listing')"
   status+=" $(at "$API_HOST" /v1/listings | jq '.items | length')"
   echo "the tax office says '$1': $counts, the listing is $status seen"
-  { [[ "$status" == "$3" ]] && jq -e "$2" >/dev/null <<<"$counts"; } || { cat "$RUN/standing.log"; return 1; }
+  { [[ "$status" == "$3" ]] && jq -e "$2" >/dev/null <<<"$counts"; } || { cat "$RUN/asset.log"; return 1; }
 }
 standing "" '.businesses_asked == 1 and .businesses_unknown == 1 and .business_ended == 0' "published 1"
 standing 02 '.businesses_paused == 1 and .business_ended == 0' "published 0"
 standing 01 '.businesses_changed == 1 and .listings_closed == 0' "published 1"
 standing 03 '.business_ended == 1 and .listings_closed == 1' "closed 0"
+
+echo "== a leaving"
+# The seller, who wrote to them and the two old members leave by their own screens. Three of them ask not to wait, and the
+# next daily run erases them; the last may still come back, until they ask as well, four years on.
+sql "$DB_ADMIN" foundation <"$here/leaving.sql"
+(cd "$here" && pnpm test:leave)
+ask() { old_members -d foundation <<<"SELECT string_agg(DISTINCT $1, '$2') FROM $3"; }
+waits="$(ask member_id::text '|' "member.member JOIN member.gongzzang_import USING (member_id) WHERE left_at IS NOT NULL AND gongzzang_user_id = '00000000-0000-4000-8000-000000000002'")"
+gone="$(ask member_id::text '|' "member.member WHERE left_at IS NOT NULL AND member_id <> '$waits'")"
+stays="$(ask member_id::text '|' "member.member WHERE left_at IS NULL")"
+gone_numbers="$(ask zitadel_sub , "member.member WHERE member_id::text ~ '$gone'")"
+numbers="$(ask zitadel_sub , "member.member WHERE left_at IS NOT NULL")"
+photo="$(ask "substring(photo FROM '[0-9a-f]{64}')" '|' "listing.listing_version, jsonb_array_elements_text(body -> 'photos') photo")"
+# stores <erase or keep>: the tables of the kinds a leaving does that to.
+stores() {
+  jq -er --arg on "$1" '[.kinds[] | select(.on_leave == $on) | .stores[] | select(startswith("member.") or startswith("listing."))] | join(",")' \
+    "$platform/config/privacy-retention.contract.json"
+}
+# held <tables> <ids, | between them> <true or false>: each of them that holds something, and how many rows: those that
+# name one of the ids, and where its rows name no member all of them, or none.
+held() {
+  old_members -d foundation --set stores="$1" --set who="$2" --set whole="$3" <<'SQL'
+SELECT format('SELECT %L, count(*) FROM %s held WHERE %s HAVING count(*) > 0', store, store,
+              CASE WHEN named THEN format('held::text ~ %L', :'who') ELSE :'whole' END)
+FROM unnest(string_to_array(:'stores', ',')) store,
+     LATERAL (SELECT EXISTS (SELECT FROM information_schema.columns
+                             WHERE format('%s.%s', table_schema, table_name) = store AND column_name LIKE '%member\_id') AS named) n
+ORDER BY store \gexec
+SQL
+}
+# files [prefix]: what the buckets a leaving reaches hold, as <bucket>/<key>, once those of R2's prefix have their copy.
+files() {
+  compose exec -T aws python - <<PY
+import boto3
+s3 = boto3.client("s3", endpoint_url="http://127.0.0.1:5000", region_name="$REGION", aws_access_key_id="e2e", aws_secret_access_key="e2e")
+def keys(bucket): return [each["Key"] for page in s3.get_paginator("list_objects_v2").paginate(Bucket=bucket) for each in page.get("Contents", [])]
+for key in keys("$R2_BUCKET"):
+    if key.startswith("${1:-/}"): s3.copy_object(Bucket="$COPY_BUCKET", Key=key, CopySource={"Bucket": "$R2_BUCKET", "Key": key})
+for bucket in ("$MEMBER_KEYS_BUCKET", "$MEMBER_PAPERS_BUCKET", "$R2_BUCKET", "$COPY_BUCKET"):
+    for key in keys(bucket): print(f"{bucket}/{key}")
+PY
+}
+# erasure <ids, | between them> <what the run's counts must say>: the daily run, told not to wait for them.
+erasure() {
+  local counts order
+  order="$(jq -cn --arg who "$1" '{ops: {privacy__erasure: {config: {erase_now: ($who | split("|")), ordered_by: "github:1", reason: "e2e"}}}}')"
+  counts="$(asset privacy/erasure "member erasure" --config-json "$order")"
+  echo "the erasure run: $counts"
+  jq -e "$2" >/dev/null <<<"$counts" || { cat "$RUN/asset.log"; return 1; }
+}
+# none <what it is> <what was found>
+none() { [[ -z "$2" ]] || { printf '%s:\n%s\n' "$1" "$2" >&2; return 1; }; }
+
+erased="$(stores erase)"
+kept="$(stores keep)"
+# Each table and bucket held something of theirs, so what is not there afterwards was.
+before="$(held "$erased" "$gone" true)"
+none "a leaving finds nothing in" "$(tr , '\n' <<<"$erased" | grep -vxF "$(cut -d'|' -f1 <<<"$before")" || true)"
+found="$(files media/listing-photo/sha256/)"
+for bucket in "$MEMBER_KEYS_BUCKET/.*($gone)" "$MEMBER_PAPERS_BUCKET/.*($gone)" "$R2_BUCKET/.*($photo)" "$COPY_BUCKET/.*($photo)"; do
+  grep -qE "^$bucket" <<<"$found" || { echo "no file at $bucket" >&2; exit 1; }
+done
+others="$(held "$erased" "$waits|$stays" false | grep -v '^member[.]document|')"
+
+erasure "$gone" '.members == 4 and .members_waiting == 1 and .erased == 3 and .results_written == 3 and .papers_at_once == 1 and .failed == 0'
+left="$(held "$erased" "$gone" true)"
+none "still there after the erasure" "$left"
+# Who may come back and who never left have what they had, but for the paper that waits for no days.
+after="$(held "$erased" "$waits|$stays" false)"
+[[ "$after" == "$others" ]] || { printf 'they had\n%s\nand have\n%s\n' "$others" "$after" >&2; exit 1; }
+found="$(files)"
+none "files of theirs" "$(grep -E "$gone" <<<"$found" || true)"
+grep -qE "^$MEMBER_KEYS_BUCKET/.*($waits)" <<<"$found"
+sessions="$(old_members -d "$GONGZZANG_DB" <<<"SELECT count(*) FROM open_session WHERE person = ANY (string_to_array('$gone_numbers', ','))")"
+[[ "$sessions" == 0 ]]
+asked="$(jq -cn --arg ids "$numbers" '{queries: [{inUserIdsQuery: {userIds: ($ids | split(","))}}]}')"
+users="$(at "$ISSUER_HOST" /v2/users --header "Authorization: Bearer $TF_VAR_admin_token" --json "$asked" | jq '[.result[]?] | length')"
+echo "of the four who left the login server has $users"
+[[ "$users" == 1 ]]
+
+# Four years on, by every time the two schemas hold. The ledger's own is S3's, which no one sets.
+sql "$DB_ADMIN" foundation <<'SQL'
+SET session_replication_role = replica;
+SELECT format('UPDATE %s SET %s', attrelid::regclass, string_agg(format('%1$I = %1$I - interval ''4 years''', attname), ', '))
+FROM pg_attribute JOIN pg_class ON pg_class.oid = attrelid
+WHERE relnamespace IN ('member'::regnamespace, 'listing'::regnamespace) AND relkind = 'r' AND atttypid = 'timestamptz'::regtype
+  AND NOT attisdropped AND attgenerated = ''
+GROUP BY attrelid \gexec
+SQL
+erasure "$waits" '.members_waiting == 0 and .erased == 1 and .listings_expired == 1 and .photos_deleted >= 1 and .failed == 0'
+left="$(held "$erased,$kept" "$gone|$waits" true)"
+none "still there when every period is over" "$left"
+found="$(files)"
+none "files of theirs" "$(grep -E "$gone|$waits|$photo" <<<"$found" || true)"
+# Nor does a row of any store or a service's log say in plain words who they were or what they wrote.
+words='길동|길순|010-?0000-?000|old[.](member|unconfirmed)@|synthetic-ci|끊긴 사이|끊긴 동안|흐름 시험 매물|합성 (물음|욕설|덧붙임|정문|대답|되물음|주고받기|답장|상호|해제)'
+for database in foundation "$GONGZZANG_DB" identity zitadel; do
+  told="$(old_members -d "$database" --set words="$words" <<'SQL'
+SELECT format('SELECT %L, count(*) FROM %s told WHERE told::text ~ %L HAVING count(*) > 0', oid::regclass, oid::regclass, :'words')
+FROM pg_class WHERE relkind = 'r' AND relnamespace::regnamespace::text NOT IN ('pg_catalog', 'information_schema') ORDER BY 1 \gexec
+SQL
+  )"
+  none "$database says it in" "$told"
+done
+compose logs --no-color >"$RUN/services.log"
+none "logged" "$(grep -aE "$words" "$RUN/services.log" | cut -c1-300 || true)"
+
 echo "== the lanes"
 lanes() {
   jq -ers '(.[0].images | .postgres, .authz, .issuer, .catalog), (.[1] | .matching, .documents | select(contains("@")))' \

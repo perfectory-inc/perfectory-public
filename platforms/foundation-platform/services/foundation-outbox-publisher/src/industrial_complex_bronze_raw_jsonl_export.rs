@@ -4,10 +4,9 @@
 //! `industrial_complex_bronze_to_silver.py`) reads this dataset. This command is the writer: it decodes the
 //! profile workbook out of its Bronze zip and emits one JSONL record per industrial complex.
 //!
-//! The profile source carries no administrative location, so the address resolution is an injected
-//! input: without `..._ADDRESS_SOURCE_PATH` the command fails before it opens the Bronze object,
-//! and a complex the resolution does not cover fails the whole run rather than being written with
-//! a blank location.
+//! The profile source carries no administrative location: ILIS's own list of the complexes does, and it
+//! is read first. A complex it gives no address fails the whole run rather than being written with a
+//! blank location.
 
 use foundation_shared_kernel::settings;
 use std::{
@@ -38,8 +37,6 @@ const SHEET_NAME_ENV: &str = "FOUNDATION_PLATFORM_INDUSTRIAL_COMPLEX_BRONZE_RAW_
 const OUTPUT_PATH_ENV: &str = "FOUNDATION_PLATFORM_INDUSTRIAL_COMPLEX_BRONZE_RAW_JSONL_OUTPUT_PATH";
 const SUMMARY_PATH_ENV: &str =
     "FOUNDATION_PLATFORM_INDUSTRIAL_COMPLEX_BRONZE_RAW_JSONL_SUMMARY_PATH";
-const ADDRESS_SOURCE_PATH_ENV: &str =
-    "FOUNDATION_PLATFORM_INDUSTRIAL_COMPLEX_BRONZE_RAW_JSONL_ADDRESS_SOURCE_PATH";
 const MAX_ROWS_ENV: &str = "FOUNDATION_PLATFORM_INDUSTRIAL_COMPLEX_BRONZE_RAW_JSONL_MAX_ROWS";
 
 struct BronzeRawJsonlExportConfig {
@@ -49,7 +46,6 @@ struct BronzeRawJsonlExportConfig {
     source_object: Option<String>,
     /// Exact worksheet to decode; required once the workbook holds more than one sheet.
     sheet_name: Option<String>,
-    address_source_path: PathBuf,
     output_path: PathBuf,
     summary_path: Option<PathBuf>,
     max_rows: Option<usize>,
@@ -58,20 +54,13 @@ struct BronzeRawJsonlExportConfig {
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct BronzeRawJsonlExportReport {
     row_count: usize,
-    address_resolution_count: usize,
+    address_count: usize,
     bronze_object_key: String,
     source_snapshot_id: String,
     /// `sta_ym` of the decoded table; the normalizer has already proven it is single-valued.
     snapshot_period: String,
     /// Whether the label tables were counted against [`Self::snapshot_period`].
     labels_measured_for_snapshot: bool,
-    /// How many rows each resolution tier accounts for, keyed by tier wire name.
-    ///
-    /// One of the three tiers is a heuristic, so an export that could not say how many of its rows
-    /// leaned on it would be reporting a location it cannot defend.
-    resolution_tier_counts: BTreeMap<&'static str, u64>,
-    /// How many rows each administrative granularity accounts for, keyed by granularity wire name.
-    address_granularity_counts: BTreeMap<&'static str, u64>,
     /// Optional provider headers the worksheet did not carry, so their columns are null for every
     /// row of this export because the column was absent rather than because the cells were blank.
     absent_optional_headers: Vec<&'static str>,
@@ -97,18 +86,12 @@ pub fn run() -> anyhow::Result<()> {
 ///
 /// # Errors
 /// As [`run`].
-pub(crate) fn run_in(
-    bronze_root: &Path,
-    address_source: &Path,
-    output: &Path,
-    summary: &Path,
-) -> anyhow::Result<()> {
+pub(crate) fn run_in(bronze_root: &Path, output: &Path, summary: &Path) -> anyhow::Result<()> {
     run_with(&BronzeRawJsonlExportConfig {
         bronze_local_object_root: bronze_root.to_owned(),
         source_slug: DEFAULT_SOURCE_SLUG.to_owned(),
         source_object: None,
         sheet_name: None,
-        address_source_path: address_source.to_owned(),
         output_path: output.to_owned(),
         summary_path: Some(summary.to_owned()),
         max_rows: None,
@@ -120,7 +103,7 @@ fn run_with(config: &BronzeRawJsonlExportConfig) -> anyhow::Result<()> {
     tracing::info!(
         contract = BRONZE_INDUSTRIAL_COMPLEXES_RAW_JSONL,
         row_count = report.row_count,
-        address_resolution_count = report.address_resolution_count,
+        address_count = report.address_count,
         bronze_object_key = %report.bronze_object_key,
         source_snapshot_id = %report.source_snapshot_id,
         output_path = %config.output_path.display(),
@@ -132,10 +115,10 @@ fn run_with(config: &BronzeRawJsonlExportConfig) -> anyhow::Result<()> {
 fn export_bronze_raw_jsonl(
     config: &BronzeRawJsonlExportConfig,
 ) -> anyhow::Result<BronzeRawJsonlExportReport> {
-    // The injected address source is read first: a run that cannot prove where the complexes are
-    // must not touch the Bronze object or the output path at all.
-    let resolution = address_source::read_address_book(&config.address_source_path)?;
-    let addresses = &resolution.book;
+    // The addresses are read first: a run that cannot say where the complexes are must not touch the
+    // profile or the output path at all.
+    let addresses = address_source::read_address_book(&config.bronze_local_object_root)
+        .context("failed to read where the industrial complexes stand")?;
     let object_path = locate_source_object(config)?;
     let bronze_object_key = bronze_object_key(&config.bronze_local_object_root, &object_path)?;
     let sheet = decode_profile_rows_from_bronze_zip(
@@ -170,7 +153,7 @@ fn export_bronze_raw_jsonl(
 
     let rows = normalize_industrial_complex_bronze_raw_rows(&IndustrialComplexBronzeRawRowsInput {
         records: &records,
-        addresses,
+        addresses: &addresses,
         bronze_object_key: bronze_object_key.as_str(),
         source_slug: config.source_slug.as_str(),
         ingested_at_utc: Utc::now(),
@@ -199,13 +182,11 @@ fn export_bronze_raw_jsonl(
 
     let report = BronzeRawJsonlExportReport {
         row_count: rows.len(),
-        address_resolution_count: addresses.len(),
+        address_count: addresses.len(),
         bronze_object_key,
         source_snapshot_id,
         snapshot_period,
         labels_measured_for_snapshot,
-        resolution_tier_counts: resolution.tier_counts,
-        address_granularity_counts: resolution.granularity_counts,
         absent_optional_headers: sheet.absent_optional_headers,
         residual_entity_references: sheet.residual_entity_references,
     };
@@ -223,10 +204,6 @@ impl BronzeRawJsonlExportConfig {
                 .unwrap_or_else(|| DEFAULT_SOURCE_SLUG.to_owned()),
             source_object: settings::one(SOURCE_OBJECT_ENV)?,
             sheet_name: settings::one(SHEET_NAME_ENV)?,
-            address_source_path: PathBuf::from(settings::required(ADDRESS_SOURCE_PATH_ENV).context(
-                "an industrial complex without a sourced address is not representable, so this \
-                 export refuses to run without an address resolution",
-            )?),
             output_path: PathBuf::from(settings::required(OUTPUT_PATH_ENV)?),
             summary_path: settings::one(SUMMARY_PATH_ENV)?.map(PathBuf::from),
             max_rows: settings::one_parsed::<usize>(MAX_ROWS_ENV)?,
@@ -248,14 +225,10 @@ fn locate_source_object(config: &BronzeRawJsonlExportConfig) -> anyhow::Result<P
 
 /// Resolves exactly one Bronze object under `bronze/source={source_slug}/`, recursively.
 ///
-/// Shared with the address-resolution builder, which has to reach the SAME profile object this
-/// producer reads. Two locators would be free to disagree about which snapshot is current, and the
-/// resolution would then describe a month the export never opened.
-///
 /// # Errors
 /// Returns an error when the source prefix is absent, when a pin does not resolve to a file, when
 /// no object with `extension` is found, or when more than one is and no pin was given.
-pub(crate) fn locate_single_bronze_object(
+fn locate_single_bronze_object(
     bronze_local_object_root: &Path,
     source_slug: &str,
     pinned_object: Option<&str>,
@@ -321,13 +294,10 @@ fn collect_objects_with_extension(
 
 /// Decodes the profile workbook out of a Bronze zip.
 ///
-/// Shared with the address-resolution builder so the set of complexes that must be resolved is read
-/// by the same decoder that later demands an address for each of them.
-///
 /// # Errors
 /// Returns an error when the zip cannot be opened, does not hold exactly one workbook, or the
 /// workbook cannot be decoded.
-pub(crate) fn decode_profile_rows_from_bronze_zip(
+fn decode_profile_rows_from_bronze_zip(
     object_path: &Path,
     sheet_name: Option<&str>,
     max_rows: Option<usize>,
@@ -422,7 +392,6 @@ fn write_summary(
         "local_bronze_to_jsonl_export_only",
         "does_not_run_the_spark_bronze_to_silver_job",
         "does_not_write_iceberg_table",
-        "address_resolution_is_only_as_good_as_its_injected_source",
         "does_not_approve_production_cutover",
     ];
     if !report.labels_measured_for_snapshot {
@@ -459,15 +428,6 @@ fn write_summary(
         // and counted below rather than dropped or unescaped again.
         evidence_limitations.push("some_provider_escapes_did_not_resolve_in_one_pass");
     }
-    if report
-        .resolution_tier_counts
-        .get("modal_notice_code")
-        .is_some_and(|count| *count > 0)
-    {
-        // A heuristic tier: the modal district among a complex's own notices. It is right for the
-        // complexes measured, and it is still a vote rather than an authority.
-        evidence_limitations.push("some_addresses_resolved_by_the_modal_notice_heuristic");
-    }
     let summary = serde_json::json!({
         "schema_version": "foundation-platform.industrial_complex_bronze_raw_jsonl_export.v1",
         "generated_at_utc": Utc::now().to_rfc3339(),
@@ -479,8 +439,7 @@ fn write_summary(
             "source_slug": config.source_slug,
             "bronze_object_key": report.bronze_object_key,
             "max_rows": config.max_rows,
-            "address_source_path": config.address_source_path.display().to_string(),
-            "address_resolution_count": report.address_resolution_count,
+            "address_count": report.address_count,
             "snapshot_period": report.snapshot_period,
             "absent_optional_headers": report.absent_optional_headers,
         },
@@ -494,9 +453,7 @@ fn write_summary(
             "rows_without_parsed_months": rows_with_unparsed_business_period.len(),
             "official_complex_codes_without_parsed_months": rows_with_unparsed_business_period,
         },
-        "address_resolution": {
-            "tier_counts": report.resolution_tier_counts,
-            "granularity_counts": report.address_granularity_counts,
+        "address": {
             "rows_with_a_legal_dong_code": rows_with_a_legal_dong,
             "rows_without_a_legal_dong_code": rows.len() as u64 - rows_with_a_legal_dong,
             "rows_with_an_administrative_code": rows_with_an_administrative_code,
@@ -556,14 +513,18 @@ mod tests {
     const SYNTHETIC_OBJECT_NAME: &str = "20991231DS99990-1.zip";
     const SYNTHETIC_SECOND_OBJECT_NAME: &str = "20991231DS99990-2.zip";
 
-    const ADDRESS_LINE_111010: &str = concat!(
-        r#"{"official_complex_code":"111010","administrative_code":"1153000000","#,
-        r#""administrative_code_granularity":"sigungu","#,
-        r#""address_text":"서울특별시 구로구 구로동","#,
-        r#""address_source_dataset":"industrylandorkr__industrial_complex_list","#,
-        r#""address_source_record_id":"industrylandorkr:danji_cd=111010","#,
-        r#""resolution_tier":"source_code_in_authority"}"#
+    /// ILIS's list, holding the staged profile's one complex.
+    const LISTED_111010: &str = concat!(
+        r#"{"result":{"dataList":[{"danji_cd":"111010","addr_cd":"1153000000","#,
+        r#""danji_loc":"서울특별시 구로구 구로동","sub_dan":"0","danji_up_cd":null}]}}"#
     );
+
+    fn write_list(root: &Path, answer: &str) -> anyhow::Result<()> {
+        let folder = root.join("bronze/source=industrylandorkr__industrial_complex_list");
+        fs::create_dir_all(&folder)?;
+        fs::write(folder.join("page-1.json"), answer)?;
+        Ok(())
+    }
 
     fn temp_root(name: &str) -> PathBuf {
         std::env::temp_dir().join(format!("{name}-{}", Uuid::new_v4()))
@@ -642,13 +603,12 @@ mod tests {
             .with_context(|| format!("the fixture header carries {header_name}"))
     }
 
-    fn config(root: &Path, address_source_path: PathBuf) -> BronzeRawJsonlExportConfig {
+    fn config(root: &Path) -> BronzeRawJsonlExportConfig {
         BronzeRawJsonlExportConfig {
             bronze_local_object_root: root.to_path_buf(),
             source_slug: DEFAULT_SOURCE_SLUG.to_owned(),
             source_object: None,
             sheet_name: None,
-            address_source_path,
             output_path: root.join("out").join("industrial_complexes_raw.jsonl"),
             summary_path: Some(root.join("out").join("summary.json")),
             max_rows: None,
@@ -701,9 +661,8 @@ mod tests {
                 .join(SYNTHETIC_OBJECT_NAME),
             &rows,
         )?;
-        let address_source_path = root.join("addresses.jsonl");
-        fs::write(&address_source_path, format!("{ADDRESS_LINE_111010}\n"))?;
-        let config = config(&root, address_source_path);
+        write_list(&root, LISTED_111010)?;
+        let config = config(&root);
 
         let report = export_bronze_raw_jsonl(&config)?;
 
@@ -739,14 +698,13 @@ mod tests {
     #[test]
     fn exports_one_jsonl_record_per_profile_row() -> anyhow::Result<()> {
         let root = staged_root("foundation-platform-industrial-complex-bronze-jsonl")?;
-        let address_source_path = root.join("addresses.jsonl");
-        fs::write(&address_source_path, format!("{ADDRESS_LINE_111010}\n"))?;
-        let config = config(&root, address_source_path);
+        write_list(&root, LISTED_111010)?;
+        let config = config(&root);
 
         let report = export_bronze_raw_jsonl(&config)?;
 
         assert_eq!(report.row_count, 1);
-        assert_eq!(report.address_resolution_count, 1);
+        assert_eq!(report.address_count, 1);
         assert_eq!(
             report.bronze_object_key,
             format!("bronze/source={DEFAULT_SOURCE_SLUG}/{SYNTHETIC_OBJECT_NAME}")
@@ -772,7 +730,7 @@ mod tests {
         assert_eq!(record["status"], "operating");
         assert_eq!(record["sido_code"], "11");
         assert_eq!(record["sigungu_code"], "11530");
-        // The resolution named a district, so the dong column is null rather than the district code
+        // ILIS named a district, so the dong column is null rather than the district code
         // wearing a dong column's name.
         assert_eq!(record["primary_bjdong_code"], serde_json::Value::Null);
         assert_eq!(record["address_text"], "서울특별시 구로구 구로동");
@@ -811,18 +769,7 @@ mod tests {
             summary["label_tables"]["measured_for_this_snapshot_period"],
             true
         );
-        assert_eq!(
-            summary["address_resolution"]["tier_counts"]["source_code_in_authority"],
-            1
-        );
-        assert_eq!(
-            summary["address_resolution"]["granularity_counts"]["sigungu"],
-            1
-        );
-        assert_eq!(
-            summary["address_resolution"]["rows_without_a_legal_dong_code"],
-            1
-        );
+        assert_eq!(summary["address"]["rows_without_a_legal_dong_code"], 1);
         let limitations = summary["evidence_limitations"]
             .as_array()
             .context("evidence_limitations must be an array")?;
@@ -870,9 +817,8 @@ mod tests {
                 .join(SYNTHETIC_OBJECT_NAME),
             &rows,
         )?;
-        let address_source_path = root.join("addresses.jsonl");
-        fs::write(&address_source_path, format!("{ADDRESS_LINE_111010}\n"))?;
-        let config = config(&root, address_source_path);
+        write_list(&root, LISTED_111010)?;
+        let config = config(&root);
 
         export_bronze_raw_jsonl(&config)?;
 
@@ -926,9 +872,8 @@ mod tests {
                 .join(SYNTHETIC_OBJECT_NAME),
             &[profile_header(), &values],
         )?;
-        let address_source_path = root.join("addresses.jsonl");
-        fs::write(&address_source_path, format!("{ADDRESS_LINE_111010}\n"))?;
-        let config = config(&root, address_source_path);
+        write_list(&root, LISTED_111010)?;
+        let config = config(&root);
 
         let report = export_bronze_raw_jsonl(&config)?;
 
@@ -988,9 +933,8 @@ mod tests {
                 .join(SYNTHETIC_OBJECT_NAME),
             &[&headers, &values],
         )?;
-        let address_source_path = root.join("addresses.jsonl");
-        fs::write(&address_source_path, format!("{ADDRESS_LINE_111010}\n"))?;
-        let config = config(&root, address_source_path);
+        write_list(&root, LISTED_111010)?;
+        let config = config(&root);
 
         let report = export_bronze_raw_jsonl(&config)?;
 
@@ -1025,25 +969,17 @@ mod tests {
     }
 
     #[test]
-    fn an_unresolved_complex_writes_no_output_at_all() -> anyhow::Result<()> {
+    fn a_complex_without_an_address_writes_no_output_at_all() -> anyhow::Result<()> {
         let root = staged_root("foundation-platform-industrial-complex-bronze-jsonl-unresolved")?;
-        let address_source_path = root.join("addresses.jsonl");
-        // A resolution for a different complex: the staged row stays unresolved.
-        fs::write(
-            &address_source_path,
-            concat!(
-                r#"{"official_complex_code":"999999","administrative_code":"4111710300","#,
-                r#""administrative_code_granularity":"legal_dong","#,
-                r#""address_text":"경기도 수원시","#,
-                r#""address_source_dataset":"industrylandorkr__industrial_complex_list","#,
-                r#""address_source_record_id":"industrylandorkr:danji_cd=999999","#,
-                r#""resolution_tier":"source_code_in_authority"}"#,
-                "\n"
-            ),
+        // The list holds another complex alone: the staged row has no address.
+        write_list(
+            &root,
+            r#"{"result":{"dataList":[{"danji_cd":"999999","addr_cd":"4111710300","danji_loc":"경기도 수원시"}]}}"#,
         )?;
-        let config = config(&root, address_source_path);
+        let config = config(&root);
 
-        let error = export_bronze_raw_jsonl(&config).expect_err("unresolved address must fail");
+        let error =
+            export_bronze_raw_jsonl(&config).expect_err("a complex without an address must fail");
 
         assert!(
             format!("{error:#}").contains("no sourced address"),
@@ -1058,9 +994,8 @@ mod tests {
     #[test]
     fn an_existing_export_is_never_overwritten() -> anyhow::Result<()> {
         let root = staged_root("foundation-platform-industrial-complex-bronze-jsonl-append-only")?;
-        let address_source_path = root.join("addresses.jsonl");
-        fs::write(&address_source_path, format!("{ADDRESS_LINE_111010}\n"))?;
-        let config = config(&root, address_source_path);
+        write_list(&root, LISTED_111010)?;
+        let config = config(&root);
         export_bronze_raw_jsonl(&config)?;
         let first = fs::read_to_string(&config.output_path)?;
 
@@ -1074,20 +1009,15 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_address_source_file_fails_before_the_bronze_object_is_opened() -> anyhow::Result<()>
-    {
+    fn a_missing_list_fails_before_the_profile_is_opened() {
         let root = temp_root("foundation-platform-industrial-complex-bronze-jsonl-no-source");
-        // No Bronze object is staged: reaching it would already be the defect.
-        let config = config(&root, root.join("absent-addresses.jsonl"));
-
-        let error =
-            export_bronze_raw_jsonl(&config).expect_err("an absent address source must fail");
+        // No profile is staged: reaching it would already be the defect.
+        let error = export_bronze_raw_jsonl(&config(&root)).expect_err("an absent list must fail");
 
         assert!(
-            format!("{error:#}").contains("address resolution"),
+            format!("{error:#}").contains("source=industrylandorkr__industrial_complex_list"),
             "{error:#}"
         );
-        Ok(())
     }
 
     #[test]
@@ -1100,9 +1030,8 @@ mod tests {
                 .join(SYNTHETIC_SECOND_OBJECT_NAME),
             &profile_rows(),
         )?;
-        let address_source_path = root.join("addresses.jsonl");
-        fs::write(&address_source_path, format!("{ADDRESS_LINE_111010}\n"))?;
-        let mut config = config(&root, address_source_path);
+        write_list(&root, LISTED_111010)?;
+        let mut config = config(&root);
 
         let error = export_bronze_raw_jsonl(&config).expect_err("ambiguous source must fail");
         assert!(

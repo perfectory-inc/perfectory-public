@@ -2,7 +2,8 @@
 //!
 //! The SQL returns the table's own columns and reads each input's current rows by the name the
 //! definition gives it. A number a source wrote becomes its place through `door`
-//! (`place_door::door_sql`), which the driver gives the SQL that reads it. The build's stamps and the
+//! (`place_door::door_sql`), and an address the places it names through `place_named`
+//! (`place_named/named.sql`), each of which the driver gives the SQL that reads it. The build's stamps and the
 //! digest are written here once, and every row is held to its contract: a required column holds a
 //! value.
 
@@ -11,7 +12,7 @@ use std::collections::BTreeMap;
 use anyhow::{ensure, Context};
 use duckdb::Connection;
 use lakehouse_domain::{
-    LakehouseRowVersions, LakehouseTableContract, GOLD_VERSIONS_DIGEST_COLUMN,
+    LakehouseRowVersions, LakehouseTableContract, TableName, GOLD_VERSIONS_DIGEST_COLUMN,
     GOLD_VERSIONS_REMOVAL_COLUMN, GOLD_VERSION_SEQ_COLUMN,
 };
 
@@ -22,6 +23,8 @@ use crate::{
     kind_versions_stage::is_plain,
     place_door::{self, CODES_SOURCE, DOOR, NUMBERS_SOURCE},
     place_id_join::PLACES_SOURCE,
+    place_identity_stage::DONG_NAME_TABLE,
+    place_named::{self, NAMED},
     row_fold::content_columns,
     whole_table_stage::{WholeBuilt, WholeTableStage},
 };
@@ -48,6 +51,8 @@ pub struct WholeDataset {
     sql: &'static str,
     /// Whether the SQL reads [`DOOR`].
     through_door: bool,
+    /// Whether the SQL asks [`NAMED`].
+    asks_names: bool,
 }
 
 impl WholeDataset {
@@ -70,6 +75,7 @@ impl WholeDataset {
             parcel,
             renumbering_reissues,
             documents_of,
+            ..
         } = Definition::read(definition)?;
         let contract = contract(&table)?;
         let own_key = contract.current_row_latest().map(|latest| latest.key);
@@ -108,12 +114,13 @@ impl WholeDataset {
         let given = inputs
             .iter()
             .map(|input| input.name.as_str())
-            .chain([DOOR])
+            .chain([DOOR, NAMED])
             .collect();
         let read = reads_only(sql, &given).with_context(|| format!("the SQL of {table}"))?;
         let dataset = Self {
             contract,
             through_door: read.contains(DOOR),
+            asks_names: read.contains(NAMED),
             inputs,
             sql,
         };
@@ -164,6 +171,16 @@ impl WholeDataset {
         if self.through_door {
             let door = place_door::door_sql(connection, source, &self.numbered())?;
             given.push(format!("{DOOR} AS MATERIALIZED ({door})"));
+        }
+        if self.asks_names {
+            let names = Input {
+                name: String::new(),
+                table: DONG_NAME_TABLE.as_str(),
+                columns: place_named::NAME_COLUMNS.to_vec(),
+            };
+            let names = current_rows(connection, source, &names)?;
+            let codes = source.of(CODES_SOURCE.as_str())?;
+            place_named::load(connection, &format!("({names})"), &codes)?;
         }
         connection
             .execute_batch(&format!(
@@ -280,11 +297,16 @@ fn current_rows(
 impl WholeTableStage for WholeDataset {
     fn inputs(&self) -> Vec<&'static str> {
         let mut tables: Vec<_> = self.inputs.iter().map(|input| input.table).collect();
-        if self.through_door {
-            for table in [PLACES_SOURCE, NUMBERS_SOURCE, CODES_SOURCE] {
-                if !tables.contains(&table.as_str()) {
-                    tables.push(table.as_str());
-                }
+        let door = [PLACES_SOURCE, NUMBERS_SOURCE, CODES_SOURCE];
+        let names = [DONG_NAME_TABLE, CODES_SOURCE];
+        for table in door
+            .into_iter()
+            .filter(|_| self.through_door)
+            .chain(names.into_iter().filter(|_| self.asks_names))
+            .map(TableName::as_str)
+        {
+            if !tables.contains(&table) {
+                tables.push(table);
             }
         }
         tables

@@ -142,8 +142,9 @@ def failed_tables(messages):
     return sorted({table for message in messages if isinstance(message, dict) for table in message.get("failed", [])})
 
 
-def run_spark(context, tables, platform, maintenance):
-    """One Spark task for `tables` through Pipes: the invocation, once the task ended."""
+def run_spark(context, tables, platform, maintenance, asked=None):
+    """One Spark task for `tables` through Pipes, their maintenance or what else the plan `asked` says of them
+    (table_move.py): the invocation, once the task ended."""
     import boto3
     from dagster_aws.pipes import PipesCloudWatchMessageReader, PipesECSClient
 
@@ -153,7 +154,7 @@ def run_spark(context, tables, platform, maintenance):
     client = PipesECSClient(client=ecs, message_reader=PipesCloudWatchMessageReader(
         client=boto3.client("logs", region_name=region)))
     return client.run(context=context, run_task_params=spark_task(platform, maintenance, network),
-                      extras={"plan": plan(tables, maintenance)})
+                      extras={"plan": asked or plan(tables, maintenance)})
 
 
 def definitions(tables, platform=None, maintenance=None, spark=run_spark):

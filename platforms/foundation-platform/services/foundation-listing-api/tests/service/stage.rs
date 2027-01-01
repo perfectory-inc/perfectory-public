@@ -401,13 +401,27 @@ impl Stage {
         Ok(answer.status == StatusCode::OK)
     }
 
-    /// A new draft of `member`'s for `organization`.
+    /// `member` uploaded the photos `fields` names, as the confirm writes it.
+    pub async fn puts_up(&self, member: Uuid, fields: &Value) -> TestResult {
+        sqlx::query(
+            "INSERT INTO listing.photo_upload (upload_id, member_id, photo) \
+             SELECT gen_random_uuid(), $1, photo FROM jsonb_array_elements_text(coalesce($2::jsonb, '[]')) AS photo",
+        )
+        .bind(member)
+        .bind(fields.get("photos"))
+        .execute(&self.admin)
+        .await?;
+        Ok(())
+    }
+
+    /// A new draft of `member`'s for `organization`, its photos their uploads.
     pub async fn draft(
         &self,
         member: Uuid,
         organization: Uuid,
         fields: &Value,
     ) -> TestResult<Uuid> {
+        self.puts_up(member, fields).await?;
         let made = self
             .post(
                 As::Member(member),
@@ -661,8 +675,9 @@ impl Stage {
 async fn roster_load(admin: &PgPool) -> sqlx::Result<i64> {
     sqlx::query_scalar(
         "INSERT INTO member.real_estate_broker_lookup_load (office_snapshot_id, member_snapshot_id, \
-             office_watermark, member_watermark, changed_offices, inserted_rows, retired_rows, completes_load) \
-         SELECT 1, 1, day, day, 1, 1, 0, true \
+             office_watermark, member_watermark, changed_offices, inserted_rows, retired_rows, completes_load, \
+             office_file) \
+         SELECT 1, 1, day, day, 1, 1, 0, true, day \
            FROM (SELECT to_char(timestamp '2099-01-01' + count(*) * interval '1 day', 'YYYY-MM-DD HH24:MI:SS') AS day \
                    FROM member.real_estate_broker_lookup_load) next \
          RETURNING id",

@@ -1,7 +1,7 @@
 # Customers' mail to the inquiry address (contract member_api.inquiry): SES receives it, scans it and writes it as it came
 # into this private bucket, the only copy, which the member task lists and reads for the console's inbox
 # (services/foundation-member-api src/inquiry.rs). The lifecycle deletes a mail once its retention ends; the bucket is not
-# versioned, so nothing of it stays. No bucket policy (the CI ceiling refuses one): SES writes as a role of its own.
+# versioned, so nothing of it stays. Its policy is the fixed layer's (infra/aws-ci-root): SES writes as a role of its own.
 # Receiving waits for the address and its zone; infra/identity-edge inquiries.tf keeps the domain's identity and MX.
 
 locals {

@@ -615,6 +615,7 @@ locals {
 # cloudflared.
 resource "aws_ecs_task_definition" "identity" {
   family                   = local.identity_service.name
+  skip_destroy             = true # scripts/deploy/service_back.py runs it again
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
   cpu                      = local.identity_service.size.cpu
@@ -642,10 +643,8 @@ resource "aws_ecs_task_definition" "identity" {
       dependsOn       = [module.database_trust.after]
       mountPoints     = [module.database_trust.mount]
       linuxParameters = { initProcessEnabled = true }
-      # Its image holds the one program, whose only probe reads the database too (/debug/ready; v4.23.2 cmd/ready). A copy
-      # is replaced only after 180 seconds of it, so a database that is away for a moment does not take the service along.
-      # Starting that program for one question takes a second of CPU (2026-12-24), so it is asked once a minute.
-      healthCheck      = merge(local.health_check, { command = local.health_commands["zitadel"], interval = 60, timeout = 10, startPeriod = 60, retries = 3 })
+      # The login's health check asks it: its image holds the one program, and starting that to ask took 0.33 seconds of CPU
+      # each time (2026-12-31), more than the rest of what an idle Zitadel uses.
       logConfiguration = local.identity_logs
     },
     {
@@ -660,6 +659,9 @@ resource "aws_ecs_task_definition" "identity" {
         # Next.js then listens on that address only: the health check's localhost was refused and the task never left
         # PENDING (first apply, 2026-12-08).
         { name = "HOSTNAME", value = "::" },
+        # Longer than cloudflared keeps a quiet connection (90 seconds), as our own webs' images: one closed under a write is
+        # answered 502.
+        { name = "KEEP_ALIVE_TIMEOUT", value = "125000" },
         { name = "CUSTOM_REQUEST_HEADERS", value = "Host:${local.identity_issuer.host},X-Forwarded-Proto:https" },
         # Each sign-in writes the person's login name twice: an info line, and console.log, which has no switch of its own
         # (v4.23.2 apps/login/src/lib/actions). Warnings and errors stay.
@@ -670,11 +672,14 @@ resource "aws_ecs_task_definition" "identity" {
         { name = "ZITADEL_SERVICE_USER_TOKEN", valueFrom = "${aws_secretsmanager_secret.identity_tokens.arn}:login::" },
         { name = "ZITADEL_SESSION_COOKIE_SECRET", valueFrom = aws_secretsmanager_secret.identity_login_cookie.arn },
       ]
-      dependsOn       = [{ containerName = "zitadel", condition = "HEALTHY" }]
+      # Stopped before Zitadel, which it calls. It comes up without one and is unhealthy until Zitadel answers.
+      dependsOn       = [{ containerName = "zitadel", condition = "START" }]
       linuxParameters = { initProcessEnabled = true }
-      # Itself only: /ready asks Zitadel, which asks the database. The sign-in proof below walks the rest before traffic.
-      # By the image's own wget: its healthcheck.mjs starts a Node for each question, sixty times the CPU.
-      healthCheck      = merge(local.health_check, { command = local.health_commands["login"], startPeriod = 60 })
+      # Both: /ready asks Zitadel's /debug/ready, which asks the database (v4.23.2 apps/login/src/app/ready/route.ts; the
+      # image's own health check asks it as well). By the image's wget: its healthcheck.mjs starts a Node for each question,
+      # sixty times the CPU. A copy is replaced only after 180 seconds of it, so a database that is away for a moment does
+      # not take the service along.
+      healthCheck      = merge(local.health_check, { command = local.health_commands["login"], interval = 20, timeout = 10, startPeriod = 120, retries = 9 })
       logConfiguration = local.identity_logs
     },
     {
@@ -772,12 +777,12 @@ resource "aws_ecs_service" "identity" {
 # its new definition: the configuration's own run leaves the walk out, so a service the walk would fail is never kept
 # from the update that fixes it (2026-12-21). The configuration's definition runs again with PROOF_ONLY=1: its own
 # Zitadel and OpenTofu apply that one resource, and store writes nothing. A failed walk fails the apply and puts the
-# service back on the definition it ran before (service-rollback.sh); a walk that could not run only fails it.
+# service back on the definition it ran before (scripts/deploy/service_back.py); a walk that could not run only fails it.
 resource "terraform_data" "identity_sign_in_proof" {
   triggers_replace = [aws_ecs_service.identity.task_definition, terraform_data.identity_config.id]
   provisioner "local-exec" {
     interpreter = ["bash", "-c"]
-    command     = "\"${path.module}/../aws-base/pre-deploy.sh\" || { walk=$?; if [ \"$walk\" = 2 ]; then \"${path.module}/service-rollback.sh\"; fi; exit \"$walk\"; }"
+    command     = "\"${path.module}/../aws-base/pre-deploy.sh\" || { walk=$?; if [ \"$walk\" = 2 ]; then python3 \"${path.module}/../../../../scripts/deploy/service_back.py\" --since \"$APPLY_BEGAN\" \"$SERVICE\"; fi; exit \"$walk\"; }"
     environment = merge(local.identity_run_environment, {
       SERVICE         = aws_ecs_service.identity.name
       TASK_DEFINITION = "${aws_ecs_task_definition.identity_config.family}:${aws_ecs_task_definition.identity_config.revision}"

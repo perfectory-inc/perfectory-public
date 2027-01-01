@@ -1,6 +1,7 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
+import { formatDay } from "@perfectory/korean";
 import type { ConsentTerms } from "@perfectory/platform/member";
 import {
   Button,
@@ -19,7 +20,6 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { formatDay } from "@/lib/data/business";
 import { answerTerms, type MyTerms, myTermsOptions } from "@/lib/data/membership";
 import { ROUTES } from "@/lib/routes";
 import { TermsText } from "../gate/agree";
@@ -29,21 +29,8 @@ import { useWayOut } from "./way-out";
 export function TermsPanel(): React.ReactElement {
   const t = useTranslations("me.terms");
   const wayOut = useWayOut();
-  const queryClient = useQueryClient();
   const [reading, setReading] = useState<ConsentTerms | null>(null);
   const terms = useQuery(myTermsOptions());
-  const answer = useMutation({
-    mutationFn: ({ version, given }: Pick<MyTerms, "version" | "given">) =>
-      answerTerms([{ terms_id: version.terms_id, given }]),
-    onSuccess: (_, { version, given }) =>
-      toast(t(given ? "turnedOn" : "turnedOff", { title: version.title })),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: myTermsOptions().queryKey }),
-  });
-  /** 답이 남는 동안에는 누른 대로 보여요. */
-  const given = (mine: MyTerms) =>
-    answer.isPending && answer.variables.version.terms_id === mine.version.terms_id
-      ? answer.variables.given
-      : mine.given;
   const must = terms.data?.filter(({ leaveOnly }) => leaveOnly) ?? [];
   const free = terms.data?.filter(({ leaveOnly }) => !leaveOnly) ?? [];
   return (
@@ -97,34 +84,49 @@ export function TermsPanel(): React.ReactElement {
         <PanelSection title={t("free")}>
           <Stack gap="24">
             {free.map((mine) => (
-              <Stack key={mine.version.terms_id} gap="8">
-                <Switch
-                  label={mine.version.title}
-                  help={mine.version.refusal_consequence}
-                  on={given(mine)}
-                  onChange={(on) =>
-                    answer.isPending || answer.mutate({ version: mine.version, given: on })
-                  }
-                />
-                <TextButton
-                  size="caption"
-                  color="neutral"
-                  underline
-                  onPress={() => setReading(mine.version)}
-                >
-                  {t("body")}
-                </TextButton>
-              </Stack>
+              <Free key={mine.version.terms_id} mine={mine} onRead={setReading} />
             ))}
-            {answer.isError && (
-              <Text as="p" typography="body-small" color="danger" role="alert">
-                {t("saveFailed")}
-              </Text>
-            )}
           </Stack>
         </PanelSection>
       )}
       <TermsText of={reading} onClose={() => setReading(null)} />
     </Panel>
+  );
+}
+
+/** 켜고 끄는 약관 하나. 저마다 제 답을 기다려요: 하나가 남는 동안에도 다른 것을 바꿀 수 있어요. */
+function Free({
+  mine: { version, given },
+  onRead,
+}: {
+  readonly mine: MyTerms;
+  readonly onRead: (version: ConsentTerms) => void;
+}): React.ReactElement {
+  const t = useTranslations("me.terms");
+  const queryClient = useQueryClient();
+  const { title } = version;
+  const answer = useMutation({
+    mutationFn: (on: boolean) => answerTerms([{ terms_id: version.terms_id, given: on }]),
+    onSuccess: (_, on) => toast(t(on ? "turnedOn" : "turnedOff", { title })),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: myTermsOptions().queryKey }),
+  });
+  return (
+    <Stack gap="8">
+      <Switch
+        label={title}
+        help={version.refusal_consequence}
+        // 답이 남는 동안에는 누른 대로 보여요.
+        on={answer.isPending ? answer.variables : given}
+        onChange={(on) => answer.isPending || answer.mutate(on)}
+      />
+      {answer.isError && (
+        <Text as="p" typography="body-small" color="danger" role="alert">
+          {t("saveFailed")}
+        </Text>
+      )}
+      <TextButton size="caption" color="neutral" underline onPress={() => onRead(version)}>
+        {t("body")}
+      </TextButton>
+    </Stack>
   );
 }

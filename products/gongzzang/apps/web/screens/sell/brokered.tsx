@@ -27,7 +27,7 @@ export function CoBrokerage({ held }: { readonly held: MyListing }) {
   const t = useTranslations("sell.manage.co");
   const firm = useFirmName();
   const { listing, state } = held;
-  const reread = useReread(listing.listing_id);
+  const reread = useReread();
   const share = useMutation({
     mutationFn: (agreed: boolean) => agreeToShare(listing.listing_id, agreed),
     onSuccess: (_, agreed) => toast(t(agreed ? "on" : "off")),
@@ -47,8 +47,8 @@ export function CoBrokerage({ held }: { readonly held: MyListing }) {
         label={t("label", { firm })}
         help={t(on ? "helpOn" : "helpOff")}
         on={on}
-        disabled={share.isPending}
-        onChange={(to) => share.mutate(to)}
+        // 막아 두면 누른 스위치가 초점을 잃어요.
+        onChange={(to) => share.isPending || share.mutate(to)}
       />
     </PanelSection>
   );
@@ -68,7 +68,7 @@ export function StillOffered({
   const missing = useMissing();
   const { listing, state } = held;
   const id = listing.listing_id;
-  const reread = useReread(id);
+  const reread = useReread();
   const say = useMutation({
     mutationFn: () => sayStillOffered(id),
     onSuccess: reread,

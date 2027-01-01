@@ -1,0 +1,5 @@
+{
+  "$comment": "How often a deal of a masked lot was placed on its parcel, by the parcel's 시·도 (the first two digits of its number), the deal's kind (dataset_slug) and its tier (place_tier): of `known` deals whose parcel the sale after them tells, `right` were placed on it. Read off the comparison of a built 시·도. A 토지 deal has none: what tells its parcel is what placed it. `placed_by` names the weights the deals were placed with (the digest real-transaction.test.ts makes): with other weights nothing here holds and `regions` is emptied.",
+  "placed_by": null,
+  "regions": {}
+}

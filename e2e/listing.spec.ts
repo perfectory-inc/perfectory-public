@@ -1,17 +1,10 @@
 import { truncateSync, writeFileSync } from "node:fs";
-import { type Browser, type BrowserContextOptions, devices, expect, type Page } from "@playwright/test";
+import { devices, expect, type Page } from "@playwright/test";
 import { consoleUrl, enterConsole } from "./console.ts";
-import { call, send, setting, signIn, test, watchPolicy } from "./people.ts";
+import { call, person, setting, signIn, test } from "./people.ts";
 
 /** Told apart from every other listing by its words alone. */
 const words = `흐름 시험 매물 ${Date.now()}`;
-
-/** A person's own browser. */
-async function person(browser: Browser, refused: string[], options: BrowserContextOptions = {}): Promise<Page> {
-  const page = await (await browser.newContext(options)).newPage();
-  watchPolicy(page, refused);
-  return page;
-}
 
 /** The address search, the parcel's record and its register are served outside this stack: a made-up parcel answers for them. */
 async function standInParcel(page: Page): Promise<void> {
@@ -331,6 +324,7 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
     await signIn(buyer, "/me", setting("MEMBER_LOGIN").replace(/1$/, "3"));
     await buyer.goto(`/listings/${id}`);
     await buyer.getByRole("button", { name: "연락하기", exact: true }).click();
+    await buyer.getByRole("dialog", { name: "어떻게 연락할까요?" }).getByRole("button", { name: /^직접 연락하기/ }).click();
     await write(buyer, "합성 물음");
     await buyer.waitForURL(/\/me\/contact\/[0-9a-f-]{36}$/);
     talk = `/me/conversations/${new URL(buyer.url()).pathname.split("/").pop()}`;
@@ -421,6 +415,12 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
     const again = await meet(seller, Date.now() + day + 20_000);
     expect(again.status, JSON.stringify(again.json)).toBe(200);
     expect((await call(buyer, "POST", `${talk}/visits/${again.json.number}/agree`)).status).toBe(200);
+  });
+
+  await test.step("손님이 사진을 골라 두고 보내지는 않는다", async () => {
+    // Its files and its row are what their leaving has to find (run.sh).
+    const kept = await call(buyer, "POST", `${talk}/photos`, { png: [...(await buyer.screenshot())] });
+    expect(kept.status, JSON.stringify(kept.json)).toBe(200);
   });
 
   await test.step("두 사람이 대화를 열어 두면 서로의 글이 새로 고치지 않아도 나온다", async () => {

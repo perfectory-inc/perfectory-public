@@ -851,9 +851,8 @@ const APPRAISAL_REPORT_KEY: &[&str] = &[
 
 /// A stored 감정평가서 PDF of one 감정평가 round, by its content hash.
 ///
-/// Only reports the shared media store holds, so the media reconcile reads every row as a key
-/// (`data-go-kr-onbid.contract.json` `media.reconcile.index_tables`). A report never changes; the
-/// newest row per round key is current.
+/// Only reports the shared media store holds. A report never changes; the newest row per round key is
+/// current.
 pub const SILVER_COURT_AUCTION_APPRAISAL_REPORT: LakehouseTableContract = LakehouseTableContract {
     table_name: crate::TableName::new("silver.court_auction_appraisal_report"),
     layer: LakehouseLayer::Silver,

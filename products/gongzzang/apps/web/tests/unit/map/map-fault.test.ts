@@ -16,6 +16,7 @@ function picture(width: number) {
 /** What comes of a map that never gives the layers their place. */
 async function withoutLayers(container: HTMLElement) {
   vi.useFakeTimers();
+  vi.stubGlobal("fetch", async () => new Response(null, { status: 404 }));
   const map = { getElement: () => container } as unknown as naver.maps.Map;
   const nothing = () => {};
   const failed = setupMapboxRuntime(map, [], () => false, nothing, nothing, nothing, nothing).catch(
@@ -90,21 +91,21 @@ it("puts nothing on a map whose style never came: it would throw", async () => {
   expect(mapbox.addSource).not.toHaveBeenCalled();
 });
 
-it("goes on without the tiles still on their way", async () => {
+it("goes on as soon as the style is there, without the tiles still on their way", async () => {
   const { ready } = building({ _loaded: true });
-  await vi.advanceTimersByTimeAsync(10_000);
+  await vi.advanceTimersByTimeAsync(100);
   expect(ready).toHaveBeenCalled();
 });
 
 it("waits for as long as the tab is hidden, where no map gets on", async () => {
   const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
   const style = { _loaded: false };
-  const { mapbox, ready, failed } = building(style);
+  const { ready, failed } = building(style);
   await vi.advanceTimersByTimeAsync(60_000);
   expect(ready).not.toHaveBeenCalled();
   hidden.mockReturnValue(false);
   await vi.advanceTimersByTimeAsync(1_000);
-  mapbox.isStyleLoaded = () => true;
+  style._loaded = true;
   await vi.advanceTimersByTimeAsync(1_000);
   expect(ready).toHaveBeenCalled();
   expect(failed).not.toHaveBeenCalled();

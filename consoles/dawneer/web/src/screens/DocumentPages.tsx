@@ -207,6 +207,6 @@ export function DocumentView({ client, documentId }: { client: DawneerClient; do
       </div>
     );
   if (document.isError)
-    return <Result failed title="서류를 열지 못했습니다" description={documentRefusal(document.error)} />;
+    return <Failed title="서류를 열지 못했습니다" why={documentRefusal(document.error)} query={document} />;
   return <DocumentCard client={client} document={document.data} onAgain={() => void document.refetch()} />;
 }

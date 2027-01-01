@@ -605,7 +605,7 @@ fn expiries(keep: &[(String, u16)]) -> anyhow::Result<Vec<(&'static str, &'stati
 
 /// What a leaving member's rows are deleted by, each table's in turn.
 /// A notification the member caused goes with theirs.
-pub const ERASED: [(&str, &str); 18] = [
+pub const ERASED: [(&str, &str); 19] = [
         ("notification", "DELETE FROM member.notification WHERE member_id = $1 OR actor_member_id = $1"),
         ("interest_version", "DELETE FROM member.interest_version WHERE member_id = $1"),
         // The place each version is the newest of goes with it, as a claim's decisions and a paper's readings do.
@@ -628,6 +628,10 @@ pub const ERASED: [(&str, &str); 18] = [
         ("saved_reply", "DELETE FROM member.saved_reply WHERE member_id = $1"),
         // Its steps, the listings sent for it and its conversation go with it.
         ("deal_request", "DELETE FROM member.deal_request WHERE member_id = $1"),
+        // One about a listing goes with the last of its words: a photo the other side never sent goes with its files first.
+        ("conversation", "DELETE FROM member.conversation c WHERE (c.seeker_member_id = $1 OR c.holder_member_id = $1) \
+          AND NOT EXISTS (SELECT FROM member.conversation_message m WHERE m.conversation_id = c.conversation_id) \
+          AND NOT EXISTS (SELECT FROM member.conversation_photo p WHERE p.conversation_id = c.conversation_id)"),
         ("paper_statement", "DELETE FROM member.paper_statement WHERE member_id = $1"),
         ("member_suspension", "DELETE FROM member.member_suspension WHERE member_id = $1"),
         ("identity_verification", "DELETE FROM member.identity_verification WHERE member_id = $1"),

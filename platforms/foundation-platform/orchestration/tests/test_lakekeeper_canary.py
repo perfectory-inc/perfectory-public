@@ -69,8 +69,7 @@ class ItRunsWhatProdRuns(unittest.TestCase):
         versions = json.loads((ROOT / "tools" / "technology-versions.contract.json").read_text(encoding="utf-8"))["container_images"]
         for role in ("postgres", "authz", "catalog", "issuer", "probe"):
             reference, digest = images[role].split("@")
-            name = reference.removeprefix("public.ecr.aws/docker/library/")
-            self.assertEqual(versions.get(reference, versions.get(name)), digest, role)
+            self.assertEqual(versions.get(reference), digest, role)
 
     def test_the_databases_come_from_the_stack_s_bootstrap(self) -> None:
         source = SCRIPT.read_text(encoding="utf-8")

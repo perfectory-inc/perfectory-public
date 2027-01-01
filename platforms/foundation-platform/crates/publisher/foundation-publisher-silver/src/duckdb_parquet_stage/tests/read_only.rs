@@ -2,7 +2,8 @@
 //! credentials only, and the commit stays the publisher's.
 
 use super::super::{
-    attach_lakehouse, attach_lakehouse_vended, LAKEHOUSE_ACCESS, LAKEHOUSE_CATALOG,
+    attach_lakehouse, attach_lakehouse_glue, attach_lakehouse_vended, role_secret,
+    LAKEHOUSE_ACCESS, LAKEHOUSE_CATALOG,
 };
 
 #[test]
@@ -33,6 +34,33 @@ fn the_lakekeeper_catalog_is_attached_read_only_with_its_vended_credentials() {
         statement.contains("SECRET lakehouse_catalog"),
         "{statement}"
     );
+}
+
+#[test]
+fn the_glue_catalog_is_attached_with_the_tasks_role_and_reads_the_files_it_names() {
+    let secret = role_secret("ap-northeast-2");
+    // No key of the run's, and no bucket: the lane's own objects keep the narrower secrets that name theirs.
+    assert!(
+        secret.contains("PROVIDER credential_chain")
+            && secret.contains("REFRESH auto")
+            && secret.contains("REGION 'ap-northeast-2'")
+            && !secret.contains("KEY_ID")
+            && !secret.contains("SCOPE"),
+        "{secret}"
+    );
+    let statement = attach_lakehouse_glue("000000000000", LAKEHOUSE_ACCESS);
+    assert!(
+        statement.ends_with(&format!(", {LAKEHOUSE_ACCESS})")),
+        "the lakehouse must be attached read-only: {statement}"
+    );
+    for option in [
+        "ENDPOINT_TYPE 'glue'",
+        "SECRET lakehouse_catalog",
+        // Glue's answer holds metadata it rebuilds, which may lack the table's schema.
+        "USE_METADATA_LOCATION true",
+    ] {
+        assert!(statement.contains(option), "{option}: {statement}");
+    }
 }
 
 #[test]

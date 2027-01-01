@@ -14,7 +14,7 @@ export interface paths {
         /** 매물의 목록: 공개된 것은 `sort` 의 차례로, 내 것은 마지막에 고친 것부터. */
         get: operations["listings"];
         put?: never;
-        /** 새 매물을 만든다. 첫 판은 아무도 못 보는 초안이다. 중개보조원이 만든 매물은 그 사무소의 대표가, 대표가 없으면 가장 오래된 소속 공인중개사가 담당한다. */
+        /** 새 매물을 만든다. 첫 판은 아무도 못 보는 초안이다. 중개보조원이 만든 매물은 그 사무소의 대표가, 대표가 없으면 가장 오래된 소속 공인중개사가 담당한다. `photos` 에는 부른 회원이 올리고 확인까지 마친 사진만 적는다(`photo_not_ready`). */
         post: operations["createListing"];
         delete?: never;
         options?: never;
@@ -82,7 +82,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 올린 파일을 그 바이트의 키로 옮겨 적고 그 키를 답한다. 같은 파일은 한 번만 남는다. */
+        /** 부른 회원이 올린 파일을 그 바이트의 키로 옮겨 적고 그 키를 답한다. 같은 파일은 한 번만 남는다. */
         post: operations["confirmListingPhoto"];
         delete?: never;
         options?: never;
@@ -124,7 +124,7 @@ export interface paths {
         };
         /** 매물 하나. 부른 사람이 볼 수 있는 것만 답하고, 나머지는 없는 것과 같다. */
         get: operations["listing"];
-        /** 매물을 고친다. 공개된 매물은 바로 바뀌고, 직거래 매물에서 어디를 얼마나 파는지가 바뀌면 심사가 끝날 때까지 공개된 판이 그대로 보인다. 공개된 중개 매물에서 꼭 적어야 하는 것을 지울 수는 없다(`missing`). */
+        /** 매물을 고친다. 공개된 매물은 바로 바뀌고, 직거래 매물에서 어디를 얼마나 파는지가 바뀌면 심사가 끝날 때까지 공개된 판이 그대로 보인다. 공개된 중개 매물에서 꼭 적어야 하는 것을 지울 수는 없다(`missing`). `photos` 에는 이 매물에 있던 사진과 부른 회원이 올리고 확인까지 마친 사진만 적는다(`photo_not_ready`). */
         put: operations["editListing"];
         post?: never;
         delete?: never;
@@ -658,76 +658,147 @@ export interface components {
              */
             report_id: string;
         };
-        /** @enum {unknown} */
         Direction: "north" | "northeast" | "east" | "southeast" | "south" | "southwest" | "west" | "northwest";
         /** @description 건물이나 호의 시설. 모르는 것은 적지 않는다. */
         Facilities: {
-            /** @description 진입로 폭 (m). */
+            /**
+             * 진입로 폭 (m)
+             * @description 진입로 폭 (m).
+             */
             access_road_width_m?: number;
-            /** @description 계약 전력 (kW). */
+            /**
+             * 계약 전력 (kW)
+             * @description 계약 전력 (kW).
+             */
             contract_power_kw?: number;
+            /** 하루 전력 사용량 (kWh) */
             daily_power_usage_kwh?: number;
-            /** @description 방향, 주된 출입구를 기준으로. */
+            /**
+             * 주된 출입구 기준 방향
+             * @description 방향, 주된 출입구를 기준으로.
+             */
             directions?: components["schemas"]["Direction"][];
+            /** 도크 수 */
             dock_count?: number;
+            /** 도크 높이 (m) */
             dock_height_m?: number;
-            /** @description 출입문 높이 (m). */
+            /**
+             * 출입문 높이 (m)
+             * @description 출입문 높이 (m).
+             */
             door_height_m?: number;
-            /** @enum {unknown} */
+            /** 드라이브인 구조 */
             drive_in_structure?: "ramp" | "lift";
-            /** @enum {unknown} */
+            /** 드라이브인 차량 */
             drive_in_vehicle_type?: "ton_1" | "ton_5" | "ton_11" | "ton_25";
-            /** @description 승강기 수. */
+            /**
+             * 엘리베이터 (대)
+             * @description 승강기 수.
+             */
             elevator_count?: number;
-            /** @description 진입구 높이 (m). */
+            /**
+             * 진입구 높이 (m)
+             * @description 진입구 높이 (m).
+             */
             entrance_height_m?: number;
-            /** @description 층고 (m). */
+            /**
+             * 층고 (m)
+             * @description 층고 (m).
+             */
             floor_height_m?: number;
-            /** @description 바닥 하중 (kg/㎡). */
+            /**
+             * 바닥 하중 (kg/㎡)
+             * @description 바닥 하중 (kg/㎡).
+             */
             floor_load_kg_m2?: number;
+            /** 지하수 사용량 (톤) */
             groundwater_usage_ton?: number;
+            /** 클린룸 */
             has_clean_room?: boolean;
+            /** 도크 */
             has_dock?: boolean;
-            /** @description 차가 호 앞까지 들어온다. */
+            /**
+             * 드라이브인
+             * @description 차가 호 앞까지 들어온다.
+             */
             has_drive_in?: boolean;
+            /** 엘리베이터 */
             has_elevator?: boolean;
+            /** 층고 */
             has_floor_height?: boolean;
+            /** 바닥 하중 */
             has_floor_load?: boolean;
-            /** @description 화물 승강기가 있다. */
+            /**
+             * 화물용 엘리베이터
+             * @description 화물 승강기가 있다.
+             */
             has_freight_elevator?: boolean;
+            /** 호이스트·크레인 */
             has_hoist_crane?: boolean;
+            /** 단열·냉난방·환기 */
             has_insulation_ventilation?: boolean;
+            /** 주차 */
             has_parking?: boolean;
+            /** 오수 처리 */
             has_sewage_treatment?: boolean;
+            /** 차량 진입 */
             has_vehicle_access?: boolean;
+            /** 용수 */
             has_water_supply?: boolean;
+            /** 호이스트·크레인 */
             hoist_cranes?: components["schemas"]["HoistCrane"][];
+            /** 공업용수 사용량 (톤) */
             industrial_water_usage_ton?: number;
-            /** @description 한국표준산업분류의 업종 코드. 이름은 답의 `industries` 에 있다. */
+            /**
+             * 업종
+             * @description 한국표준산업분류의 업종 코드. 이름은 답의 `industries` 에 있다.
+             */
             industry_codes?: string[];
+            /** 단열·냉난방·환기 */
             insulation_ventilation_cooling?: ("insulation" | "heating_cooling" | "ventilation_system" | "sprinkler")[];
+            /** 옥내 주차 (대) */
             parking_indoor?: number;
+            /** 옥외 주차 (대) */
             parking_outdoor?: number;
+            /** 전력 증설 가능 */
             power_expansion_possible?: boolean;
             /**
+             * 전기 요금제
              * @description 전기 요금의 종류.
-             * @enum {unknown}
              */
             power_rate_type?: "industrial" | "general";
+            /** 오수 처리 용량 (톤) */
             sewage_treatment_capacity_ton?: number;
+            /** 오수 처리 방식 */
             sewage_treatment_methods?: ("sewage_treatment_plant" | "septic_tank" | "public_sewer" | "self_treatment")[];
-            /** @description 화장실 수. 없으면 0. */
+            /**
+             * 화장실 (개)
+             * @description 화장실 수. 없으면 0.
+             */
             toilet_count?: number;
-            /** @description 진입 가능한 차량. */
+            /**
+             * 진입 가능 차량
+             * @description 진입 가능한 차량.
+             */
             vehicle_access_types?: ("one_ton_or_less" | "five_ton" | "eleven_ton" | "twenty_five_ton")[];
-            /** @description 창고 용도. */
+            /**
+             * 창고 용도
+             * @description 창고 용도.
+             */
             warehouse_purposes?: ("general_storage" | "distribution_center" | "frozen_storage" | "refrigerated_storage" | "warehouse_type_store" | "warehouse_type_factory")[];
+            /** 폐수 처리시설 */
             wastewater_treatment_facility?: boolean;
+            /** 폐수 처리시설 용량 (톤) */
             wastewater_treatment_facility_capacity_ton?: number;
+            /** 폐수 위탁 처리 */
             wastewater_treatment_outsourced?: boolean;
+            /** 폐수 위탁 처리량 (톤) */
             wastewater_treatment_outsourced_capacity_ton?: number;
+            /** 폐수 자체 처리 */
             wastewater_treatment_self?: boolean;
+            /** 폐수 자체 처리량 (톤) */
             wastewater_treatment_self_capacity_ton?: number;
+            /** 상수도 사용량 (톤) */
             water_supply_usage_ton?: number;
         };
         /** @description 받은 신고. */
@@ -773,10 +844,7 @@ export interface components {
             installation_type?: "rail" | "bracket";
             /** @description 양정 (m). */
             lifting_height_m?: number;
-            /**
-             * @description 호이스트인가 크레인인가.
-             * @enum {unknown}
-             */
+            /** @description 호이스트인가 크레인인가. */
             lifting_type?: "hoist" | "crane";
             /**
              * @description 조작 방식.
@@ -822,16 +890,19 @@ export interface components {
              */
             available_from?: string;
             /**
+             * 매물 분류
              * @description 매물 분류. 새 매물에는 꼭 있다.
-             * @enum {unknown}
              */
             category?: "factory" | "warehouse" | "land";
             /**
+             * 거래 종류
              * @description 거래 종류: sale 은 매매가, lease 는 보증금과 월세.
-             * @enum {unknown}
              */
             deal_type: "sale" | "lease";
-            /** @description 보증금 (원). */
+            /**
+             * 보증금
+             * @description 보증금 (원).
+             */
             deposit_krw?: number;
             /** @description 설명 (서식 있는 문서, ProseMirror JSON). */
             description?: Record<string, never>;
@@ -852,14 +923,14 @@ export interface components {
             listing_source?: "member" | "admin" | "crm" | "import";
             /** @description 관리비 (원/월). */
             management_fee_krw?: number;
-            /** @description 월세 (원). */
+            /**
+             * 월세
+             * @description 월세 (원).
+             */
             monthly_rent_krw?: number;
             /** @description 입주 시기 협의 가능. */
             move_in_negotiable?: boolean;
-            /**
-             * @description 입주 시기의 종류.
-             * @enum {unknown}
-             */
+            /** @description 입주 시기의 종류. */
             move_in_type?: "immediate" | "date_specified";
             occupancy?: components["schemas"]["Occupancy"];
             /** @description 매물이 있는 필지들. 맨 앞이 지도의 점과 주소다. 여기 있다고 땅을 판다는 뜻이 아니고, 그것은 scope 가 말한다. */
@@ -875,7 +946,10 @@ export interface components {
             published_at?: string;
             /** @description 실소유 확인됨: 직원이 이 매물에 올린 등기부를 심사에서 열어 보고 공개했다. */
             real_ownership_verified?: boolean;
-            /** @description 매매가 (원). */
+            /**
+             * 매매가
+             * @description 매매가 (원).
+             */
             sale_price_krw?: number;
             /**
              * @description 무엇을 내놓나, 올린 사람의 답: all 은 전부(매매면 땅과 건물, 임대면 건물), building_only 는 땅을 뺀 건물, part 는 호실이나 건물 일부. 토지 매물은 all. 새 매물에는 꼭 있고, 답을 받은 적 없는 옮겨 온 매물에는 없다.
@@ -886,10 +960,7 @@ export interface components {
             spaces: components["schemas"]["Space"][];
             /** @description 태그. */
             tags?: string[];
-            /**
-             * @description 직거래인가 중개인가. 올린 조직의 갈래가 정한다.
-             * @enum {unknown}
-             */
+            /** @description 직거래인가 중개인가. 올린 조직의 갈래가 정한다. */
             transaction_method: "direct" | "brokerage";
             /**
              * Format: date-time
@@ -898,10 +969,7 @@ export interface components {
             updated_at: string;
             /** @description 판 번호. 바뀔 때마다 1 씩 는다. */
             version: number;
-            /**
-             * @description 누가 보나: public 은 누구나(로그인 없이도), verified_business 는 인증 사업자(국세청 확인 사업자의 대표, 중개사무소 소속만으로는 아님), private 는 아무도. 소유자와 그 사무소·사업자는 어느 것이든 자기 매물을 본다.
-             * @enum {unknown}
-             */
+            /** @description 누가 보나: public 은 누구나(로그인 없이도), verified_business 는 인증 사업자(국세청 확인 사업자의 대표, 중개사무소 소속만으로는 아님), private 는 아무도. 소유자와 그 사무소·사업자는 어느 것이든 자기 매물을 본다. */
             visibility: "private" | "verified_business" | "public";
             /** @description 회사째 넘긴다. 매매만. */
             whole_company?: boolean;
@@ -947,16 +1015,19 @@ export interface components {
              */
             available_from?: string;
             /**
+             * 매물 분류
              * @description 매물 분류. 새 매물에는 꼭 있다.
-             * @enum {unknown}
              */
             category?: "factory" | "warehouse" | "land";
             /**
+             * 거래 종류
              * @description 거래 종류: sale 은 매매가, lease 는 보증금과 월세.
-             * @enum {unknown}
              */
             deal_type: "sale" | "lease";
-            /** @description 보증금 (원). */
+            /**
+             * 보증금
+             * @description 보증금 (원).
+             */
             deposit_krw?: number;
             /** @description 설명 (서식 있는 문서, ProseMirror JSON). */
             description?: Record<string, never>;
@@ -967,14 +1038,14 @@ export interface components {
             leaseback?: components["schemas"]["Leaseback"];
             /** @description 관리비 (원/월). */
             management_fee_krw?: number;
-            /** @description 월세 (원). */
+            /**
+             * 월세
+             * @description 월세 (원).
+             */
             monthly_rent_krw?: number;
             /** @description 입주 시기 협의 가능. */
             move_in_negotiable?: boolean;
-            /**
-             * @description 입주 시기의 종류.
-             * @enum {unknown}
-             */
+            /** @description 입주 시기의 종류. */
             move_in_type?: "immediate" | "date_specified";
             occupancy?: components["schemas"]["Occupancy"];
             /** @description 매물이 있는 필지들. 맨 앞이 지도의 점과 주소다. 여기 있다고 땅을 판다는 뜻이 아니고, 그것은 scope 가 말한다. */
@@ -983,7 +1054,10 @@ export interface components {
             photos?: string[];
             /** @description 가격 협의 가능. */
             price_negotiable?: boolean;
-            /** @description 매매가 (원). */
+            /**
+             * 매매가
+             * @description 매매가 (원).
+             */
             sale_price_krw?: number;
             /**
              * @description 무엇을 내놓나, 올린 사람의 답: all 은 전부(매매면 땅과 건물, 임대면 건물), building_only 는 땅을 뺀 건물, part 는 호실이나 건물 일부. 토지 매물은 all. 새 매물에는 꼭 있고, 답을 받은 적 없는 옮겨 온 매물에는 없다.
@@ -994,10 +1068,7 @@ export interface components {
             spaces: components["schemas"]["Space"][];
             /** @description 태그. */
             tags?: string[];
-            /**
-             * @description 누가 보나: public 은 누구나(로그인 없이도), verified_business 는 인증 사업자(국세청 확인 사업자의 대표, 중개사무소 소속만으로는 아님), private 는 아무도. 소유자와 그 사무소·사업자는 어느 것이든 자기 매물을 본다.
-             * @enum {unknown}
-             */
+            /** @description 누가 보나: public 은 누구나(로그인 없이도), verified_business 는 인증 사업자(국세청 확인 사업자의 대표, 중개사무소 소속만으로는 아님), private 는 아무도. 소유자와 그 사무소·사업자는 어느 것이든 자기 매물을 본다. */
             visibility: "private" | "verified_business" | "public";
             /** @description 회사째 넘긴다. 매매만. */
             whole_company?: boolean;
@@ -1152,10 +1223,7 @@ export interface components {
              * @description 임대차가 끝나는 날.
              */
             ends_on?: string;
-            /**
-             * @description 직접 사용·세입자 있음·부분 점유(쓰는 사람과 빈 곳이 함께 있음)·비어 있음.
-             * @enum {unknown}
-             */
+            /** @description 직접 사용·세입자 있음·부분 점유(쓰는 사람과 빈 곳이 함께 있음)·비어 있음. */
             kind: "owner_occupied" | "tenant_occupied" | "partly_occupied" | "vacant";
             /** @description 세입자의 월세 (원). */
             monthly_rent_krw?: number;
@@ -1282,13 +1350,25 @@ export interface components {
             seal_certificate: string;
         };
         Parcel: {
-            /** @description 전기를 끌 수 있다. */
+            /**
+             * 전기 공급 가능
+             * @description 전기를 끌 수 있다.
+             */
             electricity_available?: boolean;
-            /** @description 전기가 들어와 있다. */
+            /**
+             * 전기 인입
+             * @description 전기가 들어와 있다.
+             */
             electricity_connected?: boolean;
-            /** @description 가스를 끌 수 있다. */
+            /**
+             * 가스 공급 가능
+             * @description 가스를 끌 수 있다.
+             */
             gas_available?: boolean;
-            /** @description 가스가 들어와 있다. */
+            /**
+             * 가스 인입
+             * @description 가스가 들어와 있다.
+             */
             gas_connected?: boolean;
             /** @description 필지의 장소 id: 위치의 유일한 연결. 면적·지목·용도지역·주소·법정동 이름 같은 공식 사실은 매물에 없고 이것으로 조인한다. 쓸 때 데이터 API 의 장소 조회(GET /v1/places:lookup)가 정하고, 그 전에는 없다. */
             place_id?: string;
@@ -1299,9 +1379,15 @@ export interface components {
             place_unresolved_reason?: "pending" | "no_place_id";
             /** @description 필지의 PNU (19자리), 입력된 그대로. 장소 해석기의 입력일 뿐 조인에는 쓰지 않는다. */
             pnu: string;
-            /** @description 수도를 끌 수 있다. */
+            /**
+             * 상수도 공급 가능
+             * @description 수도를 끌 수 있다.
+             */
             water_available?: boolean;
-            /** @description 수도가 들어와 있다. */
+            /**
+             * 상수도 인입
+             * @description 수도가 들어와 있다.
+             */
             water_connected?: boolean;
         };
         /** @description 올린 사진. */
@@ -1482,10 +1568,7 @@ export interface components {
             /** @description 건축물대장 키. 대장에 없는 건물에는 없다. */
             building_register_key?: string;
             facilities?: components["schemas"]["Facilities"];
-            /**
-             * @description 시설 종류.
-             * @enum {unknown}
-             */
+            /** @description 시설 종류. */
             facility_type?: "manufacturing" | "warehouse" | "other";
             /** @description 건물의 일부일 때 내놓은 층들, 공개 건물 문서의 층(floors)과 같은 말로. */
             floors?: {

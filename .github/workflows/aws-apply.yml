@@ -22,9 +22,10 @@ name: aws-apply
 # The CI identity's fixed layer (infra/aws-ci-root) only SSO applies; its job plans main's HEAD on every run,
 # fails while that stack has changes, and stops nothing. One job per stack and one concurrency group per stack. A
 # failed job tells the platform's alarm topic, which AWS Chatbot carries to Slack. workflow_dispatch applies main's
-# newest release again. A release's run plans only the stacks whose inputs differ from those of their last apply
-# (aws-stack.py --skip-unchanged, contract ci.stack_inputs: files, contract keys, images, the stacks they read); the
-# daily run plans and applies every stack whole, so a judgement that missed a change lasts at most a day.
+# newest release again, or with `back_to` only puts the services back. A release's run plans only the stacks whose
+# inputs differ from those of their last apply (aws-stack.py --skip-unchanged, contract ci.stack_inputs: files, contract
+# keys, images, the stacks they read); the daily run plans and applies every stack whole, so a judgement that missed a
+# change lasts at most a day.
 on:
   workflow_run:
     workflows: [release]
@@ -33,6 +34,10 @@ on:
   schedule:
     - cron: "29 19 * * *"
   workflow_dispatch:
+    inputs:
+      back_to:
+        description: "Put the services back on what they ran under this commit's release, the database as it is; then revert on main. Empty: apply main's newest release."
+        type: string
 permissions:
   contents: read
 
@@ -51,8 +56,9 @@ env:
 # brings nothing new. 2026-12-21: each waiting release build a newer push replaced ended cancelled, and each started a
 # run that applied the newest whole release again, an older one that failed at identity config every time. Such a run
 # waits in a group of its own and runs no job, so it never replaces the waiting run of a release that succeeded.
+# So does a run that puts the services back, which a newer release must not replace; its job waits for the platform's.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}${{ github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'success' && '-unbuilt' || '' }}
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'success' && '-unbuilt' || '' }}${{ inputs.back_to && '-back' || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -61,7 +67,7 @@ jobs:
   # stacks' bash steps are the same there, as the Lakekeeper canary's plan on arm shows.
   target:
     name: Choose the release to apply
-    if: ${{ github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') }}
+    if: ${{ github.ref == 'refs/heads/main' && !inputs.back_to && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     outputs:
@@ -177,6 +183,44 @@ jobs:
           COMMIT: ${{ needs.target.outputs.commit }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: python3 scripts/deploy/aws-stack.py notify platform --commit "$COMMIT" --run "$RUN_URL"
+
+  back:
+    # By hand, with `back_to`: minutes, no build and no plan. What stays, and what comes next: service_back.py.
+    if: ${{ github.ref == 'refs/heads/main' && inputs.back_to }}
+    name: Put the services back
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    environment: aws-platform-prod
+    concurrency:
+      group: aws-apply-platform
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+          # main's history: what changed the database between two releases.
+          fetch-depth: 0
+          filter: blob:none
+      - name: Generate the declared artifacts
+        shell: bash
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
+      - name: Name the AWS roles from the platform contract (SSOT item 8)
+        id: aws
+        run: python3 scripts/ci/aws-role.py apply
+      - name: Assume the apply role
+        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        with:
+          role-to-assume: ${{ steps.aws.outputs.apply }}
+          aws-region: ${{ steps.aws.outputs.region }}
+          role-session-name: aws-apply-back-${{ github.run_id }}
+          role-duration-seconds: 3600
+      - name: Put the services back
+        env:
+          BACK_TO: ${{ inputs.back_to }}
+        run: python3 scripts/deploy/service_back.py "$BACK_TO"
 
   lakekeeper-canary:
     # The upgrade canary, before a Lakekeeper prod apply whose plan changes terraform_data.canary_inputs
@@ -333,7 +377,7 @@ jobs:
     # 48203570093, 48203587351 and 48205438275 (2026-12-09) chose none (the newest predated this workflow) and skipped
     # this job, which left an earlier run's rollback applied (W133). A run of a build that did not succeed runs nothing;
     # the next release build's run applies them.
-    if: ${{ github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') }}
+    if: ${{ github.ref == 'refs/heads/main' && !inputs.back_to && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') }}
     name: Apply the CI's own permissions
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 50
@@ -480,7 +524,7 @@ jobs:
   ci-root:
     # main's HEAD on every run, as the ci job: the fixed layer runs no image, and the SSO apply is of a merged commit, not
     # a release (W133).
-    if: ${{ github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') }}
+    if: ${{ github.ref == 'refs/heads/main' && !inputs.back_to && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') }}
     name: Check the CI identity's fixed layer needs no SSO apply
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30

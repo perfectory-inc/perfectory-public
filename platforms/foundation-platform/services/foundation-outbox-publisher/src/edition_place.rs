@@ -10,7 +10,7 @@ use foundation_publisher_core::serving_edition::{self, ServingEdition};
 use serde::{de::DeserializeOwned, Serialize};
 use serde_json::Value;
 
-use crate::search_name_index_sync::serving_store;
+use crate::search_index_contract::serving_store;
 
 /// The places of one kind of file.
 #[derive(Debug)]

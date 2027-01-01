@@ -10,8 +10,8 @@
 // CATALOG_WAREHOUSE and CATALOG_TOKEN (the checks' reader principal) and, for the login flow, IDENTITY_LOAD (the load
 // test's machine users' clients and the token endpoint, aws-platform identity.load_test) and, for the login page flow,
 // SIGN_IN_APP (the issuer and the member app's client id and redirect, the sign-in probe's parameter) and, for the
-// signed-in Gongzzang flow, GONGZZANG_LOAD (the site, the load members' login names and password and the
-// site's Access service token) and LOAD_TOKENS.gongzzang_app (the site's load token). handleSummary
+// signed-in Gongzzang flow, GONGZZANG_LOAD (the site, the load members' login names and
+// password) and LOAD_TOKENS.gongzzang_app (the site's load token). handleSummary
 // writes the metrics, whether the SLO held and each stage's window (UTC), which the runner prints beside the services'
 // and the database's CloudWatch metrics over the run (load-test watch).
 import crypto from "k6/crypto";
@@ -42,10 +42,9 @@ const catalogHeaders = { Accept: "application/json", Authorization: "Bearer " + 
 const identity = JSON.parse(__ENV.IDENTITY_LOAD || "null");
 const signIn = JSON.parse(__ENV.SIGN_IN_APP || "null");
 const gongzzang = JSON.parse(__ENV.GONGZZANG_LOAD || "null");
-// Every site request: the site's Access service token (Cloudflare Access's service token headers) and its load token.
-const siteHeaders = gongzzang === null ? {} : { "CF-Access-Client-Id": gongzzang.access.client_id, "CF-Access-Client-Secret": gongzzang.access.client_secret };
+// The site's load token goes on every site request, but the screens' flow stands under the site's limits as its members do.
+const siteHeaders = {};
 const siteToken = JSON.parse(__ENV.LOAD_TOKENS || "{}").gongzzang_app;
-// The screens' flow stands under the site's limits as its members do.
 if (siteToken && scenario.flow !== "gongzzang_stream") siteHeaders[connections.visitor_rate_limit.load_token_header] = siteToken;
 
 // One grey pixel, the same file each run: the photo store keeps one under its bytes' key.
@@ -404,9 +403,13 @@ function asMember(data) {
   return Object.assign({ Accept: "application/json", Cookie: data.sessions[exec.vu.idInTest % data.sessions.length] }, siteHeaders);
 }
 
+// The site gives a signed-in screen a pass, and the screen opens its stream with it at the API's edge.
 function openStream(headers, timeout, heardTo) {
-  return ["GET", gongzzang.site + flow.member_stream + (heardTo ? "?last_event_id=" + heardTo : ""), null, {
-    headers: Object.assign({}, headers, { Accept: "text/event-stream" }),
+  const asked = Object.assign({ Origin: gongzzang.site }, headers);
+  const [given] = http.batch([request(gongzzang.site + flow.member_pass, asked, "stream pass", true, false, "POST")]);
+  const { pass } = json(given) || {};
+  return ["GET", api + flow.stream + (heardTo ? "?last_event_id=" + heardTo : ""), null, {
+    headers: Object.assign({}, apiHeaders, { Accept: "text/event-stream", Authorization: "Bearer " + pass }),
     tags: { kind: "stream", name: "conversation stream" }, responseType: "text", redirects: 0, timeout, responseCallback: http.expectedStatuses(200),
   }];
 }
@@ -432,6 +435,7 @@ export function gongzzang_stream(data) {
   const left = (scenario.cut_at || 0) * 1000 - (started - exec.scenario.startTime);
   const cut = left > 0 && left < flow.whole_seconds * 1000;
   const stream = openStream(headers, cut ? Math.ceil(left) + "ms" : flow.stream_timeout, heardTo);
+  const passed = Date.now() - started;
   // Given up, it has no status, which is no failure of the site's.
   if (cut) stream[3].responseCallback = null;
   const asked = heardTo ? [] : [
@@ -440,8 +444,8 @@ export function gongzzang_stream(data) {
   ];
   const [heard, ...reads] = http.batch([stream, ...asked]);
   const answered = (reads.length ? reads : [heard]).map(({ timings }) => timings.blocked + timings.connecting + timings.tls_handshaking + timings.sending + timings.waiting);
-  caughtUp.add(Math.max(...answered));
-  if (cutOff) back.add(started + answered[0] - cutOff);
+  caughtUp.add(passed + Math.max(...answered));
+  if (cutOff) back.add(started + passed + answered[0] - cutOff);
   const said = heard.body || "";
   // Nobody is written to, so nothing was missed.
   if (heardTo && said) readAgain.add(!/^event: ?still$/m.test(said.split("\n\n")[0]));

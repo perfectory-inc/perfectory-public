@@ -12,10 +12,10 @@ import {
   PackReadUnavailable,
   type PackReads,
   packReads,
+  once,
   DATA_THROUGH_HEADER,
   keyedByOf,
   parseSectionPacks,
-  previewPlan,
   resolvePacks,
   type PackPlan,
   packKey,
@@ -116,56 +116,37 @@ interface ServingPlan {
   packs?: PackPlan;
 }
 
-/// A canonical request: the key (a PNU, or a PNU and the lane's key suffix), and
-/// the unpublished pack generation a preview asks for, with the probe run it is read in
-/// (`g{N}-r{run}`): a preview keys its edge copies by the run, so each gate run's first read of a
-/// document is an R2 read on both sides (2026-10-13: a baseline answered from edge copies an
-/// earlier run left was timed against R2 reads).
+/// A canonical request: the key (a PNU, or a PNU and the lane's key suffix) and the page.
 interface CanonicalRequest {
   pnu: string;
   /// The page of a document too large for one request: 1 for the PNU's own path,
   /// `n` for `<pnu>/<n>`.
   page: number;
-  previewGeneration: number | null;
-  previewRun: string | null;
-  /// A manifest-history file name (`<published>-<sha256>`): a preview version serves that recorded
-  /// state exactly, its generations and pack patches (the rollback rehearsal).
-  previewState: string | null;
 }
 
-const previewPattern = new RegExp(
-  `^\\?${packPolicy.preview_query_parameter}=(?:g([1-9][0-9]{0,15})(?:-r([0-9a-z]{1,16}))?|h([0-9]{8}T[0-9]{6}Z-[0-9a-f]{64}))$`,
-);
-
 function canonicalRequest(url: URL, lane: ServedLane = OWN): CanonicalRequest | null {
-  // The exact schema query separates v2 browser/edge caches from year-only documents; the preview
-  // query names one unpublished pack generation (the cut-over gate's latency probe).
-  const preview = url.search.match(previewPattern);
   // A lane may accept a query that names a document variant for browser and edge caches
   // (contract `request_path.accepted_queries`, the building lane's `schema=2`).
   const accepted = lane.acceptedQueries.some((query) => url.search === `?${query}`);
-  if (url.search !== "" && !accepted && preview === null) return null;
+  if (url.search !== "" && !accepted) return null;
   const prefix = lane.prefix;
   if (!url.pathname.startsWith(prefix)) return null;
   const candidate = url.pathname.slice(prefix.length);
-  const previewGeneration = preview?.[1] === undefined ? null : Number(preview[1]);
-  const previewRun = preview?.[2] ?? null;
-  const previewState = preview?.[3] ?? null;
   if (lane.keySuffix !== null) {
     // `<pnu>/<suffix>`: the key is the two joined, as the bake writes it.
     const [pnu, suffix, ...rest] = candidate.split("/");
     if (pnu === undefined || suffix === undefined || rest.length > 0) return null;
     if (!pnuPattern.test(pnu) || !lane.keySuffix.test(suffix)) return null;
-    return { pnu: `${pnu}${suffix}`, page: 1, previewGeneration, previewRun, previewState };
+    return { pnu: `${pnu}${suffix}`, page: 1 };
   }
   // `<pnu>/<page>`: a later page of a document served as pages; 2 to max_pages,
   // without a leading zero, so one page has one path.
   const [pnu = "", page, ...rest] = candidate.split("/");
   if (!pnuPattern.test(pnu) || rest.length > 0) return null;
-  if (page === undefined) return { pnu, page: 1, previewGeneration, previewRun, previewState };
+  if (page === undefined) return { pnu, page: 1 };
   const number = Number(page);
   if (!/^[1-9][0-9]?$/.test(page) || number < 2 || number > pagesPolicy.max_pages) return null;
-  return { pnu, page: number, previewGeneration, previewRun, previewState };
+  return { pnu, page: number };
 }
 
 function canonicalPnu(url: URL): string | null {
@@ -267,8 +248,12 @@ function readWhole(reads: PackReads, section: string, key: string): Promise<{ te
 }
 
 /// What `lane` serves in the request's edition.
-async function resolvePlan(reads: PackReads, lane: ServedLane): Promise<ServingPlan> {
+function resolvePlan(reads: PackReads, lane: ServedLane): Promise<ServingPlan> {
   const list = listOf(lane, reads.edition);
+  return once(reads, list, () => planOf(reads, lane, list));
+}
+
+async function planOf(reads: PackReads, lane: ServedLane, list: string): Promise<ServingPlan> {
   const known = planMemory.get(list);
   const cached = await caches.default.match(manifestCacheUrl(list));
   if (cached !== undefined) {
@@ -367,8 +352,7 @@ function serverTiming(trace: ReadTrace | null, started: number, outcome: string)
 const NOT_SERVED_CACHE = `public, max-age=${policy.manifest_edge_cache_seconds}`;
 
 /// The plan of the `places` index a request finds its PNU's place in: the plan
-/// itself when it is of the parcel lane (a preview's generation included), else the parcel lane's
-/// served state, from the same bucket. `null` where the packs are keyed by PNU: they need none.
+/// itself when it is of the parcel lane, else the parcel lane's served state, from the same bucket. `null` where the packs are keyed by PNU: they need none.
 async function placesOf(reads: PackReads, plan: PackPlan): Promise<PackPlan | null> {
   if (plan.keyedBy === "pnu") return null;
   if (plan.lane.indexSections.length > 0) return plan;
@@ -763,31 +747,13 @@ async function laneAnswer(
   allowed: ReadonlySet<string>,
   started: number,
 ): Promise<Response> {
-  const { previewGeneration, previewRun, previewState } = canonical;
-  // A preview version's read of an unpublished generation (the cut-over gate's probe) is planned
-  // from the generation alone, never from the manifest: a pack-only lane has no manifest until
-  // its first publish, which that very gate opens. 2026-10-13 every zoning probe read answered
-  // 503 here, the manifest read failing first.
+  // Only a preview version says what each read cost.
   const timing = env[lanePacks.preview_binding] === "true" ? { started } : null;
   // Read beside the lane's list. Only the lanes whose documents name people wait for a file that was never read.
   const closing = closedNow(reads).catch(() => (closedPolicy.lanes_that_wait.includes(lane.name) ? null : NOTHING_CLOSED));
-  if (previewGeneration !== null && timing !== null) {
-    const preview = previewPlan(previewGeneration, workerVersion(env), lane, previewRun);
-    return packResponse(request, reads, preview, canonical, origin, allowed, timing, closing);
-  }
-  // One recorded manifest state, served exactly as its packs and patches say, so the
-  // rollback rehearsal reads the state a rollback would serve. Only a preview version reads the
-  // history; the live route never does and answers 404.
-  if (previewState !== null) {
-    const missing = () => withCors(new Response(null, { status: 404, headers: { "Cache-Control": "no-store" } }), origin, allowed);
-    if (timing === null) return missing();
-    const stored = await reads.bucket.get(`${lane.manifestHistoryDir}/${previewState}.json`).catch(() => null);
-    const recorded = stored === null || !("body" in stored) ? null : parseManifest(await stored.json().catch(() => null), lane);
-    if (recorded?.packs === undefined) return missing();
-    const state = { ...recorded.packs, fingerprint: `${recorded.packs.fingerprint}-preview-h-${workerVersion(env) ?? "local"}` };
-    return packResponse(request, reads, state, canonical, origin, allowed, timing, closing);
-  }
 
+  // The list the place is found in, read beside the lane's own.
+  if (lane !== PARCEL) resolvePlan(reads, PARCEL).catch(() => undefined);
   let plan: ServingPlan;
   try {
     plan = await resolvePlan(reads, lane);
@@ -801,12 +767,6 @@ async function laneAnswer(
   // no longer writes the per-PNU objects, so a manifest without packs is an outage, never an
   // object read. The rollback lever is the previous pack state, published as a manifest.
   const packs = plan.packs;
-  // The live route serves a named generation only when the manifest already names it.
-  if (previewGeneration !== null) {
-    if (packs === undefined || !packs.sections.every((section) => section.generation === previewGeneration)) {
-      return withCors(new Response(null, { status: 404, headers: { "Cache-Control": "no-store" } }), origin, allowed);
-    }
-  }
   if (packs === undefined) return withCors(outageResponse("no-section-packs"), origin, allowed);
   // The per-PNU edge copy is the member itself under the pack plan's fingerprint (packResponse).
   return packResponse(request, reads, packs, canonical, origin, allowed, timing, closing);
@@ -823,11 +783,12 @@ function warmRequestPath(): boolean {
   const pnu = "9999910100100010000";
   let answered = warmPackPath(pnu);
   for (const lane of LANES) {
-    const url = new URL(`${cacheOrigin}${lane.prefix}${pnu}?${packPolicy.preview_query_parameter}=g1-rwarm`);
+    const url = new URL(`${cacheOrigin}${lane.prefix}${pnu}`);
     answered &&= laneOfPath(url.pathname) === lane && canonicalRequest(url, lane)?.pnu === pnu;
-    const plan = previewPlan(1, "warm-up", lane, "warm");
-    answerCacheUrl(plan.fingerprint, pnu);
-    for (const section of plan.sections) packKey(section, null, pnu.slice(0, plan.unitLength), lane.packRoot);
+    answerCacheUrl(`${lane.cacheScope}warm-up`, pnu);
+    for (const name of lane.sections) {
+      packKey({ name, generation: 1 }, null, pnu.slice(0, packPolicy.unit_prefix_length), lane.packRoot);
+    }
   }
   const allowed = parseAllowedOrigins("https://warm-up.invalid");
   answered &&= allowed !== null && corsHeaders("https://warm-up.invalid", allowed).has("Access-Control-Allow-Origin");

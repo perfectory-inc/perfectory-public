@@ -244,7 +244,8 @@ fn lost(what: &str, error: &reqwest::Error) -> AttemptError {
     )
 }
 
-/// The client of a source's files. A redirect cannot send it off their host either.
+/// The client of a source's files. A file may take as long as its bytes keep coming: six large ones at once on a narrow way
+/// out each take minutes. A redirect cannot send it off their host either.
 ///
 /// # Errors
 /// The client cannot be built.
@@ -263,36 +264,11 @@ pub(crate) fn files_client(
     });
     reqwest::Client::builder()
         .user_agent(user_agent)
-        .timeout(Duration::from_secs(rules.timeout_seconds))
+        .read_timeout(Duration::from_secs(rules.timeout_seconds))
         .redirect(redirects)
         .build()
         .context("failed to build the client of the files")
 }
 
 #[cfg(test)]
-mod tests {
-    use foundation_publisher_core::provider_outcome::is_stop;
-    use wiremock::{matchers::any, Mock, MockServer, ResponseTemplate};
-
-    use super::*;
-    use crate::sources;
-
-    #[tokio::test]
-    async fn a_provider_that_refused_once_is_asked_nothing_more_in_the_run() -> anyhow::Result<()> {
-        for status in [401_u16, 403, 407] {
-            let site = MockServer::start().await;
-            Mock::given(any())
-                .respond_with(ResponseTemplate::new(status))
-                .expect(1)
-                .mount(&site)
-                .await;
-            let http = Http::new(&sources::named("code-go-kr")?.0, &site.uri())?;
-            for what in ["one dataset", "the next"] {
-                let error = http.text(what, http.get("/")).await.err();
-                let error = error.context("the provider refused")?;
-                assert!(is_stop(&error), "{error:#}");
-            }
-        }
-        Ok(())
-    }
-}
+mod tests;

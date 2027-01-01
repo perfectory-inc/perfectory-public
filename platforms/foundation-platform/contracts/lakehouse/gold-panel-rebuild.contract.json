@@ -1,6 +1,5 @@
 {
   "schema_version": 1,
-  "decision": "ADR-0139",
   "purpose": "What is left of the panel Gold rebuild's contract once its Spark producers were deleted (2026-12-17, the Gold tables are built on AWS as tables of appended row versions): the pins the unit prices follow (read by the publisher's kind_versions_build and by_pnu_bake_lane follow) and the contract fields that cannot change a row (read by the AWS lanes' code version, orchestration/foundation_dagster/job_code_version.py). Its acceptance gates are in acceptance-gates.contract.json.",
   "tables": {
     "gold.unit_official_price": {
@@ -15,7 +14,6 @@
     }
   },
   "code_version": {
-    "decision": "ADR-0321",
     "purpose": "A field under row_neutral (a gate's number, a description, a reason) cannot change a row: a lane's code version compares a contract without it (job_code_version._lane_digest), so editing one re-runs no lane.",
     "row_neutral": {
       "reason": "an acceptance gate's number, a description and a reason are read by a gate, a reviewer or a validation, never into a row, so an edit to one, or moving one out of a contract, must not recompute a Gold (owner rule: partial, never whole). The hash still covers them, so this declaration moves no recorded version; a lane's code version compares a contract without them (job_code_version._lane_digest). A field below leaves its contract only after every Gold that hashes the contract has committed once since its declaration, and its declaration leaves with it.",

@@ -18,13 +18,8 @@ locals {
   ci_compiler_cache_bucket = regex("(?m)^SCCACHE_BUCKET=(\\S+)$", file("${path.module}/../../../../tools/sccache.env"))[0]
 }
 
-# The bucket predates the stacks: imported, never created. Only its name is configured, so nothing the provider
+# The bucket predates the stacks. Only its name is configured, so nothing the provider
 # replaces on a change (its location) is ever planned; prevent_destroy refuses any plan that would remove it.
-import {
-  to = cloudflare_r2_bucket.ci_compiler_cache
-  id = "${var.account_id}/${local.ci_compiler_cache_bucket}/default"
-}
-
 resource "cloudflare_r2_bucket" "ci_compiler_cache" {
   account_id = var.account_id
   name       = local.ci_compiler_cache_bucket

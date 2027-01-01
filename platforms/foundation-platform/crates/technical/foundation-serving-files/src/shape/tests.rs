@@ -13,7 +13,8 @@ use super::{
     dataset_of, file_key, file_of, files_of, list_key, Document, Edition, FileLine, List, Name,
     Pointer, EDITION_KEY, KEYS_A_FILE,
 };
-use crate::synthetic::{lands, rows, RUN};
+use crate::shelf::RUN;
+use crate::synthetic::{lands, rows};
 
 /// What a reader knows after its first read of a file, and where that read began.
 fn first_read(bytes: &Bytes, line: &FileLine) -> anyhow::Result<(ParquetMetaData, u64)> {
@@ -446,6 +447,31 @@ fn second() -> Pointer {
         .switched(hour(3))
         .with("e2", "land", name("b2"), hour(30))
         .with("e2", "unit", name("u3"), hour(60))
+}
+
+/// Who asks before the switch and who answers must mean the same lists.
+#[test]
+fn the_edition_to_come_is_the_one_a_switch_puts_in_service() -> anyhow::Result<()> {
+    let first = first();
+    assert_eq!(first.coming(), None);
+    let building = |list: &str| first.clone().with("e2", "land", name(list), hour(1));
+    let coming = |pointer: &Pointer| pointer.coming().context("none is being built");
+    let there = coming(&building("b1"))?;
+    assert_eq!(there, building("b1").switched(hour(2)).edition);
+
+    let daily = first.clone().with("e1", "unit", name("u2"), hour(1));
+    let renamed = first.clone().with("e3", "land", name("b1"), hour(1));
+    let states = [
+        first.edition.state(),
+        there.state(),
+        coming(&building("b2"))?.state(),
+        daily.edition.state(),
+        coming(&renamed)?.state(),
+    ];
+    let different: BTreeSet<&String> = states.iter().collect();
+    assert_eq!(different.len(), states.len(), "{states:?}");
+    assert_eq!(coming(&building("b1"))?.state(), states[1]);
+    Ok(())
 }
 
 #[test]

@@ -1,4 +1,4 @@
-# Backups and the monthly restore drill (owner 2026-12-04, W127 plan §10 Q5; W130; contract backup.reason).
+# Backups and the restore drill (owner 2026-12-04, W127 plan §10 Q5; W130; contract backup.reason).
 #
 # Any second of the last backup.point_in_time.days: each instance's own automated backups (platform-database.tf; the
 # catalog's, infra/aws-lakekeeper database.tf). Daily: this AWS Backup plan's snapshot into this Region's locked vault,
@@ -17,7 +17,7 @@
 locals {
   backup = local.contract.backup
   # The catalog's database (infra/aws-lakekeeper database.tf) is backed up and drilled with the platform's: same plan,
-  # same vaults, same monthly restore test. Named, not looked up, so this stack plans before that one exists.
+  # same vaults, same restore test. Named, not looked up, so this stack plans before that one exists.
   catalog_database     = jsondecode(file("${path.module}/../../config/lakekeeper-prod.contract.json")).databases.instance
   catalog_database_arn = "arn:aws:rds:${local.contract.region}:${local.contract.account.id}:db:${local.catalog_database.identifier}"
 }

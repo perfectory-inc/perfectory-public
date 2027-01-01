@@ -178,7 +178,7 @@ export function StaffPage({ client }: { client: DawneerClient }) {
                       <ConfirmAction
                         size="s"
                         label="돌려놓기"
-                        title={`${person(account)}이 맡은 의뢰를 돌려놓습니까?`}
+                        title={`${person(account)}이 맡은 의뢰를 돌려놓을까요?`}
                         effects={[
                           `의뢰 ${open}건이 「맡은 사람 없음」으로 돌아갑니다. 다른 담당자가 맡아야 합니다.`,
                           "지금 의뢰 담당이 아니라서 이 의뢰들을 이어서 볼 사람이 없습니다.",
@@ -211,7 +211,7 @@ export function StaffPage({ client }: { client: DawneerClient }) {
                     <ConfirmAction
                       size="s"
                       label="비밀번호 다시 정하기"
-                      title={`${person(account)}의 비밀번호 링크를 만듭니까?`}
+                      title={`${person(account)}의 비밀번호 링크를 만들까요?`}
                       confirm="링크 만들기"
                       effects={[
                         "비밀번호를 잊은 직원이 새로 정하는 링크입니다. 새 비밀번호는 직원만 압니다.",
@@ -232,7 +232,7 @@ export function StaffPage({ client }: { client: DawneerClient }) {
                       size="s"
                       danger
                       label="내보내기"
-                      title={`${person(account)}을 내보냅니까?`}
+                      title={`${person(account)}을 내보낼까요?`}
                       now={[
                         ["이메일", account.email],
                         ["권한", named(roles, account.roles)],
@@ -274,8 +274,8 @@ export function StaffPage({ client }: { client: DawneerClient }) {
           danger={!turn.on}
           title={
             turn.on
-              ? `${person(turn.account)}에게 ${turn.role.display} 권한을 줍니까?`
-              : `${person(turn.account)}의 ${turn.role.display} 권한을 뺍니까?`
+              ? `${person(turn.account)}에게 ${turn.role.display} 권한을 줄까요?`
+              : `${person(turn.account)}의 ${turn.role.display} 권한을 뺄까요?`
           }
           confirm={turn.on ? "권한 주기" : "권한 빼기"}
           {...REASON}
@@ -352,7 +352,7 @@ function Rename({ account, onRename }: { account: StaffAccount; onRename: (name:
         open={open}
         onClose={() => setOpen(false)}
         confirm="저장하기"
-        title={`${person(account)}의 이름을 ${account.name ? "고칩니까" : "적습니까"}?`}
+        title={`${person(account)}의 이름을 ${account.name ? "고칠까요" : "적을까요"}?`}
         effects={[
           account.name ? "앞의 이름과 고친 이름이 기록에 남습니다." : "적은 이름이 기록에 남습니다.",
           "이 직원에게는 길어야 5분 뒤부터 새 이름이 보입니다.",
@@ -416,7 +416,7 @@ function Invite({
       confirm={left ? "안 된 것만 다시 하기" : again ? "다시 초대하기" : "초대하기"}
       {...REASON}
       onConfirm={invite}
-      refusal={(error) => (error instanceof PartlyDone ? undefined : accountRefusal(error))}
+      refusal={(error) => (error instanceof PartlyDone ? undefined : accountRefusal(error, again ? { forbidden: LINK_FORBIDDEN } : {}))}
     >
       {again || left ? (
         <InfoList rows={[!writesName && ["이름", name], ["이메일", email]]} />

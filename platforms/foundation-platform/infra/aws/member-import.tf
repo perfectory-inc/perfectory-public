@@ -10,8 +10,7 @@
 # keys as its task role, and records a leaving in the erasure ledger. Everything here goes after the final run.
 
 locals {
-  member_import_launcher = "arn:aws:states:${local.contract.region}:${local.contract.account.id}:stateMachine:${local.contract.member_import.launcher}"
-  member_import_task     = "arn:aws:ecs:${local.contract.region}:${local.contract.account.id}:task-definition/${local.contract.member_import.family}"
+  member_import_task = "arn:aws:ecs:${local.contract.region}:${local.contract.account.id}:task-definition/${local.contract.member_import.family}"
   # The old service's document files (the import contract's documents.url), in the old account.
   member_import_documents = jsondecode(file("${path.module}/../../config/gongzzang-member-import.contract.json")).documents.url
 }
@@ -119,9 +118,9 @@ resource "aws_ecs_task_definition" "member_import" {
       # Its end ends the task. The store's password reaches sqlx as PGPASSWORD (the URL names none); the copies'
       # addresses are whole in their secret.
       name      = local.contract.member_import.container
-      image     = var.dagster_image
+      image     = var.service_images["member-api"]
       essential = true
-      command   = ["/opt/foundation-platform/release/foundation-member-api", "import-gongzzang"]
+      command   = ["foundation-member-api", "import-gongzzang"]
       environment = [
         { name = "ZITADEL_URL", value = "http://localhost:${local.identity_service.zitadel_port}" },
         { name = "ISSUER_HOST", value = local.identity_issuer.host },

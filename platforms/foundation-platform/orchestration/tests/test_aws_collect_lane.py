@@ -325,7 +325,7 @@ class Run(unittest.TestCase):
             self.collect(Store(), vendor=Vendor({"refused": "no write prefix"}))
 
 
-TABLE_LANE = "media_reconcile"
+TABLE_LANE = "court_auction_silver"
 DECLARATION = {"tables": ["silver.t"], "lanes": {TABLE_LANE: {"select": ["silver.t"]}}}
 CATALOG = {"name": "perfectory-lakekeeper-prod"}
 CLIENT = {"client_id": "c", "client_secret": "s", "token_uri": "https://issuer/oauth2/token",
@@ -390,6 +390,14 @@ class ATableStateLane(unittest.TestCase):
         with self.assertRaises(collect_lane.NotReady) as raised:
             collect_lane.catalog_client(Parameters(values), TABLE_LANE, DECLARATION, CATALOG)
         self.assertIn("client_secret", str(raised.exception))
+
+    def test_a_lane_whose_tables_are_at_glue_asks_for_no_client_and_is_told_where_they_are(self):
+        [lane] = collect_lane.contract()["lakehouse"]["glue_lanes"]
+        parameters = Parameters({})
+        env = collect_lane.run_catalog_client(parameters, lane)
+        self.assertEqual(parameters.decrypted, [], "its task's role is all it is known by")
+        self.assertEqual(env, collect_lane.glue_client(collect_lane.contract()))
+        self.assertEqual(env[collect_lane.env_name("LAKEHOUSE_CATALOG_PROVIDER")], "aws_glue")
 
     def test_the_generated_declaration_grants_the_switched_lanes_as_decided(self):
         # The load writes both tables (the sale notices, W109e; the ILIS notices, W109f); a collector that reads what
@@ -672,15 +680,13 @@ class TheLaneAsDeclared(unittest.TestCase):
         self.assertEqual(collect_lane.attended_environment(lane, {collect_lane.VERIFY_SIDO_TAG: " 99 "}),
                          {"FOUNDATION_PLATFORM_BY_PNU_BAKE_VERIFY_SIDO": "99"})
 
-    def test_the_rt_lane_s_code_version_is_its_derivation_s_texts_and_moves_with_the_address_key(self):
-        # Coordinator 2026-12-10 (msg_8b2e04e71312): the 실거래 lane's version hashes the texts it derives rows with,
-        # the rt_address_key macro among them, and no shared text, so another lane's change re-derives nothing here.
-        # Its entry's texts and the CODE_VERSION of the shared placement that holds the macro.
+    def test_the_rt_lane_s_code_version_is_its_derivation_s_texts_and_moves_with_the_names_it_reads(self):
+        # The 실거래 lane's version hashes the texts it derives rows with, the one that reads a 법정동's whole name among
+        # them, and no shared text of the load, so another lane's change re-derives nothing here.
         found = collect_lane.code_versions.parts(collect_lane.PLATFORM_ROOT, LANES["rt_molit_real_transaction_silver"])
-        placement = "crates/publisher/foundation-publisher-silver/src/real_transaction_placement_stage.rs"
-        self.assertIn("CREATE OR REPLACE MACRO rt_address_key",
-                      (collect_lane.PLATFORM_ROOT / placement).read_text(encoding="utf-8"))
-        self.assertIn(placement, found["declared"])
+        names = "crates/publisher/foundation-publisher-silver/src/place_identity_stage/reference.sql"
+        self.assertIn("MACRO place_whole_name(", (collect_lane.PLATFORM_ROOT / names).read_text(encoding="utf-8"))
+        self.assertIn(names, found["entry"])
         for path in found["entry"]:
             self.assertNotIn("silver_load_", path, "the shared plan and commit are not the lane's derivation")
         self.assertRegex(collect_lane.code_version(LANES["rt_molit_real_transaction_silver"]), r"^[0-9a-f]{64}$")
@@ -1063,6 +1069,16 @@ class LoadsAfterLoads(unittest.TestCase):
         pinned = {"gold.c": "reads the snapshot its rows were made over"}
         self.assertEqual(self.producers("a_load", self.world(pinned)), ([], None))
         self.assertEqual(self.producers("c_load", self.world(pinned))[0], ["a_load", "b_load"])
+
+    def test_a_load_follows_the_loads_whose_files_it_reads(self):
+        # No table says that the lane which puts an edition in service reads what the others wrote of it.
+        platform, job_list, declaration = self.world({"gold.c": "reads the snapshot its rows were made over"})
+        lanes = platform["collect"]["lanes"]
+        lanes["a_load"]["read_prefixes"] = ["serving/parcel/"]
+        lanes["b_load"]["write_prefixes"] = ["serving/edition.json", "serving/parcel/"]
+        lanes["c_load"]["write_prefixes"] = ["serving/parcel-number/"]
+        self.assertEqual(self.producers("a_load", (platform, job_list, declaration)),
+                         (["b_load"], ["a_load", "b_load", "a_load"]))
 
     def test_a_table_only_a_check_reads_is_not_an_input_and_breaks_the_cycle(self):
         # W134, coordinator 2026-12-10: the boundary load's region rule reads the code tables the pairing writes, and

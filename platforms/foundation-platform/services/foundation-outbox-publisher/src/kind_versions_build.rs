@@ -123,7 +123,7 @@ impl KindBuild {
             Partitioning::Folder(path) | Partitioning::FolderAtOnce(path) => {
                 match dataset_folders::dataset(path)? {
                     Dataset::Sido(stage) => Some(stage),
-                    Dataset::Whole(_) | Dataset::Object(_) => None,
+                    Dataset::Whole(_) | Dataset::Object(_) | Dataset::Section(_) => None,
                 }
             }
             Partitioning::Sido { stage, .. } => Some(stage),
@@ -181,6 +181,7 @@ pub(crate) async fn run(kind: &KindBuild) -> anyhow::Result<()> {
             Dataset::Sido(stage) => run_by_sido(kind, stage, true).await,
             Dataset::Whole(stage) => whole::run(kind, stage).await,
             Dataset::Object(_) => anyhow::bail!("{path} is loaded from Bronze, not built"),
+            Dataset::Section(_) => anyhow::bail!("{path} is a section of a document: no table"),
         },
         Partitioning::FolderAtOnce(path) => {
             run_by_sido(kind, dataset_folders::stage(path)?, false).await
@@ -405,7 +406,15 @@ async fn run_by_sido(
     let read = match restored {
         Some(manifest) => manifest.spooled,
         None => {
-            let read = spool(stage, connection, &source, &edition, "", spool_dir.path())?;
+            let read = spool(
+                stage,
+                connection,
+                &source,
+                &edition,
+                None,
+                "",
+                spool_dir.path(),
+            )?;
             if let Some(store) = &kept {
                 let exported =
                     kind_versions_spool_store::export_session(connection, session_dir.path());
@@ -435,6 +444,7 @@ async fn run_by_sido(
                 pins: &old_pins,
             },
             &old_edition,
+            None,
             spool_dir.path(),
             &moved,
         )?;
@@ -1272,4 +1282,4 @@ impl Drop for Spool {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

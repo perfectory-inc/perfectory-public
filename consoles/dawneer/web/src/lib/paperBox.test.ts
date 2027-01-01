@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { dragged } from "./paperBox";
+import { AIM, dragged, moved } from "./paperBox";
 
 describe("dragged", () => {
 	it("is the same box whichever corner it was dragged from", () => {
@@ -18,5 +18,21 @@ describe("dragged", () => {
 			height: 0.5,
 		});
 		expect(dragged(1, { x: 0.5, y: 0.5 }, { x: 0.5, y: 0.5 })).toBeNull();
+	});
+});
+
+describe("moved", () => {
+	it("moves by an arrow, resizes with Shift, and takes no other key", () => {
+		expect(moved(AIM, "ArrowRight", false)?.left).toBeCloseTo(AIM.left + 0.01);
+		expect(moved(AIM, "ArrowUp", true)?.height).toBeCloseTo(AIM.height - 0.005);
+		expect(moved(AIM, "Tab", false)).toBeNull();
+	});
+
+	it("stays on the page", () => {
+		let box = AIM;
+		for (let n = 0; n < 300; n++) box = moved(box, "ArrowDown", false) ?? box;
+		expect(box.top + box.height).toBeCloseTo(1);
+		for (let n = 0; n < 300; n++) box = moved(box, "ArrowRight", true) ?? box;
+		expect(box.left + box.width).toBeCloseTo(1);
 	});
 });

@@ -9,13 +9,18 @@ use axum::http::Method;
 use chrono::{DateTime, SubsecRound as _, TimeDelta, Utc};
 use foundation_disposable_database::{login, run_in_production_database, TestResult};
 use foundation_member_api::{
-    conversation::visit, erasure, live::follow_the_store, membership::Role, organization::Kind,
-    papers::Area,
+    conversation::visit,
+    erasure,
+    live::follow_the_store,
+    membership::Role,
+    organization::Kind,
+    papers::{Area, PaperStore as _},
 };
 use serde_json::{json, Value};
 use shared::{
-    photo, rows,
-    service::{ask, code, left, member, send, written, Rig, Screen},
+    photo, photo_held_upright, rows, says_where,
+    service::{ask, code, left, member, send, written, Rig, Screen, GONGZZANG_SECRET},
+    stands_upright,
 };
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -36,12 +41,6 @@ struct Talk {
     buyer: String,
     broker: String,
     colleague: String,
-}
-
-/// `jpeg` as a phone held upright writes it: lying down, with the EXIF orientation that says to turn it (6).
-fn held_upright(jpeg: &[u8]) -> Vec<u8> {
-    let exif = b"\xff\xe1\x00\x22Exif\0\0MM\0\x2a\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0";
-    [&jpeg[..2], exif, &jpeg[2..]].concat()
 }
 
 impl Talk {
@@ -671,7 +670,9 @@ async fn photos_are_sent_with_a_message_and_seen_by_its_two_sides_alone() -> Tes
             "{wide}"
         );
         // One a phone took held upright stands upright.
-        let (_, turned) = upload(buyer, held_upright(&photo(600, 300)?)).await?;
+        let taken = photo_held_upright()?;
+        assert!(says_where(&taken));
+        let (_, turned) = upload(buyer, taken).await?;
         assert_eq!(
             (&turned["width"], &turned["height"]),
             (&json!(300), &json!(600))
@@ -681,6 +682,18 @@ async fn photos_are_sent_with_a_message_and_seen_by_its_two_sides_alone() -> Tes
         assert_eq!(code(&rig.get(buyer, &one).await?), (404, "no_such_photo"));
         let files = rig.papers.names(Area::Said);
         assert!(files.len() == 4 && files.iter().all(|(owner, _)| *owner == talk.buyer_id));
+        // Nor does what is seen say where or with what it was taken.
+        for (owner, name) in &files {
+            let file = rig
+                .papers
+                .get(Area::Said, *owner, name)
+                .await?
+                .ok_or("no file")?;
+            assert!(!says_where(&file), "{name}");
+            if name.starts_with(tall_id.as_str().ok_or("no id")?) {
+                assert!(stands_upright(&file)?, "{name}");
+            }
+        }
         assert_eq!(code(&upload(buyer, Vec::new()).await?), (422, "empty"));
         for file in [&b"%PDF-1.7"[..], b"synthetic"] {
             assert_eq!(
@@ -1287,6 +1300,94 @@ async fn what_a_member_and_an_agent_often_write_is_each_ones_own() -> TestResult
     .await
 }
 
+/// Ends the connection the store's rings come by.
+async fn lose_the_store(admin: &PgPool) -> TestResult {
+    let lost: i64 = sqlx::query_scalar(
+        "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity \
+         WHERE datname = current_database() AND query LIKE 'SELECT member.rung(%'",
+    )
+    .fetch_one(admin)
+    .await?;
+    assert_eq!(lost, 1);
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_pass_opens_a_members_news_once_and_signing_out_ends_what_they_have_open() -> TestResult {
+    run_in_production_database("talk_passes", |admin| async move {
+        let talk = Talk::new(admin).await?;
+        let rig = &talk.rig;
+        let give = |who: &str| {
+            let who = who.to_owned();
+            async move {
+                let (status, given) = rig.post(&who, "/v1/me/stream-passes", json!({})).await?;
+                assert_eq!(status, 200, "{given}");
+                TestResult::Ok(given["pass"].as_str().ok_or("no pass")?.to_owned())
+            }
+        };
+        let refused = |pass: String| async move {
+            let answer = rig.get(&pass, "/v1/stream").await?;
+            assert_eq!(code(&answer), (401, "signed_out"));
+            TestResult::Ok(())
+        };
+        let (first, other) = (give(&talk.buyer).await?, give(&talk.broker).await?);
+        let mut buyer = Screen::open(&rig.app, &first, "/v1/stream").await?;
+        let mut broker = Screen::open(&rig.app, &other, "/v1/stream").await?;
+        // Neither a pass that was used, nor one that is over, nor what is no pass opens another.
+        refused(first).await?;
+        refused(talk.buyer.clone()).await?;
+        let late = give(&talk.buyer).await?;
+        sqlx::query("UPDATE member.stream_pass SET expires_at = now()")
+            .execute(&rig.admin)
+            .await?;
+        refused(late).await?;
+
+        let store = tokio::spawn(follow_the_store(
+            rig.state.pool.clone(),
+            rig.state.live.clone(),
+        ));
+        for screen in [&mut buyer, &mut broker] {
+            screen.hears("again", &json!({})).await?;
+            screen.hears("again", &json!({})).await?;
+        }
+        let conversation = talk.begun("합성 물음").await?;
+        buyer.reads(rig, &talk.buyer, &conversation).await?;
+        broker.reads(rig, &talk.broker, &conversation).await?;
+
+        let unused = give(&talk.buyer).await?;
+        let kept: i64 = sqlx::query_scalar("SELECT count(*) FROM member.stream_pass")
+            .fetch_one(&rig.admin)
+            .await?;
+        assert_eq!(kept, 1, "the one that was over is gone");
+        let out = json!({ "sub": "sub-buyer" });
+        assert_eq!(
+            rig.post(GONGZZANG_SECRET, "/v1/sign-out", out).await?.0,
+            204
+        );
+        assert_eq!(
+            buyer.rung(Duration::from_secs(10)).await?.as_deref(),
+            Some("event: over\ndata: {}")
+        );
+        refused(unused).await?;
+        // Another's goes on, until they sign out too: said while the store was not heard, it is heard after.
+        assert_eq!(broker.rung(Duration::from_secs(1)).await?, None);
+        sqlx::query("INSERT INTO member.access_record (access_id, kind, zitadel_sub) VALUES ($1, 'logout', 'sub-broker')")
+            .bind(Uuid::now_v7())
+            .execute(&rig.admin)
+            .await?;
+        assert_eq!(broker.rung(Duration::from_secs(1)).await?, None);
+        lose_the_store(&rig.admin).await?;
+        assert_eq!(
+            broker.rung(Duration::from_secs(10)).await?.as_deref(),
+            Some("event: over\ndata: {}")
+        );
+        store.abort();
+        Ok(())
+    })
+    .await
+}
+
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_change_rings_the_screens_of_both_sides_and_one_cut_off_reads_again_what_it_missed(
@@ -1334,13 +1435,7 @@ async fn a_change_rings_the_screens_of_both_sides_and_one_cut_off_reads_again_wh
             );
         }
 
-        let lost: i64 = sqlx::query_scalar(
-            "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity \
-             WHERE datname = current_database() AND query LIKE 'SELECT member.rung(%'",
-        )
-        .fetch_one(&rig.admin)
-        .await?;
-        assert_eq!(lost, 1);
+        lose_the_store(&rig.admin).await?;
         // What changed about when it was lost is said again, once.
         screens[0].reads(rig, &talk.buyer, &conversation).await?;
         assert_eq!(

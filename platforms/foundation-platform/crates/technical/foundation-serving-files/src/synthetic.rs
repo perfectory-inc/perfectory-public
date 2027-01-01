@@ -5,9 +5,7 @@ use std::sync::Arc;
 use arrow_array::{ArrayRef, Int64Array, RecordBatch, StringArray};
 
 use crate::shape::Name;
-
-/// The run every file here is put there by.
-pub const RUN: &str = "0a1b2c3d";
+use crate::shelf::RUN;
 
 /// 64 characters that `text` alone decides.
 fn noise(text: &str) -> String {

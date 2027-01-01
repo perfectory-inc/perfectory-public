@@ -180,6 +180,9 @@ CHECKS = {
     "tiles": lambda image: runs(image, "/usr/bin/python3", "-c", TILES_CHECK),
     "documents": lambda image: runs(image, "/usr/local/bin/python", "-c", DOCUMENTS_CHECK),
     "raon": raon,
+    "data-api": lambda image: refuses(image, "/usr/local/bin/foundation-data-api", "<SEARCH_URL>"),
+    "listing-api": lambda image: refuses(image, "/usr/local/bin/foundation-listing-api", "<FOUNDATION_PLATFORM_LISTING_API_DATABASE_URL>"),
+    "member-api": lambda image: refuses(image, "/usr/local/bin/foundation-member-api", "<FOUNDATION_PLATFORM_MEMBER_API_DATABASE_URL>"),
     "runtime": lambda image: refuses(image, "/usr/local/bin/foundation-migrate", "<FOUNDATION_MIGRATOR_DATABASE_URL>"),
     # Each web's instrumentation hook reads its settings at start (web/src/server/settings.ts, apps/web/lib/env.ts).
     "console": lambda image: refuses(image, "/usr/local/bin/dawneer-console", "DAWNEER_ZITADEL_ISSUER_URL"),

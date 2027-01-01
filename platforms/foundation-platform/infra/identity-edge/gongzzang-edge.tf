@@ -41,9 +41,8 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "gongzzang" {
   }
 }
 
-# The load test's Access service token, a policy of it and its pair in a secret only the load role reads (infra/aws
-# check.tf). No application holds the policy since the site opened, and the load test still sends the pair, which nothing
-# checks; they go in the next landing, once this one has run: until then this commit alone is what closes the site again.
+# An Access service token nothing sends any more, a policy of it and its pair in a secret nothing reads: the deploy after
+# the one that stopped reading it takes them out, as a deleted secret's name cannot be made again for thirty days.
 # The state keeps its client_secret: the Cloudflare provider has no write-only field for it; move it to one when it has (contract secrets.in_state).
 resource "cloudflare_zero_trust_access_service_token" "gongzzang_load" {
   account_id = var.account_id

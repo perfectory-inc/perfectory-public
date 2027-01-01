@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use foundation_outbox::{FileObjectStorage, ObjectStorageService as _};
+use image::ImageFormat;
 use serde_json::{json, Value};
 use wiremock::{
     matchers::{method, path},
@@ -19,16 +20,20 @@ struct Provider {
     results: Vec<&'static str>,
     /// The files that answer 503.
     broken: Vec<&'static str>,
+    /// The kinds of the files each announcement names.
+    attachments: Vec<&'static str>,
+    /// The last bytes of every file.
+    tail: &'static str,
 }
 
 fn round(item: &str, condition: i64, changed: &str, ends: &str) -> Value {
     json!({"cltrMngNo": item, "pbctCdtnNo": condition, "mdfcnDt": changed, "cltrBidEndDt": ends})
 }
 
-fn png(side: u32) -> Vec<u8> {
+fn picture(side: u32, format: ImageFormat) -> Vec<u8> {
     let mut out = std::io::Cursor::new(Vec::new());
     image::DynamicImage::new_luma8(side, side)
-        .write_to(&mut out, image::ImageFormat::Png)
+        .write_to(&mut out, format)
         .unwrap();
     out.into_inner()
 }
@@ -49,12 +54,19 @@ impl Provider {
                 return ResponseTemplate::new(503)
             }
             "dnldFile.do" => {
-                let side = match get("downloadImageKind") {
-                    "THNL_NM" => 100,
-                    "PAPER" => 200,
-                    _ => 300,
+                const OLE: &[u8] = b"\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1";
+                let file = match get("downloadImageKind") {
+                    "THNL_NM" => picture(100, ImageFormat::Png),
+                    "PAPER" => picture(200, ImageFormat::Png),
+                    "MAP" => picture(300, ImageFormat::Bmp),
+                    "HWP" => [OLE, b"HWP Document File"].concat(),
+                    "XLS" => OLE.to_vec(),
+                    "GUARDED" => b"<DOCUMENT SAFER V2.0>synthetic".to_vec(),
+                    "PAGE" => b"\n<html>synthetic</html>".to_vec(),
+                    _ => picture(300, ImageFormat::Png),
                 };
-                return ResponseTemplate::new(200).set_body_bytes(png(side));
+                let file = [&file, self.tail.as_bytes()].concat();
+                return ResponseTemplate::new(200).set_body_bytes(file);
             }
             _ if get("serviceKey") != "the-key" || get("resultType") != "json" => {
                 return ResponseTemplate::new(200).set_body_string("no key")
@@ -78,7 +90,13 @@ impl Provider {
                 },
             })],
             "getCltrBidInf2" => vec![json!({"cltrMngNo": get("cltrMngNo")})],
-            "getPbancDtlInf2" => vec![json!({"pbancMngNo": get("pbancMngNo"), "atchFileList": []})],
+            "getPbancDtlInf2" => {
+                let files = self.attachments.iter();
+                let files: Vec<_> = files
+                    .map(|kind| json!({"urlAdr": file("attachment", kind)}))
+                    .collect();
+                vec![json!({"pbancMngNo": get("pbancMngNo"), "atchFileList": files})]
+            }
             _ => Vec::new(),
         };
         let header = |code: &str| json!({"resultCode": code, "resultMsg": "synthetic"});
@@ -93,11 +111,12 @@ impl Provider {
 struct Rig {
     spec: Spec,
     root: tempfile::TempDir,
+    site: MockServer,
     seen: BTreeMap<String, Seen>,
 }
 
 impl Rig {
-    fn new() -> anyhow::Result<Self> {
+    async fn new() -> anyhow::Result<Self> {
         let (mut spec, _) = sources::named("data-go-kr-onbid")?;
         spec.media.as_mut().context("media")?.host = "127.0.0.1".to_owned();
         let seen = spec.datasets.keys();
@@ -107,6 +126,7 @@ impl Rig {
         Ok(Self {
             spec,
             root: tempfile::tempdir()?,
+            site: MockServer::start().await,
             seen,
         })
     }
@@ -114,13 +134,13 @@ impl Rig {
     /// One run as the engine makes it, and what it asked beside the lists: `<operation> <number>`.
     async fn run(&mut self, provider: &Provider, at: &str) -> anyhow::Result<Vec<String>> {
         let at = DateTime::parse_from_rfc3339(at)?.to_utc();
-        let site = MockServer::start().await;
+        self.site.reset().await;
         let provider = Arc::new(provider.clone());
         Mock::given(method("GET"))
             .respond_with(move |request: &Request| provider.answer(request))
-            .mount(&site)
+            .mount(&self.site)
             .await;
-        let http = Http::new(&self.spec, &site.uri())?;
+        let http = Http::new(&self.spec, &self.site.uri())?;
         let storage = FileObjectStorage::new(self.root.path())?;
         let mut asked = Vec::new();
         for slug in [
@@ -136,12 +156,14 @@ impl Rig {
             let listed = dataset.answers()?.asked_of.as_ref();
             let listed = listed.map(|list| &self.seen[list]);
             let api = Api::of(&self.spec, dataset, &self.seen[slug], listed, at, "the-key")?;
-            let nothing = Seen::nothing(slug);
-            let mut out = Bronze::new(&self.spec, dataset, nothing, &ledger, &storage, at);
+            let seen = self.seen.insert(slug.to_owned(), Seen::nothing(slug));
+            let seen = seen.context(slug)?;
+            let mut out = Bronze::new(&self.spec, dataset, seen, &ledger, &storage, at);
             out.media = Some(MediaStore::of(&storage));
             if let Some((_, error)) = collect(&[Box::new(api)], &http, &mut out).await.pop() {
                 return Err(error);
             }
+            self.seen.insert(slug.to_owned(), out.seen);
             for object in ledger.objects()? {
                 let object = storage
                     .read_object_bytes(object.object_key.as_str())
@@ -150,7 +172,8 @@ impl Rig {
                 let told = seen.count(&object, told(dataset.answers()?)?, at)?;
                 if dataset.answers()?.page_rows.is_none() {
                     let operation = dataset.operation();
-                    asked.extend(told.keys().map(|name| format!("{operation} {name}")));
+                    let names = told.keys().filter(|name| !name.starts_with("file "));
+                    asked.extend(names.map(|name| format!("{operation} {name}")));
                 }
             }
         }
@@ -161,7 +184,7 @@ impl Rig {
 #[tokio::test]
 async fn an_answer_is_asked_once_and_again_when_it_was_not_whole_or_the_provider_changed_it(
 ) -> anyhow::Result<()> {
-    let mut rig = Rig::new()?;
+    let mut rig = Rig::new().await?;
     let (whole, broken) = ("A-1", "B-1");
     let mut provider = Provider {
         items: vec![
@@ -212,7 +235,7 @@ async fn an_answer_is_asked_once_and_again_when_it_was_not_whole_or_the_provider
 #[tokio::test]
 async fn an_item_that_left_the_list_is_asked_until_its_files_came_or_three_times(
 ) -> anyhow::Result<()> {
-    let mut rig = Rig::new()?;
+    let mut rig = Rig::new().await?;
     let mut provider = Provider {
         items: vec![round("B-1", 3, "20990101000000", "209901021000")],
         broken: vec!["B-1"],
@@ -232,7 +255,7 @@ async fn an_item_that_left_the_list_is_asked_until_its_files_came_or_three_times
 
 #[tokio::test]
 async fn the_answers_name_their_files_by_hash_and_never_the_key() -> anyhow::Result<()> {
-    let mut rig = Rig::new()?;
+    let mut rig = Rig::new().await?;
     let provider = Provider {
         items: vec![round("E-1", 1, "20990101000000", "209901101000")],
         ..Provider::default()
@@ -287,6 +310,138 @@ async fn the_answers_name_their_files_by_hash_and_never_the_key() -> anyhow::Res
     Ok(())
 }
 
+/// Bytes that changed under the same length tell the held file from one received again.
+#[tokio::test]
+async fn a_file_whose_address_announces_the_held_size_is_not_received_again() -> anyhow::Result<()>
+{
+    let mut rig = Rig::new().await?;
+    let mut files = Vec::new();
+    for (day, tail) in [(1, "a"), (2, "b"), (3, "bb")] {
+        let provider = Provider {
+            items: vec![round(
+                "A-1",
+                1,
+                &format!("2099010{day}000000"),
+                "209901101000",
+            )],
+            tail,
+            ..Provider::default()
+        };
+        let asked = rig
+            .run(&provider, &format!("2099-01-0{day}T10:00:00Z"))
+            .await?;
+        assert!(asked.contains(&"getRlstDtlInf2 A-1".to_owned()), "{day}");
+        let seen = &rig.seen["onbid_real_estate_item_detail"];
+        let held = seen.items().filter(|(name, ..)| name.starts_with("file "));
+        files.push(
+            held.map(|(_, facts, _)| facts.to_owned())
+                .collect::<Vec<_>>(),
+        );
+    }
+    // The photo, its original, the appraisal and the map: a bitmap, whose size tells only how wide and high it is.
+    let received = |day: usize| {
+        let pairs = files[day].iter().zip(&files[day - 1]);
+        pairs.filter(|(new, old)| new != old).count()
+    };
+    assert_eq!([files[0].len(), received(1), received(2)], [4, 1, 4]);
+    Ok(())
+}
+
+/// A page in a file's place is no file, so the notice is asked again, and what a document guard wrapped is one; a file of
+/// whole sectors is received again though it is as long as before.
+#[tokio::test]
+async fn an_attachment_is_kept_as_received_whatever_its_kind() -> anyhow::Result<()> {
+    let mut rig = Rig::new().await?;
+    let storage = FileObjectStorage::new(rig.root.path())?;
+    let mut days = Vec::new();
+    for (day, tail, attachments) in [
+        (1, "a", vec!["GUARDED", "HWP", "PAGE", "XLS"]),
+        (2, "b", vec!["GUARDED", "HWP", "PAPER", "XLS"]),
+        (3, "c", vec![]),
+    ] {
+        let provider = Provider {
+            announcements: vec![json!({"pbancMngNo": "N-1"})],
+            attachments,
+            tail,
+            ..Provider::default()
+        };
+        let asked = rig
+            .run(&provider, &format!("2099-01-0{day}T10:00:00Z"))
+            .await?;
+        // The page left the first day's answer not whole.
+        assert_eq!(
+            asked.contains(&"getPbancDtlInf2 N-1".to_owned()),
+            day < 3,
+            "{day}"
+        );
+        let mut files = Vec::new();
+        for (name, facts, _) in rig.seen["onbid_announcement_detail"].items() {
+            if !name.starts_with("file ") {
+                continue;
+            }
+            let file: Value = serde_json::from_str(facts)?;
+            let text = |key: &str| file[key].as_str().map(str::to_owned).context("a fact");
+            let (sha256, kind) = (text("sha256")?, text("media_format")?);
+            let at = |store: &str| format!("media/{store}/sha256/{sha256}.{kind}");
+            assert!(storage.read_object_bytes(&at("received")).await.is_ok());
+            assert!(storage.read_object_bytes(&at("display")).await.is_err());
+            files.push((kind, sha256));
+        }
+        days.push(files);
+    }
+    let kinds = |day: usize| -> Vec<&str> { days[day].iter().map(|(kind, _)| &**kind).collect() };
+    assert_eq!(kinds(0), ["bin", "hwp", "bin"]);
+    assert_eq!(kinds(1), ["bin", "hwp", "png", "bin"]);
+    assert!(days[1].iter().all(|file| !days[0].contains(file)));
+    Ok(())
+}
+
+/// None of whose files comes: three days, not for ever.
+#[tokio::test]
+async fn a_notice_whose_only_file_never_comes_is_asked_three_times() -> anyhow::Result<()> {
+    let mut rig = Rig::new().await?;
+    let provider = Provider {
+        announcements: vec![json!({"pbancMngNo": "N-1"})],
+        attachments: vec!["PAGE"],
+        ..Provider::default()
+    };
+    for day in 1..=4 {
+        let asked = rig
+            .run(&provider, &format!("2099-01-0{day}T10:00:00Z"))
+            .await?;
+        let named = asked.contains(&"getPbancDtlInf2 N-1".to_owned());
+        assert_eq!(named, day <= 3, "{day}");
+    }
+    Ok(())
+}
+
+/// Its lines do not say what was stored of each address, and it stored pictures and PDF alone.
+#[test]
+fn what_the_collector_before_the_engine_did_not_store_is_asked_for_however_often_it_asked(
+) -> anyhow::Result<()> {
+    let file = json!({"pbancMngNo": "N-1", "atchFileList": [{"urlAdr": "https://files.test/1"}]});
+    let body = json!({"header": {"resultCode": "00"}, "body": {"items": {"item": [file]}, "totalCount": 1}});
+    let before =
+        json!({"request": {"pbancMngNo": "N-1"}, "http_status": 200, "body": body.to_string()});
+    let mut since = before.clone();
+    since["files"] = json!({});
+    let mut listed = Seen::nothing("synthetic");
+    let row = |_: &Seen, _: Lines<'_>| Ok(BTreeMap::from([("N-1".to_owned(), format!("{ROW}1"))]));
+    let day = |day: i64| DateTime::<Utc>::UNIX_EPOCH + Duration::days(day);
+    listed.count(&[], row, day(0))?;
+    let told: Told = |seen, lines| told_details(seen, lines, "pbancMngNo");
+    let mut seen = Seen::nothing("synthetic");
+    for _ in 0..4 {
+        seen.count(&gzip(vec![Ok(before.clone())])?, told, day(1))?;
+        assert_eq!(announcements_owed(&listed, &seen).len(), 1);
+    }
+    for owed in [1, 1, 0] {
+        seen.count(&gzip(vec![Ok(since.clone())])?, told, day(2))?;
+        assert_eq!(announcements_owed(&listed, &seen).len(), owed);
+    }
+    Ok(())
+}
+
 #[tokio::test]
 async fn a_file_that_moved_off_the_provider_s_host_is_not_followed() -> anyhow::Result<()> {
     let site = MockServer::start().await;
@@ -303,7 +458,7 @@ async fn a_file_that_moved_off_the_provider_s_host_is_not_followed() -> anyhow::
         .expect(1)
         .mount(&site)
         .await;
-    let mut rules = Rig::new()?.spec.media.context("media")?;
+    let mut rules = Rig::new().await?.spec.media.context("media")?;
     "127.0.0.1".clone_into(&mut rules.host);
     let client = crate::http::files_client("test", &rules)?;
     for (from, status) in [("stays", 200), ("leaves", 302)] {
@@ -327,6 +482,15 @@ fn listed(rows: &[Value], total: usize) -> Vec<anyhow::Result<Value>> {
     answers.collect()
 }
 
+/// `lines` as a landed object holds them.
+fn gzip(lines: Vec<anyhow::Result<Value>>) -> anyhow::Result<Vec<u8>> {
+    let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    for line in lines {
+        std::io::Write::write_all(&mut gzip, format!("{}\n", line?).as_bytes())?;
+    }
+    Ok(gzip.finish()?)
+}
+
 #[test]
 fn a_list_that_was_cut_short_ends_no_round() -> anyhow::Result<()> {
     let mut seen = Seen::nothing("synthetic");
@@ -334,18 +498,11 @@ fn a_list_that_was_cut_short_ends_no_round() -> anyhow::Result<()> {
     let told = told_rounds(&seen, &mut listed(&two, 2).into_iter())?;
     assert_eq!(told["A-1/1"], "open - -");
     assert_eq!(told["A-1/2"], "open - 20990110100000");
-    let object = |lines: Vec<anyhow::Result<Value>>| -> anyhow::Result<Vec<u8>> {
-        let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
-        for line in lines {
-            std::io::Write::write_all(&mut gzip, format!("{}\n", line?).as_bytes())?;
-        }
-        Ok(gzip.finish()?)
-    };
     let at = DateTime::<Utc>::UNIX_EPOCH;
-    seen.count(&object(listed(&two, 2))?, told_rounds, at)?;
+    seen.count(&gzip(listed(&two, 2))?, told_rounds, at)?;
     // One of the two the provider counts, also when it then says there is none, or a combination never reached.
     assert!(seen
-        .count(&object(listed(&two[..1], 2))?, told_rounds, at)?
+        .count(&gzip(listed(&two[..1], 2))?, told_rounds, at)?
         .is_empty());
     let mut broken = listed(&two[..1], 2);
     broken.push(Ok(json!({
@@ -353,12 +510,12 @@ fn a_list_that_was_cut_short_ends_no_round() -> anyhow::Result<()> {
         "http_status": 200,
         "body": json!({"result": {"resultCode": "03"}}).to_string(),
     })));
-    assert!(seen.count(&object(broken)?, told_rounds, at)?.is_empty());
+    assert!(seen.count(&gzip(broken)?, told_rounds, at)?.is_empty());
     let mut short = listed(&two[..1], 1);
     short.pop();
-    assert!(seen.count(&object(short)?, told_rounds, at)?.is_empty());
+    assert!(seen.count(&gzip(short)?, told_rounds, at)?.is_empty());
     // Whole: the other round has ended, and the one that is as it was says nothing.
-    let told = seen.count(&object(listed(&two[..1], 1))?, told_rounds, at)?;
+    let told = seen.count(&gzip(listed(&two[..1], 1))?, told_rounds, at)?;
     assert_eq!(
         told,
         BTreeMap::from([("A-1/2".to_owned(), CLOSED.to_owned())])

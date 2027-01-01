@@ -22,6 +22,31 @@
   clip-path: inset(50%);
 }
 
+/* 자판으로 닿았을 때만 보인다. */
+.shell__skip {
+  position: absolute;
+  z-index: 4;
+  top: 12px;
+  left: 12px;
+  padding: 8px 16px;
+  border: 0;
+  border-radius: var(--radius-m);
+  background-color: var(--bg-solid-strong);
+  color: var(--fg-inverse);
+  font: inherit;
+  font-size: var(--text-body-small-size);
+  font-weight: 600;
+  line-height: var(--text-body-small-line);
+}
+
+.shell__skip:not(:focus-visible) {
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  clip-path: inset(50%);
+}
+
 .shell__bar {
   z-index: 3;
   display: flex;
@@ -99,6 +124,7 @@
     background: none;
   }
 
+  .shell__skip,
   .shell__search,
   .shell__brand,
   .shell__account,

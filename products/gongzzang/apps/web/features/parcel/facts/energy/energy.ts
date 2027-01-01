@@ -1,4 +1,4 @@
-import type { z } from "zod";
+import * as z from "zod/mini";
 import { PnuSchema } from "@/lib/api/building-edge";
 import { parcelLaneDocument } from "@/lib/api/edge-document";
 import { ParcelEnergyByPnuSchema as Generated } from "./energy.generated";
@@ -8,7 +8,7 @@ import { ParcelEnergyByPnuSchema as Generated } from "./energy.generated";
 // summed over the month's rows. 전기 is in the provider's stated unit (kWh); 가스 has no unit the
 // provider states, so the panel shows its 사용량 as the source's number. The document's shape is the
 // schema registry's, narrowed to what the panel reads.
-export const DocumentSchema = Generated.extend({ pnu: PnuSchema });
+export const DocumentSchema = z.extend(Generated, { pnu: PnuSchema });
 
 export type Energy = z.infer<typeof DocumentSchema>["energy"];
 export type EnergyMonth = Energy["months"][number];

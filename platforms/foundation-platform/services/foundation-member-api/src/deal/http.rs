@@ -702,7 +702,10 @@ pub(crate) async fn still_looking(
     path = "/v1/me/deal-requests/{request_id}/seen",
     operation_id = "seeDealListings",
     params(("request_id" = Uuid, Path, description = "의뢰.")),
-    responses((status = 204, description = "봤다고 적었다."))
+    responses(
+        (status = 204, description = "봤다고 적었다."),
+        (status = 404, description = "나의 의뢰가 아니다."),
+    )
 )]
 pub(crate) async fn see(
     State(state): State<AppState>,
@@ -710,6 +713,10 @@ pub(crate) async fn see(
     Path(request_id): Path<Uuid>,
 ) -> Answer<StatusCode> {
     let mut writes = state.pool.acquire().await?;
+    store::one(&mut writes, request_id)
+        .await?
+        .filter(|row| row.member_id == caller.member_id)
+        .ok_or(Reason::NoSuchDeal)?;
     store::seen(&mut writes, caller.member_id, request_id).await?;
     Ok(StatusCode::NO_CONTENT)
 }

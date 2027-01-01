@@ -321,57 +321,11 @@ describe("foundation building gateway section packs", () => {
     expect(await cold.text()).toBe("");
   });
 
-  it("a preview version serves an unpublished generation; the live route refuses it", async () => {
-    await serve(undefined);
-    expect((await get(PNU_A, "?packs=g1")).status).toBe(404);
-    if (runtime === undefined) throw new Error("Miniflare did not start");
-    await runtime.dispose();
-    runtime = await start({ [PACKS.preview_binding]: "true" });
-    await serve(undefined);
-    const preview = await get(PNU_A, "?packs=g1");
-    expect(preview.status).toBe(200);
-    expect(await preview.text()).toBe(documents.base[PNU_A]);
-    expect((await get(PNU_A, "?packs=g2")).status).toBe(404);
-    expect((await get(PNU_A, "?packs=g0")).status).toBe(404);
-    expect((await get(PNU_A, "?packs=1")).status).toBe(404);
-    // A live manifest naming the generation lets the live route answer it too.
-    await runtime.dispose();
-    runtime = await start();
+  it("a query names no state: only the manifest says what is served", async () => {
     await serve(sectionPacks([]));
-    expect((await get(PNU_A, "?packs=g1")).status).toBe(200);
-  });
-
-  it("a preview version serves one recorded manifest state exactly; the live route never reads the history", async () => {
-    // The rollback rehearsal's read: the recorded state is generation 1 with its patch 1, while the
-    // live manifest serves generation 1 alone.
-    const name = `20260101T000000Z-${"a".repeat(64)}`;
-    const record = async () => {
-      if (runtime === undefined) throw new Error("Miniflare did not start");
-      await (await runtime.getR2Bucket(R2_BINDING)).put(
-        `${GATEWAY.object_key.manifest_history_dir}/${name}.json`,
-        manifest(sectionPacks([{ patch: 1, units: [UNIT] }])),
-      );
-    };
-    await serve(sectionPacks([]));
-    await record();
-    // The live route: the parameter names no state it serves, and the history is not read.
-    expect((await get(PNU_A, `?packs=h${name}`)).status).toBe(404);
-    expect(await (await get(PNU_A)).text()).toBe(documents.base[PNU_A]);
-    if (runtime === undefined) throw new Error("Miniflare did not start");
-    await runtime.dispose();
-    runtime = await start({ [PACKS.preview_binding]: "true" });
-    await serve(sectionPacks([]));
-    await record();
-    const state = await get(PNU_A, `?packs=h${name}`);
-    expect(state.status).toBe(200);
-    expect(await state.text()).toBe(documents.patched[PNU_A]);
-    const deleted = await get(PNU_B, `?packs=h${name}`);
-    expect(deleted.status).toBe(404);
-    expect(await deleted.json()).toEqual({ error: "deleted", pnu: PNU_B });
-    // Without the state, the same preview serves the live manifest; an unrecorded state is a 404.
-    expect(await (await get(PNU_A)).text()).toBe(documents.base[PNU_A]);
-    expect((await get(PNU_A, `?packs=h20260101T000000Z-${"b".repeat(64)}`)).status).toBe(404);
-    expect((await get(PNU_A, "?packs=hnot-a-history-name")).status).toBe(404);
+    for (const query of ["?packs=g1", "?packs=1", `?packs=h20260101T000000Z-${"a".repeat(64)}`]) {
+      expect((await get(PNU_A, query)).status, query).toBe(404);
+    }
   });
 
   it("the gateway says it reads the section_packs block", async () => {

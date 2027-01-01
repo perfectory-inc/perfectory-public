@@ -44,7 +44,7 @@ export function EditStep({
   const router = useRouter();
   const { listing, state } = held;
   const { listing_id: id } = listing;
-  const reread = useReread(id);
+  const reread = useReread();
   const signed = photosOf(held);
   const writing = useWriting(`gongzzang:listing:${id}:${listing.version}:${first}`, () => {
     const answers = toEdit(held, first, signed);

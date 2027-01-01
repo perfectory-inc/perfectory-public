@@ -78,6 +78,8 @@ struct Import {
     ignored_fields: BTreeSet<String>,
     official_asset_fields: BTreeSet<String>,
     renamed: BTreeMap<String, String>,
+    /// The old API's name of an option its database calls by another word ([`Import::named_options`]).
+    renamed_options: BTreeMap<String, String>,
     lowercased: BTreeSet<String>,
     /// The contract's word for an old code, by the field that holds it.
     renamed_codes: BTreeMap<String, BTreeMap<String, String>>,
@@ -447,6 +449,20 @@ impl Import {
             .timeout(Duration::from_secs(self.request_timeout_seconds))
             .build()
             .context("failed to build the listing import's HTTP client")
+    }
+
+    /// The `options` the old database keeps of an asset of `kind`, by the names its API answers them under.
+    fn named_options(&self, kind: &str, options: Map<String, Value>) -> Map<String, Value> {
+        let kind = format!("{}_", kind.to_uppercase());
+        options
+            .into_iter()
+            .map(|(name, said)| {
+                let own = name.strip_prefix(&kind).unwrap_or(&name);
+                let renamed = self.renamed_options.get(own).cloned();
+                let named = renamed.unwrap_or_else(|| camel(&own.to_lowercase()));
+                (named, said)
+            })
+            .collect()
     }
 
     /// `old` in the listing contract's shape; `None` for a listing that is not published.
@@ -852,8 +868,7 @@ async fn markers(http: &reqwest::Client, import: &Import) -> anyhow::Result<Mark
 /// The published listings of the old database's copy, each as the old public API answers it but for the case of its names:
 /// what the listing says and its photos. No person is read, and `gz_core.sale_property`'s other columns are not asked.
 ///
-/// How the options (`options`, `multi_select_options`) and the facility's kind are kept is not known: [`compared`] says
-/// where this reads otherwise than the API.
+/// The options (`options`, `multi_select_options`) have the database's own names here: [`beside`] gives them the API's.
 pub const COPIED: &str = "SELECT p.id, p.active, p.review_status, p.business_member_only, p.category, p.transaction_method, \
      p.occupancy_status, p.sale_price, p.deposit, p.monthly_rent, p.management_fee, p.is_price_negotiable, \
      p.description_json, p.available_from, p.listing_source, p.is_move_in_date_negotiable, p.move_in_type, \
@@ -914,6 +929,11 @@ fn as_answered(value: Value, verbatim: &BTreeSet<String>) -> Value {
     }
 }
 
+/// Whether nothing is said: the API answers an empty list where the copy has no such option.
+fn says_nothing(said: &Value) -> bool {
+    said.is_null() || said.as_array().is_some_and(Vec::is_empty)
+}
+
 /// Counts in `found` the names under which `here` and `there` differ: never a value.
 fn paths(at: &str, here: &Value, there: &Value, found: &mut BTreeSet<String>) {
     match (here, there) {
@@ -934,7 +954,7 @@ fn paths(at: &str, here: &Value, there: &Value, found: &mut BTreeSet<String>) {
                 paths(at, one, other, found);
             }
         }
-        _ if here == there => {}
+        _ if here == there || (says_nothing(here) && says_nothing(there)) => {}
         // The same number, kept once with a fraction and once without.
         _ if here.as_f64().is_some() && here.as_f64() == there.as_f64() => {}
         _ => {
@@ -958,17 +978,14 @@ fn beside(
     let (mut copies, mut hidden) = (BTreeMap::new(), Vec::new());
     let (mut business_only, mut unread) = (0_u64, BTreeMap::<String, u64>::new());
     let mut options_said = BTreeSet::new();
-    for row in copied {
-        for asset in row
-            .get("assets")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-        {
-            for (name, kept) in asset.as_object().into_iter().flatten() {
-                if let Some(options) = kept.as_object().filter(|_| name.ends_with("_options")) {
-                    options_said.extend(options.keys().map(|option| format!("{name}.{option}")));
-                }
+    for mut row in copied {
+        let assets = row.get_mut("assets").and_then(Value::as_array_mut);
+        let assets = assets.into_iter().flatten();
+        for (name, kept) in assets.filter_map(Value::as_object_mut).flatten() {
+            let kind = name.strip_suffix("_options");
+            if let (Some(kind), Some(options)) = (kind, kept.as_object_mut()) {
+                options_said.extend(options.keys().map(|option| format!("{name}.{option}")));
+                *options = import.named_options(kind, std::mem::take(options));
             }
         }
         let Value::Object(row) = as_answered(Value::Object(row), &import.verbatim) else {
@@ -1406,9 +1423,12 @@ mod tests {
         fn codes(at: &Value, field: &str, found: &mut BTreeSet<String>) {
             for (name, inner) in at.as_object().into_iter().flatten() {
                 if name == field {
-                    let said = [&inner["enum"], &inner["items"]["enum"]];
-                    let said = said.into_iter().filter_map(Value::as_array).flatten();
-                    found.extend(said.filter_map(Value::as_str).map(str::to_owned));
+                    for list in [inner, &inner["items"]] {
+                        let codes = list["enum"].as_array().into_iter().flatten();
+                        let named = list["oneOf"].as_array().into_iter().flatten();
+                        let said = codes.chain(named.map(|code| &code["const"]));
+                        found.extend(said.filter_map(Value::as_str).map(str::to_owned));
+                    }
                 }
                 codes(inner, field, found);
             }
@@ -1593,6 +1613,77 @@ mod tests {
                 &json!(1),
                 &json!({"an old listing's day is no time": 1})
             )
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn the_copys_options_read_as_the_api_answers_them_and_an_unknown_one_is_refused_by_name(
+    ) -> anyhow::Result<()> {
+        let (import, contract) = (Import::declared()?, Contract::load()?);
+        let row = |last: u8, business: bool, assets: Value| {
+            let mut row = old();
+            let id = format!("019e244b-3bcb-72f3-9b1e-d7ee187fed{last:02}");
+            row.insert("id".to_owned(), json!(id));
+            row.insert("businessMemberOnly".to_owned(), json!(business));
+            row.insert("assets".to_owned(), assets);
+            row
+        };
+        let answered = json!([
+            {"assetType": "BUILDING", "pnu": "9999910100100010000", "buildingOptions": {
+                "contractPowerKw": 30, "floorLoadKgSqm": 2, "hasVehicleAccess": true, "directions": ["SOUTH", "EAST"],
+                "vehicleAccessTypes": ["FIVE_TON"], "sewageTreatmentMethods": ["SEPTIC_TANK"],
+                "warehousePurposes": ["GENERAL_STORAGE"], "insulationVentilationCooling": [], "hoistCranes": []}},
+            {"assetType": "UNIT", "pnu": "9999910100100010000", "unitOptions": {
+                "directions": ["NORTH"], "driveInVehicleType": "TON_5", "hoistCranes": [], "industryCodes": []}},
+            {"assetType": "LAND", "pnu": "9999910100100010000", "landOptions": {"gasAvailable": false}}
+        ]);
+        let kept = json!([
+            {"asset_type": "BUILDING", "pnu": "9999910100100010000", "building_options": {
+                "BUILDING_CONTRACT_POWER_KW": 30, "BUILDING_FLOOR_LOAD_KG_SQM": 2, "BUILDING_HAS_VEHICLE_ACCESS": true,
+                "BUILDING_DIRECTION": ["SOUTH", "EAST"], "VEHICLE_ACCESS": ["FIVE_TON"],
+                "SEWAGE_TREATMENT_METHOD": ["SEPTIC_TANK"], "WAREHOUSE_PURPOSE": ["GENERAL_STORAGE"]}},
+            {"asset_type": "UNIT", "pnu": "9999910100100010000", "unit_options": {
+                "UNIT_DIRECTION": ["NORTH"], "UNIT_DRIVE_IN_VEHICLE_TYPE": "TON_5"}},
+            {"asset_type": "LAND", "pnu": "9999910100100010000", "land_options": {"LAND_GAS_AVAILABLE": false}}
+        ]);
+        let answered = import.to_contract(row(1, false, answered))?;
+        let answered = [answered.context("published")?];
+        let marked = Marked {
+            parcels: BTreeMap::from([("9999910100100010000".to_owned(), 1)]),
+            business_only: 1,
+        };
+        let read = |business: &Value| {
+            let both = vec![row(1, false, kept.clone()), row(2, true, business.clone())];
+            beside(&import, &contract, both, &marked, &answered)
+        };
+        let (hidden, told) = read(&kept);
+        assert_eq!(
+            (&told["agree"], &told["differing_fields"]),
+            (&json!(true), &json!({}))
+        );
+        assert_eq!(
+            (&hidden[0].fields["parcels"], &hidden[0].fields["spaces"]),
+            (
+                &json!([{"pnu": "9999910100100010000", "gas_available": false}]),
+                &json!([
+                    {"pnu": "9999910100100010000", "facilities": {
+                        "contract_power_kw": 30, "floor_load_kg_m2": 2, "has_vehicle_access": true,
+                        "directions": ["south", "east"], "vehicle_access_types": ["five_ton"],
+                        "sewage_treatment_methods": ["septic_tank"], "warehouse_purposes": ["general_storage"]}},
+                    {"pnu": "9999910100100010000", "facilities": {
+                        "directions": ["north"], "drive_in_vehicle_type": "ton_5"}}
+                ])
+            )
+        );
+
+        let mut unknown = kept.clone();
+        unknown[0]["building_options"]["BUILDING_HAS_ROOF"] = json!(true);
+        let (hidden, told) = read(&unknown);
+        assert!(hidden.is_empty());
+        assert_eq!(
+            told["contract"]["refused"],
+            json!({"019e244b-3bcb-72f3-9b1e-d7ee187fed02": {"spaces[0].facilities.has_roof": "true"}})
         );
         Ok(())
     }

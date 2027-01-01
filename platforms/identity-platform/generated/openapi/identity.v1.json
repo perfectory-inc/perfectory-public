@@ -200,7 +200,7 @@
             }
           },
           "403": {
-            "description": "Not a working administrator",
+            "description": "Not a working administrator, or one who may not give the data roles they hold",
             "content": {
               "application/json": {
                 "schema": {
@@ -498,7 +498,7 @@
             }
           },
           "403": {
-            "description": "Not a working administrator",
+            "description": "Not a working administrator, or one who may not give the data roles they hold",
             "content": {
               "application/json": {
                 "schema": {

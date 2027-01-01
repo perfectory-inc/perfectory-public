@@ -36,32 +36,19 @@ terraform {
   # A new state: written with the edge state key from its first apply, no passphrase to fall back to.
   encryption {
     # Each data key is bound to this stack (KMS encryption context, shown in CloudTrail): a state of another edge
-    # stack under the same key does not decrypt here. The method edge (the old name, no context) reads a state
-    # written before the context (W142b, 2026-12-16) until this stack's next apply rewrites it; it goes once every
-    # edge stack has applied since.
+    # stack under the same key does not decrypt here.
     key_provider "aws_kms" "edge_stack" {
       kms_key_id         = var.state_kms_key_id
       region             = var.state_kms_region
       key_spec           = "AES_256"
       encryption_context = { opentofu_stack = "lakehouse-bucket" }
     }
-    key_provider "aws_kms" "edge" {
-      kms_key_id = var.state_kms_key_id
-      region     = var.state_kms_region
-      key_spec   = "AES_256"
-    }
     method "aes_gcm" "edge_stack" {
       keys = key_provider.aws_kms.edge_stack
-    }
-    method "aes_gcm" "edge" {
-      keys = key_provider.aws_kms.edge
     }
     state {
       method   = method.aes_gcm.edge_stack
       enforced = true
-      fallback {
-        method = method.aes_gcm.edge
-      }
     }
     plan {
       method   = method.aes_gcm.edge_stack
@@ -97,14 +84,9 @@ locals {
 
 provider "cloudflare" {}
 
-# The bucket predates the stacks: imported, never created. Only its name is configured, so nothing the
+# The bucket predates the stacks. Only its name is configured, so nothing the
 # provider replaces on a change (its location) is ever planned; prevent_destroy refuses any plan that
 # would remove it.
-import {
-  to = cloudflare_r2_bucket.lakehouse
-  id = "${var.account_id}/${local.bucket}/default"
-}
-
 resource "cloudflare_r2_bucket" "lakehouse" {
   account_id = var.account_id
   name       = local.bucket

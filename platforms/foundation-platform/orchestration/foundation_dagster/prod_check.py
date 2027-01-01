@@ -44,7 +44,8 @@ artifact, where a worker reads them with gh.
   its run config names (sido_partitions.RunScope) and a `partition` lane, partitioned by 시도, runs that 시도's partition
   (`dagster/partition`): each takes one, two digits. A `partition` lane with an approved cost builds in one run every
   시도 from `sido` to `last_sido`, in the contract's order (collect.sido_partitions). A `whole` lane is small, its run cost approved
-  (`max_cost_usd`, `approved`): it takes no 시도, succeeds at most once a day from here under each code version of its
+  (`max_cost_usd`, `approved`): it takes no 시도 but where its entry says `one_sido` (as a `sido` lane does, so it is
+  tried on one before the country), succeeds at most once a day from here under each code version of its
   job (CODE_VERSION_TAG: a new version is built the day it lands; a failed run is retried, checks.launch.whole_per_day)
   and is failed at the time its cost allows (`dagster/max_runtime`). `verify_sido` (a 시도's or one 시군구's digits) asks a by-PNU bake to hold that area's Gold sample to what it serves, baking nothing,
   and the industrial-complex profile export to hold that area's served documents to Gold,
@@ -69,8 +70,9 @@ artifact, where a worker reads them with gh.
   no other check takes such a word. `past_editions` names the editions older than those the table holds that the run of a
   Silver lane by release sets under them, changing no current row (collect_lane.PAST_EDITIONS_TAG): months (YYYYMM), or
   days (YYYYMMDD) of a lane whose source comes in editions, given to its jobs `editions` and `job` alike. `tables` names what contract_check judges as it stands, writing no row
-  (contract_check.py). `close` or `open` names the one thing the closing lane hides from the public or shows again, by the
-  columns of silver.public_closing (public_closing.py), and waits for no approval. A lane whose source comes in editions is launched as the approved plan asks for it: its jobs
+  (contract_check.py), or what table_move takes to AWS Glue's catalog (table_move.py). `close` or `open` names the one thing the closing lane hides from the public or shows again, by the
+  columns of silver.public_closing (public_closing.py), and waits for no approval. `rehearse`, `back_to_edition`,
+  `back_to_list` or `let_go` is what a person asks of the lane that puts an edition in service (serving_edition.py). A lane whose source comes in editions is launched as the approved plan asks for it: its jobs
   `editions`, `exports` once for each edition the first one listed (`edition`), then `job` (edition_stage), each under the
   entry's cost and counted for the day on its own. Every run carries the reason (OPERATOR_REASON_TAG) and LAUNCHED_BY; a lane already queued
   or going is refused. `retry` (a run's id), with its reason alone, runs a failed run of the owner's approved plan once more
@@ -164,7 +166,7 @@ from foundation_dagster import collect_lane  # noqa: E402
 from foundation_dagster import current_tables  # noqa: E402
 from foundation_dagster import january_preview  # noqa: E402
 from foundation_dagster import matching  # noqa: E402
-from foundation_dagster import alarm_checks, by_pnu_rollback, contract_check, database_load, lanes_unproven, log_groups, privacy, public_closing, refetch, release_read, run_usage, secret_reads, token_requests  # noqa: E402
+from foundation_dagster import alarm_checks, by_pnu_rollback, contract_check, database_load, lanes_unproven, log_groups, privacy, public_closing, refetch, release_read, run_usage, secret_reads, serving_edition, table_move, token_requests  # noqa: E402
 
 PLATFORM_ROOT = pathlib.Path(__file__).resolve().parents[2]
 CONTRACT = PLATFORM_ROOT / "config" / "aws-platform.contract.json"
@@ -996,10 +998,12 @@ def launch_run(args, context):
     if entry is None:
         raise Refused(f"lane is one of {sorted(lanes)} (contract checks.launch.lanes), or a verifying lane for the "
                       "approved launch check's 시도 (checks.acceptance)")
-    if entry["scope"] in ("sido", "partition") and (not isinstance(args.get("sido"), str) or not SIDO.match(args["sido"])):
-        raise Refused("sido is one 시도's two digits: this lane's whole-country run is not launched here (owner 2026-12-17)")
-    if entry["scope"] == "whole" and "sido" in args:
+    if entry["scope"] == "whole" and "sido" in args and not entry.get("one_sido"):
         raise Refused(f"{lane} runs whole (contract checks.launch.lanes): it takes no sido")
+    if (entry["scope"] in ("sido", "partition") or entry.get("one_sido") and "sido" in args) \
+            and (not isinstance(args.get("sido"), str) or not SIDO.match(args["sido"])):
+        raise Refused("sido is one 시도's two digits: a lane that must name one is not launched here for the whole country "
+                      "(owner 2026-12-17)")
     last = args.get("last_sido")
     if last is not None:
         codes = context.contract["collect"]["sido_partitions"]["codes"]
@@ -1035,7 +1039,8 @@ def launch_run(args, context):
                       "(prefix), which publishes nothing: a bake starts by its inputs")
     try:
         back_config = by_pnu_rollback.run_config(lane, args, back is not None) | privacy.run_config(lane, args) \
-            | contract_check.run_config(lane, args) | public_closing.run_config(lane, args)
+            | (table_move.run_config(args) if lane == table_move.NAME else contract_check.run_config(lane, args)) \
+            | public_closing.run_config(lane, args) | serving_edition.run_config(lane, args)
     except ValueError as error:
         raise Refused(str(error)) from None
     stages, edition = edition_stage(lane, args, collector)
@@ -1081,7 +1086,7 @@ def launch_run(args, context):
     if version:
         tags[CODE_VERSION_TAG] = version
     config = back_config
-    if entry["scope"] == "sido":
+    if entry["scope"] == "sido" or entry.get("one_sido") and "sido" in args:
         config = {"ops": {lane: {"config": {"sido": args["sido"]}}}}
     elif entry["scope"] == "partition" and last is not None:
         tags |= dict(zip(PARTITION_RANGE_TAGS, (args["sido"], last), strict=True))
@@ -1630,8 +1635,7 @@ def sign_in_app(flow, platform, context):
 
 def gongzzang_members(flow, platform, context):
     """The signed-in Gongzzang flow's: the site (the member app's redirect's origin), the load members' login names
-    (identity.synthetic_members.load), their password (identity.secrets.load_members) and the site's Access service
-    token (gongzzang_app.load_access_secret), for k6's environment alone."""
+    (identity.synthetic_members.load) and their password (identity.secrets.load_members), for k6's environment alone."""
     secrets = context.client("secretsmanager")
 
     def held(name, what):
@@ -1641,12 +1645,10 @@ def gongzzang_members(flow, platform, context):
             raise Unfinished(f"{what} is not written yet ({type(error).__name__})") from None
 
     password = held(platform["identity"]["secrets"]["load_members"], "the load members' password")["password"]
-    access = held(platform["gongzzang_app"]["load_access_secret"], "the site's Access service token")
     site = urllib.parse.urlsplit(json.loads(sign_in_app(flow, platform, context))["redirect_uri"])
     load = platform["identity"]["synthetic_members"]["load"]
     names = [f"{load['username_prefix']}{number + 1}" for number in range(flow["members"])]
-    return json.dumps({"site": f"{site.scheme}://{site.netloc}", "members": names, "password": password,
-                       "access": {"client_id": access["client_id"], "client_secret": access["client_secret"]}})
+    return json.dumps({"site": f"{site.scheme}://{site.netloc}", "members": names, "password": password})
 
 
 def watch(spec, platform, started, context):
@@ -1787,7 +1789,7 @@ CHECKS = {
     "code-changed-lanes": (code_changed_lanes, ()),
     "launch-run": (launch_run, ("lane", "job", "sido", "last_sido", "reason", "approved", "verify_sido", "refetch", "count_only", "to", "dry_run",
                                 "prefix", "release", "last_release", "edition", "past_editions", "erase_now", "ordered_by", "rows", "tables",
-                                "retry", *public_closing.WORDS)),
+                                "retry", *public_closing.WORDS, *serving_edition.WORDS)),
     "launch-training": (launch_training, ("reason", "retry")),
     "instigators": (instigators, ("action", "name")),
     "lanes-unproven": (lambda args, context: lanes_unproven.rows(context, asset_nodes, webserver, runnable_instigators, has_built), ()),

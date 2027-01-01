@@ -1,6 +1,7 @@
 // Words for the 서류 screens: a member's uploaded document, what was read from it and what it was compared with.
-import { ApiError, type FieldRead, type StaffDocumentRow } from "../api/client";
+import type { FieldRead, StaffDocumentRow } from "../api/client";
 import type { BadgeColor } from "@perfectory/ui";
+import { noRight, refusal } from "./refusal";
 
 export type Tone = "bad" | "warn" | "ok" | "idle";
 
@@ -139,11 +140,5 @@ export function documentQuery(filter: DocumentFilter): string {
 	return params.toString();
 }
 
-export function documentRefusal(error: unknown): string {
-	if (!(error instanceof ApiError))
-		return error instanceof Error ? error.message : String(error);
-	if (error.status === 403)
-		return "서류를 볼 권한이 없습니다. 관리자에게 권한을 받아 주세요.";
-	if (error.status === 404) return "없는 서류이거나 지웠습니다.";
-	return error.message;
-}
+export const documentRefusal = (error: Error): string =>
+	refusal(error, { 403: noRight("서류를 볼"), 404: "없는 서류이거나 지웠습니다." });

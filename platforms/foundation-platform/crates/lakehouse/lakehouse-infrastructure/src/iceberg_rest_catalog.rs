@@ -386,7 +386,7 @@ impl IcebergRestCatalog {
             let mut segments = url
                 .path_segments_mut()
                 .map_err(|()| LakehouseError::Upstream("catalog URI cannot be a base".into()))?;
-            segments.push(catalog_prefix);
+            segments.extend(prefix_segments(catalog_prefix));
             segments.push("namespaces");
             segments.push(&namespace_segment);
             segments.push("tables");
@@ -1051,17 +1051,41 @@ impl IcebergRestCatalog {
         if let Some(source) = &self.source {
             return table_source::load_from(source.as_ref(), table_name).await;
         }
+        self.ask_for_table(table_name).await
+    }
+
+    /// Where the catalog says `table_name`'s metadata file is; `None` when it holds no such table.
+    ///
+    /// For a catalog whose answer holds other metadata than that file does (AWS Glue's): its reader opens the file.
+    ///
+    /// # Errors
+    ///
+    /// Returns `LakehouseError` when the run may not read the table or the catalog cannot be reached.
+    pub async fn load_metadata_location(
+        &self,
+        table_name: lakehouse_domain::TableName,
+    ) -> Result<Option<String>, LakehouseError> {
+        self.allowed.check(table_name.as_str())?;
+        let answer = self.ask_for_table::<TableAt>(table_name).await?;
+        Ok(answer.map(|table| table.metadata_location))
+    }
+
+    /// The catalog's own answer to a load of `table_name`, as much of it as `T` reads.
+    async fn ask_for_table<T: serde::de::DeserializeOwned>(
+        &self,
+        table_name: lakehouse_domain::TableName,
+    ) -> Result<Option<T>, LakehouseError> {
         let catalog_prefix = self.catalog_prefix().await?;
         let url = self.load_table_url(&catalog_prefix, table_name)?;
-        execute_retryable(&self.resilience_ctx(), || self.load_table_once(&url))
+        execute_retryable(&self.resilience_ctx(), || self.ask_for_table_once(&url))
             .await
             .map_err(crate::outbound_http_error::into_lakehouse_error)
     }
 
-    async fn load_table_once(
+    async fn ask_for_table_once<T: serde::de::DeserializeOwned>(
         &self,
         url: &reqwest::Url,
-    ) -> Result<Option<LoadTableResponse>, AttemptError> {
+    ) -> Result<Option<T>, AttemptError> {
         let request = self.attempt_headers(self.client.get(url.clone())).await?;
         let response = request
             .send()
@@ -1109,7 +1133,7 @@ impl IcebergRestCatalog {
                 ),
                 retry_after: None,
             })?;
-        let payload: LoadTableResponse = serde_json::from_slice(&raw_payload).map_err(|error| {
+        let payload = serde_json::from_slice(&raw_payload).map_err(|error| {
             outbound_http_infrastructure::OutboundHttpError::new(error.to_string())
         })?;
         Ok(Some(payload))
@@ -1162,6 +1186,13 @@ impl CatalogConfigResponse {
             .map(str::trim)
             .filter(|value| !value.is_empty())
     }
+}
+
+/// A table as an answer to its load or its commit names it: the file its metadata is in.
+#[derive(Debug, Deserialize)]
+struct TableAt {
+    #[serde(rename = "metadata-location")]
+    metadata_location: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1433,6 +1464,12 @@ fn summaries(metadata: &IcebergTableMetadata, head: Option<i64>) -> Vec<IcebergS
                 .collect(),
         })
         .collect()
+}
+
+/// The path segments of a catalog's prefix. AWS Glue's is two of them (`catalogs/<account>`): pushed whole, its
+/// slash would be escaped and name no catalog.
+fn prefix_segments(prefix: &str) -> impl Iterator<Item = &str> {
+    prefix.split('/').filter(|segment| !segment.is_empty())
 }
 
 fn parse_table_name(table_name: &str) -> Result<(Vec<&str>, &str), LakehouseError> {

@@ -599,6 +599,8 @@ fn integration_lane(area: &Area, lane_name: &str, affected: bool, log: &mut Fail
             "never",
             "--message-format",
             "oneline",
+            // What a profile leaves out is still a test the target has.
+            "--ignore-default-filter",
         ];
         if let Some(listed) = log.absorb(stdout_of(&mut command(&list, &selection))) {
             listing.push_str(&listed);

@@ -75,7 +75,7 @@ def render(graph: dict, catalog: dict) -> str:
     lines += ['', '## 원천 가족별 수집 판정', '',
               '원천 카탈로그의 endpoint 마다 넷 중 하나다. **수집·서빙**: 살아 있는 수집 경로가 서빙 접점까지 닿는다.',
               '**수집·미서빙**: 받지만(살아 있는 경로 또는 매일 원천 확인) 아직 서빙에 닿지 않는다. **미수집**: 받는 경로가 없거나 꺼져 있다',
-              '(사장 신청 대기 포함). **의도적 미수집**: 카탈로그의 `collection_decision` 이 이유와 결정 ADR 을 적는다.', '',
+              '(사장 신청 대기 포함). **의도적 미수집**: 카탈로그의 `collection_decision` 이 이유를 적는다.', '',
               '| 원천 | ' + ' | '.join(CLASS[c] for c in COLLECTION_CLASSES) + ' |', '|---|' + '---:|' * len(COLLECTION_CLASSES)]
     for n in sources:
         group = [classes[x['bronze']['source_slug']] for x in endpoints if x['group'] == n['endpoint_catalog_group']]

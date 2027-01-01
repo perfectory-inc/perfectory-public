@@ -1,6 +1,7 @@
 # The Gongzzang web as the platform account runs it: Next's standalone server. The release builds it
 # with the other AWS images (docker-bake.json), after scripts/ci/generate-declared.sh wrote the
-# web's generated files (lib/platform-hosts.json, lib/deals/deal-filters.json, lib/listings/listing-filters.json, lib/listings/listing-report.json). One image serves every
+# web's generated files (lib/platform-hosts.json, lib/deals/deal-filters.json, lib/listings/listing-filters.json,
+# lib/listings/listing-report.json, lib/listings/listing-words.json). One image serves every
 # environment: what differs between them is read at run time (lib/env.ts), never inlined at build. The context is the
 # repository root, where the webs' one lock is; Dockerfile.dockerignore keeps the rest of the repository out.
 FROM node:24.24.0-bookworm@sha256:94e2ee3f505eff24c7ce2b866a6df9285f9652c42c9beefd1070ec3effc13e1f AS builder
@@ -34,7 +35,9 @@ RUN NEXT_TELEMETRY_DISABLED=1 \
 
 FROM node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS runtime
 WORKDIR /app
-ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0
+# The tunnel in front (cloudflared) keeps a quiet connection for 90 seconds, the end-to-end run's front door for 120. Node
+# closes one after 6 by itself, and a write sent as it closes is answered 502: whoever is in front closes first.
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0 KEEP_ALIVE_TIMEOUT=125000
 COPY --from=builder /repo/products/gongzzang/apps/web/.next/standalone /app
 COPY --from=builder /repo/products/gongzzang/apps/web/.next/static /app/products/gongzzang/apps/web/.next/static
 COPY --from=builder /repo/products/gongzzang/apps/web/public /app/products/gongzzang/apps/web/public

@@ -89,6 +89,10 @@ def resumes(lane, job, graph, units, kinds):
     if command == "run-gold-versions":
         # A build no kind of the shared driver makes (its own command) is shown to resume by nothing.
         return "its 시도 commits" if kinds.get(lane["environment"].get("BUILD")) else None
+    if "serving/edition.json" in lane.get("write_prefixes", []):
+        # Each part it writes is named in the list of its dataset before the next is begun (the one writer,
+        # foundation-serving-files), and the next run starts from the lists.
+        return "the parts its lists name"
     return None
 
 

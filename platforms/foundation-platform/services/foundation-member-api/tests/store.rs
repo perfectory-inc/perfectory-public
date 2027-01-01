@@ -20,6 +20,7 @@ use foundation_member_api::{
     organization::Kind,
     papers::{Area, PaperStore as _},
     schema,
+    sign_in::Records as _,
     suspension::{self, Suspension},
     vault::Vault as _,
     Consented, MemberKind, NewConsent, NewMember, PersonalReadError, Proof, Queries, SignUp,
@@ -733,7 +734,7 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
             [
                 serde_json::json!({ "member_id": leaving, "zitadel_sub": "sub-leaving", "restored": false, "deleted": {
                     "notification": 2, "interest_version": 1, "membership_version": 1, "refused_attempt": 1, "claim": 1,
-                    "listing_document": 1, "document": 1, "conversation_photo": 2, "conversation_message": 3, "alias": 1, "conversation_report_memo": 1, "saved_reply": 1, "deal_request": 1, "paper_statement": 1, "member_suspension": 0, "identity_verification": 1,
+                    "listing_document": 1, "document": 1, "conversation_photo": 2, "conversation_message": 3, "alias": 1, "conversation_report_memo": 1, "saved_reply": 1, "deal_request": 1, "conversation": 0, "paper_statement": 1, "member_suspension": 0, "identity_verification": 1,
                     "gongzzang_import": 2, "contact_version": 1 } }),
                 serde_json::json!({ "member_id": unknown, "skipped": "unknown" }),
                 serde_json::json!({ "member_id": the_canary, "skipped": "canary" }),
@@ -810,6 +811,17 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
             let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM member.conversation_photo").fetch_one(&admin).await?;
             assert_eq!((papers.names(Area::Said).len(), rows), (files, i64::from(files > 0)), "{age}");
         }
+
+        // Until the other side leaves too, and their words were the last in it.
+        let talks = || async {
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM member.conversation").fetch_one(&admin).await
+        };
+        assert_eq!(talks().await?, 1, "what the other side wrote keeps the conversation");
+        erasure::left(&pool, &ledger, staying).await?;
+        ledger.age(staying, 30);
+        let lines = erasure::settle(&stores, &[leaving, staying], &terms).await?;
+        assert_eq!(lines[1]["deleted"]["conversation"], serde_json::json!(1));
+        assert_eq!(talks().await?, 0, "a conversation of nobody is not kept");
 
         Ok(())
     })
@@ -943,6 +955,42 @@ async fn a_person_who_left_comes_back_as_they_were_or_joins_anew_as_suspended_as
     .await
 }
 
+/// Two copies of the service, each with its own connections, let a name give no more wrong passwords than one would.
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_names_wrong_passwords_are_counted_by_every_copy_together() -> TestResult {
+    run_in_production_database("member_wrong_passwords", |admin| async move {
+        let copies = [
+            login(&admin, "foundation_member").await?,
+            login(&admin, "foundation_member").await?,
+        ];
+        let (name, another) = ([7; 32], [8; 32]);
+        for copy in copies.iter().cycle().take(20) {
+            assert!(copy.may_try(&name, 10).await?);
+            copy.not_wrong(&name).await?;
+        }
+        for copy in copies.iter().cycle().take(10) {
+            assert!(copy.may_try(&name, 10).await?);
+        }
+        for copy in &copies {
+            assert!(!copy.may_try(&name, 10).await?, "it rests at both");
+            assert!(copy.may_try(&another, 10).await?);
+        }
+        // Asking while it rests makes it no longer, and what is over is gone.
+        sqlx::query("UPDATE member.wrong_password SET since = since - interval '1 minute'")
+            .execute(&admin)
+            .await?;
+        assert!(copies[1].may_try(&name, 10).await?);
+        let left: Vec<(Vec<u8>, i32)> =
+            sqlx::query_as("SELECT name_sha256, tries FROM member.wrong_password")
+                .fetch_all(&admin)
+                .await?;
+        assert_eq!(left, [(name.to_vec(), 1)]);
+        Ok(())
+    })
+    .await
+}
+
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn every_table_that_names_a_member_is_erased_or_kept_for_a_reason() -> TestResult {
@@ -964,14 +1012,14 @@ async fn every_table_that_names_a_member_is_erased_or_kept_for_a_reason() -> Tes
             "consent",
             "left_identity",
             "conversation_report",
+            // It lives a minute.
+            "stream_pass",
             // The mark of a test member, no person's.
             "synthetic_member",
             // They go with the newest version or answer they are.
             "membership",
             "interest",
             "consent_answer",
-            // What the other side wrote stays theirs, under a member who left.
-            "conversation",
             // And this with the verification it follows.
             "identity_record",
         ];

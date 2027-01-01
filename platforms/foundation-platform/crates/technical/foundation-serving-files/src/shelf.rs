@@ -1,12 +1,13 @@
-//! The bucket of this crate's tests: what lies there, and what was asked of it.
+//! The bucket for tests, of this crate and of who reads or writes through it: what lies there, and what was asked of it.
 
-use std::collections::{BTreeMap, VecDeque};
-use std::future::Future;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::future::{ready, Future};
 use std::ops::Range;
 use std::path::Path;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 
 use anyhow::Context as _;
 use arrow_array::RecordBatch;
@@ -15,10 +16,13 @@ use chrono::{DateTime, Utc};
 use serde_json::{json, Map};
 use tokio::sync::Mutex;
 
+use crate::customer::Service;
 use crate::shape::{file_key, file_of, list_key, FileLine, List, Name, Pointer, EDITION_KEY};
-use crate::synthetic::RUN;
 use crate::write::clear::{Lying, Shelves};
 use crate::{read, write};
+
+/// The run that puts there what no writer does.
+pub const RUN: &str = "0a1b2c3d";
 
 /// What another run does.
 type Rival = Pin<Box<dyn Future<Output = anyhow::Result<()>> + Send>>;
@@ -26,9 +30,11 @@ type Rival = Pin<Box<dyn Future<Output = anyhow::Result<()>> + Send>>;
 /// The bucket, in memory: what lies there, and everything it was asked for.
 #[derive(Default)]
 pub struct Shelf {
+    /// What lies there.
     pub objects: Mutex<BTreeMap<String, Bytes>>,
     /// When each of them was put.
     since: Mutex<BTreeMap<String, DateTime<Utc>>>,
+    /// Every read, first to last.
     pub reads: Mutex<Vec<(String, Option<Range<u64>>)>>,
     /// How the next reads go wrong, first to last.
     pub trouble: Mutex<VecDeque<Trouble>>,
@@ -39,9 +45,14 @@ pub struct Shelf {
     pub answer_lost: AtomicBool,
 }
 
+/// How a read goes wrong.
 pub enum Trouble {
+    /// It is never answered.
     NoAnswer,
+    /// It fails at once.
     Refusal,
+    /// It is answered after this long.
+    Late(Duration),
 }
 
 impl read::Store for Arc<Shelf> {
@@ -54,6 +65,7 @@ impl read::Store for Arc<Shelf> {
         match trouble {
             Some(Trouble::NoAnswer) => std::future::pending().await,
             Some(Trouble::Refusal) => anyhow::bail!("refused"),
+            Some(Trouble::Late(by)) => tokio::time::sleep(by).await,
             None => {}
         }
         let object = self
@@ -76,10 +88,6 @@ fn version(bytes: &Bytes) -> String {
 }
 
 impl write::Store for Arc<Shelf> {
-    async fn get(&self, key: &str) -> anyhow::Result<Bytes> {
-        read::Store::read(self, key, None).await
-    }
-
     async fn put(&self, key: &str, bytes: Bytes) -> anyhow::Result<()> {
         self.puts.lock().await.push(key.to_owned());
         Shelf::put(self, key.to_owned(), bytes).await;
@@ -138,12 +146,17 @@ impl Shelves for Arc<Shelf> {
 }
 
 impl Shelf {
+    /// Puts an object there.
     pub async fn put(&self, key: String, bytes: impl Into<Bytes>) {
         self.since.lock().await.insert(key.clone(), Utc::now());
         self.objects.lock().await.insert(key, bytes.into());
     }
 
     /// Writes a dataset's files, one for each batch, and their list. Its name in an edition.
+    ///
+    /// # Errors
+    ///
+    /// The rows are not in the order of their keys.
     pub async fn dataset(&self, dataset: &str, files: &[RecordBatch]) -> anyhow::Result<Name> {
         let mut lines = Vec::new();
         for rows in files {
@@ -154,6 +167,11 @@ impl Shelf {
         self.list(dataset, lines).await
     }
 
+    /// Writes the list of a dataset's files, which says nothing of what they were built from. Its name in an edition.
+    ///
+    /// # Errors
+    ///
+    /// The files are not in the order of their keys.
     pub async fn list(&self, dataset: &str, lines: Vec<FileLine>) -> anyhow::Result<Name> {
         let list = serde_json::to_vec(&List::new(lines, BTreeMap::new())?)?;
         let name = Name::of(&list, RUN);
@@ -186,11 +204,56 @@ impl Shelf {
         self.puts.lock().await.drain(..).collect()
     }
 
+    /// The pointer; one that names nothing when there is none.
+    ///
+    /// # Errors
+    ///
+    /// What lies there is no pointer.
     pub async fn pointer(&self) -> anyhow::Result<Pointer> {
         let objects = self.objects.lock().await;
         Ok(match objects.get(EDITION_KEY) {
             Some(bytes) => serde_json::from_slice(bytes)?,
             None => Pointer::default(),
         })
+    }
+}
+
+/// The service customers are answered by, for tests: what it answers, by the paths.
+#[derive(Default)]
+pub struct Answers {
+    /// Its answers. Of a path that is not among them there is no such thing.
+    pub bodies: Mutex<BTreeMap<String, String>>,
+    /// The states of an edition it was asked in.
+    pub states: Mutex<BTreeSet<String>>,
+    /// It has not opened what it is asked for.
+    pub shut: AtomicBool,
+    /// What happens right before it answers next.
+    pub rival: Mutex<Option<Rival>>,
+}
+
+impl Answers {
+    /// One that answers so.
+    #[must_use]
+    pub fn of(bodies: BTreeMap<String, String>) -> Self {
+        Self {
+            bodies: Mutex::new(bodies),
+            ..Self::default()
+        }
+    }
+}
+
+impl Service for Answers {
+    fn opens(&self, _: &str) -> impl Future<Output = anyhow::Result<bool>> + Send {
+        ready(Ok(!self.shut.load(Ordering::Relaxed)))
+    }
+
+    async fn ask(&self, path: &str, state: &str) -> anyhow::Result<Option<Bytes>> {
+        let rival = self.rival.lock().await.take();
+        if let Some(rival) = rival {
+            rival.await?;
+        }
+        self.states.lock().await.insert(state.to_owned());
+        let body = self.bodies.lock().await.get(path).cloned();
+        Ok(body.map(Bytes::from))
     }
 }

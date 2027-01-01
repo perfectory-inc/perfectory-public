@@ -35,6 +35,11 @@ fn sigungu_of(month: &str) -> String {
     format!("sigungu/{month}")
 }
 
+/// The item that keeps the day a month was last asked and answered what it holds already.
+fn same_of(month: &str) -> String {
+    format!("same/{month}")
+}
+
 /// The first month the provider holds of each dataset.
 #[derive(Deserialize)]
 struct FirstMonths {
@@ -101,6 +106,7 @@ impl Kind {
         let Some(read) = held.received_at(&month.name()) else {
             return true;
         };
+        let read = read.max(held.seen.when(&same_of(&month.name())).unwrap_or(read));
         // By the calendar: a day's run starts a few minutes before the last one's hour as often as after it.
         let today = kst_date(held.at);
         let days = (today - kst_date(read)).num_days();
@@ -141,6 +147,20 @@ impl Kind {
 /// A 시군구 code's 시도.
 fn sido(code: &str) -> &str {
     code.get(..2).unwrap_or(code)
+}
+
+/// Whether two readings of a month differ in nothing but when they were asked.
+fn say_the_same(held: &[String], read: &[String]) -> bool {
+    let answer = |line: &str| -> Option<serde_json::Value> {
+        let mut answer: serde_json::Value = serde_json::from_str(line).ok()?;
+        answer.as_object_mut()?.remove("requested_at_utc")?;
+        Some(answer)
+    };
+    held.len() == read.len()
+        && held.iter().zip(read).all(|(held, read)| {
+            let held = answer(held);
+            held.is_some() && held == answer(read)
+        })
 }
 
 /// What a landed line says it was asked.
@@ -190,7 +210,17 @@ impl Source for Kind {
                     .await?;
             }
             // Each 시군구's pages held the count the provider gave, this time or when they landed.
-            out.month(&task.0, &lines, Whole::body()).await?;
+            // One that does not read back lands again: the answers in hand cost more than the comparison saves.
+            let held = out.month_lines(&task.0).await.unwrap_or_else(|error| {
+                tracing::warn!(error = %format!("{error:#}"), "the held month does not read back");
+                None
+            });
+            if held.is_some_and(|held| say_the_same(&held, &lines)) {
+                let (day, at) = (kst_date(out.at).to_string(), out.at);
+                out.seen.note(&same_of(&task.0), &day, at).await?;
+            } else {
+                out.month(&task.0, &lines, Whole::body()).await?;
+            }
         }
         let at = out.at;
         out.seen

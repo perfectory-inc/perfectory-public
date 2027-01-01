@@ -40,6 +40,9 @@ but `+1` versions collide when two branches add migrations in parallel;
 
 - `scripts/ci/ci_wait.py --land` refuses a change to a migration main already has and a version used twice.
 - CI's `repo` job runs squawk over new migrations and applies every area's to an empty database.
+- CI's `foundation-db-before` runs the database tests of the release production runs on this branch's migrations and grants.
+  What that release still reads leaves in the deploy after the one that stops reading it. A new column every row must have
+  gets `CHECK (<column> IS NOT NULL) NOT VALID`: without it, that release leaves the column empty and no test says so.
 
 ## Local DB recreate caveat
 

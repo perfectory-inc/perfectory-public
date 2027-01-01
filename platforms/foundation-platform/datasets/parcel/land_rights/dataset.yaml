@@ -1,0 +1,11 @@
+# 집합건물의 호마다 갖는 땅의 몫(대지권). 목록은 싣지 않고 수만 낸다.
+title: 대지권
+file: slow
+reads:
+  land_rights:
+    table: silver.land_right_registration
+    columns: [right_serial_no, dong_name, floor_name, ho_name, room_name]
+value:
+  type: object
+  properties:
+    total: {title: 대지권 수, type: integer, x-unit: 건}

@@ -7,6 +7,7 @@ pub mod rules;
 pub mod store;
 
 use serde::{Deserialize, Serialize};
+pub use service_shell::Duty;
 use utoipa::ToSchema;
 
 /// 조직에서의 역할. 사업자에는 대표만 있다.

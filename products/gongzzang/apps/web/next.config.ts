@@ -63,6 +63,11 @@ const nextConfig: NextConfig = {
     return [
       { source: "/(.*)", headers },
       {
+        // 글꼴은 바뀌지 않아요. 새 글꼴은 새 폴더로 넣어요: 안 그러면 한 해 동안 옛것이 보여요.
+        source: "/fonts/:path*",
+        headers: [{ key: "Cache-Control", value: "public, max-age=31536000, immutable" }],
+      },
+      {
         source: "/(.*)",
         has: [{ type: "host", value: CHECK_HOST.replaceAll(".", "\\.") }],
         headers: [{ key: "X-Robots-Tag", value: "noindex" }],

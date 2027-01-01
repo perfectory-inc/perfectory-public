@@ -45,9 +45,6 @@ DECLARED = {
     "crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage.rs":
         "not a lane's spool: the one staged-file writer (copy_parts) writes a bucketed table's files, one "
         "set per Iceberg bucket, in one COPY for the commit; it splits no lane's read",
-    "crates/publisher/foundation-publisher-silver/src/real_transaction_versions_stage.rs":
-        "spool_more of a stage on the shared driver: a deal is keyed by its address code, so the stage "
-        "spools it once for every part that reads it (part_tables); the driver loads and splits it",
     "services/foundation-outbox-publisher/src/lineage_review_queue_versions_build.rs":
         "not a table by PNU: the steward queue is keyed by (unit, subject_code) and partitioned by unit, "
         "and is small (22,068 keys); it has no 시도 to split by",

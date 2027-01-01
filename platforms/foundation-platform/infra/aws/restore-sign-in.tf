@@ -1,4 +1,4 @@
-# The monthly restore drill's sign-in (orchestration/foundation_dagster/restore_sign_in.py; coordinator 2026-12-22,
+# The restore drill's sign-in (orchestration/foundation_dagster/restore_sign_in.py; coordinator 2026-12-22,
 # scale-ledger S32): Zitadel itself starts on the platform instance's restored copy with the live master key and signs a
 # token. restore-validation.tf's state machine runs it before its own check, which puts one verdict for both.
 #
@@ -145,7 +145,8 @@ resource "aws_ecs_task_definition" "restore_sign_in" {
         { name = "ISSUER", value = local.identity_issuer.host },
         { name = "ZITADEL_PORT", value = tostring(local.identity_service.zitadel_port) },
       ]
-      secrets = [{ name = "CLIENTS", valueFrom = "${aws_secretsmanager_secret.identity_load_clients.arn}:clients::" }]
+      # The whole secret: ECS writes a key's value that is no string as Go prints it (amazon-ecs-agent agent/asm/asm.go).
+      secrets = [{ name = "CLIENTS", valueFrom = aws_secretsmanager_secret.identity_load_clients.arn }]
     },
   ])
 }

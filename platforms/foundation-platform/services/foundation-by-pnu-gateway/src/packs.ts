@@ -31,12 +31,12 @@ const partsPolicy = packPolicy.parts;
 const partedUnitPattern = new RegExp(`^(?:${partsPolicy.unit_pattern})$`);
 const SHA256_PATTERN = /^[0-9a-f]{64}$/;
 
-/// The parts index a section generation is read under: the one the manifest names by key and
-/// sha256, or, for a preview (which has no manifest block), the index at its conventional key
-/// when the bake wrote one.
-export type PackParts =
-  | { kind: "named"; key: string; sha256: string; partedUnits: number }
-  | { kind: "conventional"; key: string };
+/// The parts index a section generation is read under, as the manifest names it.
+export interface PackParts {
+  key: string;
+  sha256: string;
+  partedUnits: number;
+}
 
 export interface PackSection {
   name: string;
@@ -74,10 +74,6 @@ export interface PackPlan {
   dataThrough: string;
   /// The newest revision of the closed file whose cases none of the packs' documents names (`closedPlaces`).
   closedRevision: number;
-  /// Whether pack heads come from and go to the colo's edge cache: every published state, never
-  /// a cut-over preview, whose gate measures first reads from R2
-  /// (`cold_reads_not_from_r2_max_share`) and whose generation is not yet published.
-  edgeHeads: boolean;
 }
 
 function isPositive(value: unknown): value is number {
@@ -102,7 +98,7 @@ function parseParts(raw: unknown, section: Pick<PackSection, "name" | "generatio
   if (key !== partsKey(section, root) || typeof sha256 !== "string" || !SHA256_PATTERN.test(sha256) || !isCount(partedUnits)) {
     return null;
   }
-  return { kind: "named", key, sha256, partedUnits };
+  return { key, sha256, partedUnits };
 }
 
 /// What the packs of a format are keyed by; `null` for a format this Worker does not read.
@@ -187,7 +183,6 @@ export function parseSectionPacks(raw: unknown, patchCeiling: number, lane: Serv
     dataThrough: dataThrough(block.reflected_editions),
     // One that is no count opens nothing.
     closedRevision: isCount(block.closed_revision) ? block.closed_revision : 0,
-    edgeHeads: true,
   };
 }
 
@@ -202,38 +197,6 @@ function dataThrough(editions: unknown): string {
     .filter(([dataset, day]) => /^[a-z_]+$/.test(dataset) && typeof day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(day))
     .map(([dataset, day]) => `${dataset}=${day}`)
     .join(", ");
-}
-
-/// Every contract section at one unpublished generation with no patches: the preview a cut-over
-/// gate probes. The fingerprint names the preview's Worker version, so a fresh upload answers its
-/// first reads from R2 instead of from edge copies an earlier probe left (2026-10-07: 9,952 of
-/// 10,000 cold reads of gate (b) were such copies; contract `cold_reads_not_from_r2_max_share`).
-/// A preview has no manifest block to name a parts index, so each section reads the one at the
-/// generation's conventional key, and a generation without one is unparted.
-export function previewPlan(
-  generation: number,
-  version: string | null,
-  lane: ServedLane = OWN,
-  run: string | null = null,
-): PackPlan {
-  return {
-    keyedBy: "place",
-    sections: lane.sections.map((name) => ({
-      name,
-      generation,
-      patchFloor: 0,
-      parts: { kind: "conventional", key: partsKey({ name, generation }, lane.packRoot) },
-    })),
-    patches: [],
-    unitLength: packPolicy.unit_prefix_length,
-    fingerprint: `${lane.cacheScope}${version === null ? `preview-g${generation}` : `preview-g${generation}-${version}`}${
-      run === null ? "" : `-r${run}`
-    }`,
-    lane,
-    dataThrough: "",
-    closedRevision: 0,
-    edgeHeads: false,
-  };
 }
 
 export interface PackHead {
@@ -273,8 +236,7 @@ export class ReadTrace {
   /// The parts index reads, apart from the pack reads above: an isolate reads a
   /// section's index once, so they are not part of what a first read of a PNU costs.
   partsGets = 0;
-  /// Per section: where its parts index came from, `r2`, `memory` or `absent` (a preview's
-  /// generation without one).
+  /// Per section: where its parts index came from, `r2` or `memory`.
   readonly parts = new Map<string, string>();
   /// Per section: milliseconds waiting on R2 for its parts index.
   readonly partsR2Ms = new Map<string, number>();
@@ -325,6 +287,8 @@ export interface PackReads {
   /// The edition the request answers from, to its end; `null` where there is none yet.
   edition: Edition | null;
   trace: ReadTrace;
+  /// What the request asked for already, by its R2 key (`once`).
+  asked: Map<string, Promise<unknown>>;
   /// `Date.now()` past which no further R2 attempt starts.
   deadline: number;
   sleep?: (ms: number) => Promise<void>;
@@ -333,7 +297,16 @@ export interface PackReads {
 
 /// Starts the reads of one request under the contract's R2 deadline.
 export function packReads(bucket: Pick<R2Bucket, "get">, ctx: ExecutionContext): PackReads {
-  return { bucket, ctx, edition: null, trace: new ReadTrace(), deadline: Date.now() + readPolicy.r2_deadline_ms };
+  return { bucket, ctx, edition: null, trace: new ReadTrace(), asked: new Map(), deadline: Date.now() + readPolicy.r2_deadline_ms };
+}
+
+/// `read`, once a request: a head or a list asked for ahead is the one its answer then waits for.
+export function once<T>(reads: PackReads, key: string, read: () => Promise<T>): Promise<T> {
+  const asked = reads.asked.get(key) as Promise<T> | undefined;
+  if (asked !== undefined) return asked;
+  const reading = read();
+  reads.asked.set(key, reading);
+  return reading;
 }
 
 /// Packs this isolate holds, least recently used first, within a byte budget: a pack key is
@@ -560,13 +533,17 @@ export async function withRetry<T>(
 /// 2026-12-11 cold load test the panel's Worker time was that first R2 read (edge p95 1.0 s). The
 /// copy is the head's bytes under the pack key, which names its section generation and is
 /// create-only, so it is never stale and the parse is this version's; an absent pack is not copied.
-export async function readPack(reads: PackReads, section: string, key: string, edgeHeads: boolean): Promise<PackCopy | null> {
+export function readPack(reads: PackReads, section: string, key: string): Promise<PackCopy | null> {
+  return once(reads, key, () => headOf(reads, section, key));
+}
+
+async function headOf(reads: PackReads, section: string, key: string): Promise<PackCopy | null> {
   const remembered = recall(key);
   if (remembered !== undefined) {
     reads.trace.note(section, "memory-head");
     return remembered;
   }
-  const shared = edgeHeads ? await headFromEdge(key) : null;
+  const shared = await headFromEdge(key);
   if (shared !== null) {
     remember(key, shared);
     reads.trace.note(section, "edge-head");
@@ -579,7 +556,7 @@ export async function readPack(reads: PackReads, section: string, key: string, e
   }
   const copy = { head: parsedHead(head.bytes, head.etag) };
   remember(key, copy);
-  if (edgeHeads) reads.ctx.waitUntil(caches.default.put(headCacheUrl(key), headCacheResponse(head)));
+  reads.ctx.waitUntil(caches.default.put(headCacheUrl(key), headCacheResponse(head)));
   reads.trace.note(section, "r2-head");
   return copy;
 }
@@ -661,8 +638,7 @@ export function fnv1a32(text: string): number {
 export type PartCounts = ReadonlyMap<string, number>;
 
 const NO_PARTS: PartCounts = new Map();
-/// Parts indexes this isolate holds, least recently used first, by identity (`sha256:<hex>` for a
-/// manifest-named index, `key:<key>` for a preview's): an index is immutable, and a lane reads one
+/// Parts indexes this isolate holds, least recently used first, by the sha256 the manifest names: an index is immutable, and a lane reads one
 /// generation per section (two across a publish), so a handful is enough.
 const PARTS_MEMORY_ENTRIES = 4;
 const partsMemory = new Map<string, PartCounts>();
@@ -685,7 +661,7 @@ async function sha256Hex(bytes: Uint8Array): Promise<string> {
 /// index schema, this lane's unit, the section and generation, the contract's hash, and every
 /// entry a dong of the unit length with a count of at least 2 whose last part is still a unit the
 /// contract allows. A manifest-named index must also name exactly as many dongs as the manifest says.
-function parsePartsIndex(bytes: Uint8Array, section: PackSection, partedUnits: number | null, unit: string): PartCounts {
+function parsePartsIndex(bytes: Uint8Array, section: PackSection, partedUnits: number, unit: string): PartCounts {
   let raw: unknown;
   try {
     raw = JSON.parse(new TextDecoder("utf-8", { fatal: true, ignoreBOM: false }).decode(bytes));
@@ -720,23 +696,21 @@ function parsePartsIndex(bytes: Uint8Array, section: PackSection, partedUnits: n
     }
     counts.set(dong, count);
   }
-  if (partedUnits !== null && counts.size !== partedUnits) {
+  if (counts.size !== partedUnits) {
     throw new PackFormatError("parts index names another number of dongs than the manifest");
   }
   return counts;
 }
 
 /// The part counts a section generation is read under: none for an unparted section; else its
-/// index from isolate memory, or read once from R2. A manifest-named index that is missing, or
-/// whose bytes do not hash to the manifest's sha256, is an outage, never a guess; a preview's
-/// conventional index that is absent leaves the generation unparted.
+/// index from isolate memory, or read once from R2. An index that is missing, or whose bytes do not
+/// hash to the manifest's sha256, is an outage, never a guess.
 async function partCounts(reads: PackReads, section: PackSection, unit: string): Promise<PartCounts> {
   const parts = section.parts;
   if (parts === undefined) return NO_PARTS;
-  const identity = parts.kind === "named" ? `sha256:${parts.sha256}` : `key:${parts.key}`;
-  const remembered = partsMemory.get(identity);
+  const remembered = partsMemory.get(parts.sha256);
   if (remembered !== undefined) {
-    rememberParts(identity, remembered);
+    rememberParts(parts.sha256, remembered);
     reads.trace.parts.set(section.name, "memory");
     return remembered;
   }
@@ -746,19 +720,13 @@ async function partCounts(reads: PackReads, section: PackSection, unit: string):
     if (!("body" in object)) throw new PackFormatError("parts index read returned no body");
     return new Uint8Array(await object.arrayBuffer());
   });
-  let counts: PartCounts;
-  if (bytes === null) {
-    if (parts.kind === "named") throw new PackFormatError(`listed parts index ${parts.key} is missing`);
-    reads.trace.parts.set(section.name, "absent");
-    counts = NO_PARTS;
-  } else {
-    if (parts.kind === "named" && (await sha256Hex(bytes)) !== parts.sha256) {
-      throw new PackFormatError(`parts index ${parts.key} does not hash to the manifest's sha256`);
-    }
-    counts = parsePartsIndex(bytes, section, parts.kind === "named" ? parts.partedUnits : null, unit);
-    reads.trace.parts.set(section.name, "r2");
+  if (bytes === null) throw new PackFormatError(`listed parts index ${parts.key} is missing`);
+  if ((await sha256Hex(bytes)) !== parts.sha256) {
+    throw new PackFormatError(`parts index ${parts.key} does not hash to the manifest's sha256`);
   }
-  rememberParts(identity, counts);
+  const counts = parsePartsIndex(bytes, section, parts.partedUnits, unit);
+  reads.trace.parts.set(section.name, "r2");
+  rememberParts(parts.sha256, counts);
   return counts;
 }
 
@@ -913,6 +881,32 @@ function pageEntry(head: PackHead, key: string, entry: Entry, page: number): Ent
 /// The dong of a pack unit: `9999900001`, or `9999900001-0007` for a part of it.
 const dongOf = (unit: string) => unit.split("-", 1)[0];
 
+/// The packs of `section` a document of `unit` may be in: each patch that names the unit, newest first, then the base.
+function packKeysOf(plan: PackPlan, section: PackSection, unit: string): string[] {
+  const dong = dongOf(unit) ?? unit;
+  const patchKeys: string[] = [];
+  for (const patch of plan.patches) {
+    if (patch.patch <= section.patchFloor) continue;
+    const units = unitsOf(patch, section.name);
+    if (unit !== dong && units.has(dong)) {
+      throw new PackFormatError(`patch p${patch.patch} names parted dong ${dong} unparted`);
+    }
+    if (units.has(unit)) patchKeys.push(packKey(section, patch.patch, unit, plan.lane.packRoot));
+  }
+  return [...patchKeys, packKey(section, null, unit, plan.lane.packRoot)];
+}
+
+/// Asks for the heads of `dong`'s packs before the place is known. A place is nearly always kept under the dong its number
+/// names, so a first read waits for one round of heads and not for two: in a town nobody had asked for, a parcel's document
+/// took 0.6-1.1 s, and its neighbour's 0.15 s (2026-12-31). Of a dong renumbered since they decide nothing, and of one cut
+/// into parts only the place says which part.
+function askHeadsAhead(reads: PackReads, plan: PackPlan, section: PackSection, dong: string): void {
+  if (section.parts !== undefined) return;
+  for (const at of packKeysOf(plan, section, dong)) {
+    readPack(reads, section.name, at).catch(() => undefined);
+  }
+}
+
 /// The document of a key in one section: the newest patch naming its unit and holding it, else the
 /// base. A patch the manifest lists but R2 lacks is an outage, not an absence. The base and the
 /// patches of a parted generation share its parts, so a patch naming a parted
@@ -935,18 +929,9 @@ async function findDocument(
 ): Promise<Resolved> {
   const unit = partUnit(await partCounts(reads, section, plan.lane.unit), plan.unitLength, key, anchor);
   const dong = key.slice(0, plan.unitLength);
-  const patchKeys: string[] = [];
-  for (const patch of plan.patches) {
-    if (patch.patch <= section.patchFloor) continue;
-    const units = unitsOf(patch, section.name);
-    if (unit !== dong && units.has(dong)) {
-      throw new PackFormatError(`patch p${patch.patch} names parted dong ${dong} unparted`);
-    }
-    if (units.has(unit)) patchKeys.push(packKey(section, patch.patch, unit, plan.lane.packRoot));
-  }
-  const baseKey = packKey(section, null, unit, plan.lane.packRoot);
-  const packKeys = [...patchKeys, baseKey];
-  const copies = await Promise.allSettled(packKeys.map((at) => readPack(reads, section.name, at, plan.edgeHeads)));
+  const packKeys = packKeysOf(plan, section, unit);
+  const base = packKeys.length - 1;
+  const copies = await Promise.allSettled(packKeys.map((at) => readPack(reads, section.name, at)));
   for (const [at, packAt] of packKeys.entries()) {
     const read = copies[at];
     if (read === undefined) throw new PackFormatError("a pack read went missing");
@@ -956,7 +941,7 @@ async function findDocument(
     // Another dong's documents under this one's name: nobody's answer here, and told.
     if (ofAnother) console.log(JSON.stringify({ event: "pack_of_another_dong", unit, holds: copy.head.unit }));
     if (copy === null || ofAnother) {
-      if (at < patchKeys.length) throw new PackFormatError(`listed patch pack ${packAt} is missing`);
+      if (at < base) throw new PackFormatError(`listed patch pack ${packAt} is missing`);
       break;
     }
     // Keys of another shape than the asked one hold none of what is asked: the bake's fault, never an absence.
@@ -964,7 +949,7 @@ async function findDocument(
     const entry = findEntry(copy.head, key);
     if (entry === null) continue;
     if (entry.state === STATE_TOMBSTONE) {
-      if (at === patchKeys.length) throw new PackFormatError("tombstone in a base pack");
+      if (at === base) throw new PackFormatError("tombstone in a base pack");
       return { kind: "tombstone" };
     }
     const paged = pageEntry(copy.head, key, entry, page);
@@ -1036,6 +1021,7 @@ export async function resolvePacks(
   }
   if (places === null) return findDocument(reads, plan, section, asked, page);
   const pnu = asked.slice(0, PNU_BYTES);
+  askHeadsAhead(reads, plan, section, pnu.slice(0, plan.unitLength));
   const found = (await findPlace(reads, places, pnu)) ?? (await findUnderRegisteredCodes(reads, places, pnu));
   if (found === null) return { kind: "absent" };
   const key = placeKey(found.unit, found.place, asked.slice(PNU_BYTES));

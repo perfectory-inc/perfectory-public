@@ -1,15 +1,16 @@
-import type { z } from "zod";
+import * as z from "zod/mini";
 import { PnuSchema } from "@/lib/api/building-edge";
 import { parcelLaneDocument } from "@/lib/api/edge-document";
 import type { DealKind } from "@/lib/search/data-api";
+import measured from "./measured-accuracy.json";
 import { ParcelRealTransactionByPnuSchema as Generated } from "./real-transaction.generated";
 
 // A parcel's 국토교통부 실거래 are their own by-PNU document on the parcel edge (`parcel-real-transaction`
 // lane): the parcel's own deals. Those of its 법정동 are the data API's (`fetchTownDeals`).
 // Amounts are the provider's 만원; a masked lot's deal carries its tier (linked, sole or a listed
-// candidate). How often a tier was right is in the document for us to measure by: no screen says it.
+// candidate). How often a tier is right is what its 시·도 measured (`accuracyOf`), not the one figure the document carries.
 // The document's shape is the schema registry's, narrowed to what the panel reads; this file only extends it.
-export const DocumentSchema = Generated.extend({ pnu: PnuSchema });
+export const DocumentSchema = z.extend(Generated, { pnu: PnuSchema });
 
 export type RealTransaction = z.infer<typeof DocumentSchema>["real_transaction"];
 export type Deal = RealTransaction["transactions"][number];
@@ -39,6 +40,24 @@ export const isInferred = ({
   jibun_raw: lot,
 }: Partial<Pick<Deal, "place_identity_grade" | "jibun_raw">>): boolean =>
   grade?.startsWith("inferred_") ?? lot?.includes("*") ?? false;
+
+const MEASURED: Record<
+  string,
+  Record<string, Record<string, { readonly known: number; readonly right: number }>>
+> = measured.regions;
+
+/** Of fewer deals than this whose parcel is known, no rate is said. */
+const FEWEST_KNOWN = 500;
+
+/** How often a deal of its kind and tier was placed right in the parcel's 시·도, in whole percent: never more than was measured, never 100, and none where too few were known. */
+export function accuracyOf(
+  { dataset_slug: kind, place_tier: tier }: Deal,
+  pnu: string,
+): number | undefined {
+  const rate = MEASURED[pnu.slice(0, 2)]?.[kind ?? ""]?.[tier ?? ""];
+  if (!rate || rate.known < FEWEST_KNOWN) return undefined;
+  return Math.min(Math.floor((rate.right * 100) / rate.known), 99);
+}
 
 /** Whether it is a 토지 deal, of whose inference nothing is measured yet. */
 export const isLandSale = ({ dataset_slug }: Deal): boolean =>

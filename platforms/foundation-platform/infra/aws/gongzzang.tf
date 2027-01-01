@@ -88,7 +88,7 @@ data "aws_iam_policy_document" "gongzzang_execution" {
     sid     = "InjectItsSecrets"
     actions = ["secretsmanager:GetSecretValue"]
     resources = [local.gongzzang_secret, local.gongzzang_placed, data.aws_secretsmanager_secret.gongzzang_tunnel.arn,
-    aws_secretsmanager_secret.identity_results.arn, aws_secretsmanager_secret.source[local.gongzzang.load_token_source].arn,
+      aws_secretsmanager_secret.identity_results.arn, aws_secretsmanager_secret.source[local.gongzzang.load_token_source].arn,
     aws_secretsmanager_secret.member_sign_in_caller.arn]
   }
 }
@@ -136,6 +136,7 @@ resource "aws_secretsmanager_secret_version" "gongzzang_load_token" {
 resource "aws_ecs_task_definition" "gongzzang" {
   count                    = var.gongzzang_web_image == null ? 0 : 1
   family                   = local.gongzzang.task.family
+  skip_destroy             = true # scripts/deploy/service_back.py runs it again
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
   cpu                      = local.gongzzang_service.size.cpu

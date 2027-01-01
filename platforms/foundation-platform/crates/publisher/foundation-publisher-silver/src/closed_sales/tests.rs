@@ -232,6 +232,62 @@ fn an_onbid_item_closes_its_places_and_its_own_files() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// A sale lies on every lot one of its rows says, and an Onbid item also on those of the items it is sold with.
+#[test]
+fn a_sale_lies_on_every_lot_its_rows_say() -> anyhow::Result<()> {
+    let root = tempfile::tempdir()?;
+    let stage = DuckDbParquetStage::open(&root.path().join("stage"))?;
+    stage.connection().execute_batch(LOT_RULE)?;
+    let mut at = empty(&stage)?;
+    let lot = |number: i64| format!("'999991010010{number:03}0000'");
+    let case = "'B' AS court_office_code, 'c1' AS case_no";
+    let listed = [
+        // The load found another lot than the court wrote, found none, and the court wrote none either.
+        format!(
+            "{case}, {} AS pnu, {} AS source_code_pnu_raw",
+            lot(1),
+            lot(9)
+        ),
+        format!("{case}, {} AS source_code_pnu_raw", lot(2)),
+        format!("{case}, '99999' AS source_code_pnu_raw"),
+    ];
+    hold(
+        &mut at,
+        &SILVER_COURT_AUCTION_ITEM,
+        &listed.each_ref().map(String::as_str),
+    );
+    hold(
+        &mut at,
+        &SILVER_COURT_AUCTION_SALE_RESULT,
+        &[&format!("{case}, {} AS pnu", lot(3))],
+    );
+    let items = [
+        format!("'i1' AS cltr_mng_no, {} AS ltno_pnu_raw", lot(1)),
+        format!("'i2' AS cltr_mng_no, {} AS pnu", lot(2)),
+    ];
+    hold(
+        &mut at,
+        &SILVER_ONBID_REAL_ESTATE_ITEM,
+        &items.each_ref().map(String::as_str),
+    );
+    hold(
+        &mut at,
+        &SILVER_ONBID_REAL_ESTATE_ITEM_DETAIL,
+        &["'i2' AS cltr_mng_no, '[{\"cltrMngNo\": \"i1\"}]' AS batc_bid_cltr_clg_list_json"],
+    );
+    let lots = |lane: &str| -> anyhow::Result<String> {
+        let rows = stage.json_rows(&format!(
+            "SELECT string_agg(concat_ws(' ', sale, pnu[13:15]), ', ' ORDER BY sale, pnu) AS lots FROM ({})",
+            lots_sql(lane, &at)?
+        ))?;
+        rows.first().cloned().context("one row")
+    };
+    assert_eq!(lots(COURT)?, r#"{"lots":"B/c1 001, B/c1 002, B/c1 003"}"#);
+    assert_eq!(lots(ONBID)?, r#"{"lots":"i1 001, i1 002, i2 002"}"#);
+    assert!(lots("parcel").is_err());
+    Ok(())
+}
+
 /// A Gold still holding a closed sale leaves out what was closed before it, and one holding none, everything.
 #[test]
 fn a_gold_leaves_out_the_closings_before_a_sale_it_holds() -> anyhow::Result<()> {

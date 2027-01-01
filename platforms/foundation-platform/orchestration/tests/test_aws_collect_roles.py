@@ -100,6 +100,23 @@ class ALaneRoleReachesOnlyItsOwn(unittest.TestCase):
         self.assertNotIn("aws_lambda_function.r2_vend.arn", references(body("data.aws_iam_policy_document.lane")),
                          "the unqualified function would serve any lane")
 
+    def test_at_glue_a_lane_moves_the_tables_it_writes_and_makes_or_takes_away_none(self) -> None:
+        policy = statements("data.aws_iam_policy_document.lane_tables")
+        self.assertEqual({sid: statement["actions"] for sid, statement in policy.items()}, {
+            "ReadWhatItSelects": ["glue:GetCatalog", "glue:GetDatabase", "glue:GetTable"],
+            "MoveWhatItWrites": ["glue:GetTable", "glue:UpdateTable"],
+            "ReadTheTablesFiles": ["s3:GetObject"],
+            "AddFilesToItsOwn": ["s3:AbortMultipartUpload", "s3:PutObject"]})
+        for sid in ("MoveWhatItWrites", "AddFilesToItsOwn"):
+            self.assertIn("each.value.writes", references(policy[sid]["resources"]), sid)
+        # What it writes is the declaration's word, as at the Lakekeeper catalog, and its role alone takes it.
+        self.assertIn("local.contract.lakehouse.glue_lanes", references(body("data.aws_iam_policy_document.lane_tables")["for_each"]))
+        self.assertLessEqual(set(aws_stack.contract()["lakehouse"]["glue_lanes"]), set(collect_lane.lakekeeper_declaration()["lanes"]))
+        taken = body("data.aws_iam_policy_document.lane")["source_policy_documents"]
+        self.assertIn("data.aws_iam_policy_document.lane_work", references(taken))
+        self.assertIn("data.aws_iam_policy_document.lane_tables", references(taken))
+        self.assertIn("if id == each.key", taken)
+
     def test_a_lane_reads_one_database_role_the_runtime_s_unless_the_contract_names_its_own(self) -> None:
         # W135: the tile lanes connect as the publisher, which alone may write the
         # publication revisions, and so do the map-edit folds, which read the publication ledger for the
@@ -130,11 +147,9 @@ class ALaneRoleReachesOnlyItsOwn(unittest.TestCase):
         self.assertEqual(body("aws_iam_role.lane")["path"], "${local.contract.ecs.run_role_path}")
         self.assertEqual(body("aws_iam_role.lane")["for_each"], "${local.collect.lanes}")
 
-    def test_a_lane_role_name_fits_iam_s_64_and_both_stacks_derive_it_alike(self) -> None:
+    def test_a_lane_role_name_fits_iam_s_64(self) -> None:
         # Incident: B2's plan refused perfectory-platform-silver-building-maintenance-regular-inspection-history (74).
         self.assertEqual(body("aws_iam_role.lane")["name"], "${local.project}-${local.lane_role_suffix[each.key]}")
-        derived = aws_stack.stack()["locals"]["lane_role_suffix"]
-        self.assertEqual(aws_stack.stack(PLATFORM / "infra" / "aws-lakekeeper")["locals"]["lane_role_suffix"], derived)
         platform = aws_stack.contract()
         names = {id: collect_lane.lane_role_name(platform, lane) for id, lane in lanes().items()}
         self.assertFalse({id: name for id, name in names.items() if len(name) > 64})
@@ -192,6 +207,18 @@ def followed_reads(lane: str) -> set[str]:
         return set()
     line = contract.get("by_pnu_lanes", {}).get(followed) or contract[f"{followed}_by_pnu_gateway"]
     return {line["object_key"]["root"] + "/"}
+
+
+# The one file that names the lists of the edition in service, moved with If-Match by every lane that writes files of it,
+# and the land documents, whose sections those lanes write.
+EDITION = "serving/edition.json"
+LAND_DOCUMENTS = "serving/parcel/"
+
+
+def dataset_folders() -> set[str]:
+    """The folders of the datasets an edition names, as the code that writes and reads them does."""
+    source = (PLATFORM / "crates/technical/foundation-serving-files/src/datasets.rs").read_text(encoding="utf-8")
+    return {f"serving/{name}/" for name in re.findall(r'^pub const \w+: &str = "([a-z-]+)";$', source, re.M)}
 
 
 def serving_edition_scope() -> tuple[str, set[str]]:
@@ -255,6 +282,9 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
             # upload lands, the listing photo form's content-keyed head.
             if lane["command"] in ("import-gongzzang-listings", "import-gongzzang-members"):
                 owned |= {LISTING_PHOTOS}
+            # A lane that writes files of the edition writes them under their datasets, and the one file that names them.
+            if EDITION in lane["write_prefixes"]:
+                owned |= {EDITION} | dataset_folders()
             # The closing lane writes the one file every door reads what is closed from.
             if lane["command"] == "close-public":
                 connections = json.loads((PLATFORM / "config" / "r2-connections.contract.json").read_text(encoding="utf-8"))
@@ -266,10 +296,8 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
             self.assertNotIn("read_tables", lane, f"{name}: a lane's tables are its catalog grants")
             # Every reader of the parcel source contract lays the accepted editions over it (W121).
             for prefix in lane.get("read_prefixes", []):
-                # The media reconciler lists the shared media store it holds the indexes against; the customer photo
-                # copy reads the confirmed listing photos.
+                # The customer photo copy reads the confirmed listing photos.
                 self.assertTrue(BRONZE.match(prefix) or prefix == parcel["prefix"] or prefix in owned or prefix in reads
-                                or (prefix in MEDIA and name == "media_reconcile")
                                 # The notices' reader and the check of the sales' papers open the stored files.
                                 or (prefix == MEDIA_FORMS["received"].split("{sha256}")[0]
                                     and name in ("complex_document_facts", "media_paper_check"))
@@ -279,12 +307,19 @@ class EachLaneHasItsOwnScope(unittest.TestCase):
                                 f"{name} reads {prefix}")
         self.assertIn(parcel["prefix"], lanes()[parcel["writer_lane"]]["write_prefixes"])
 
+    def test_the_lane_that_puts_an_edition_in_service_reads_all_that_is_written_of_it(self) -> None:
+        # It reads the list of every dataset, and comes after the lanes that write them (collect_lane.producers).
+        written = {prefix for lane in lanes().values() if EDITION in lane["write_prefixes"]
+                   for prefix in lane["write_prefixes"]} - {EDITION}
+        self.assertTrue(written)
+        self.assertEqual(set(lanes()["serving_edition_switch"]["read_prefixes"]), written)
+
     def test_no_two_lanes_write_the_same_bronze_prefix(self) -> None:
         seen = {}
         for name, lane in lanes().items():
             for prefix in lane["write_prefixes"]:
                 # A photo is keyed by its content: two that store one store the same bytes.
-                if prefix in (*MEDIA, LISTING_PHOTOS):
+                if prefix in (*MEDIA, LISTING_PHOTOS, EDITION, LAND_DOCUMENTS):
                     continue
                 self.assertNotIn(prefix, seen, f"{name} and {seen.get(prefix)}")
                 seen[prefix] = name

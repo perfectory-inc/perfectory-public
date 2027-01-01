@@ -47,16 +47,31 @@ async fn a_listing_is_seen_while_its_organization_is_open_and_someone_acts_for_i
                     .await?,
             );
         }
-        // The list, the one read and the photos answer alike.
+        apart(&stage).await?;
+        // The list, the one read, the photos, the map and the complexes answer alike.
         let shown = || async {
             let listed = stage.get(As::Guest, "/v1/listings").await?.listed();
             let photos = shown_photos(&mut *eraser.acquire().await?, None).await?;
+            let map = stage
+                .get(As::Guest, "/v1/listings/tiles/14/13977/6426")
+                .await?;
+            let complexes = stage
+                .get(As::Guest, "/v1/listings/complex-counts")
+                .await?
+                .body
+                .to_string();
             let mut shown = Vec::new();
             for (at, id) in ids.iter().enumerate() {
                 let one = stage.sees(As::Guest, *id).await?;
+                let said = id.to_string();
                 assert_eq!(
-                    (one, photos.contains(&photo(at))),
-                    (listed.contains(id), listed.contains(id)),
+                    [
+                        one,
+                        photos.contains(&photo(at)),
+                        holds(&map.bytes, &said),
+                        complexes.contains(&said)
+                    ],
+                    [listed.contains(id); 4],
                     "{at}"
                 );
                 if one {
@@ -107,6 +122,17 @@ async fn a_listing_is_seen_while_its_organization_is_open_and_someone_acts_for_i
         Ok(())
     })
     .await
+}
+
+/// Puts each listing on a land and in a complex of its own: the map's point and the complex's count are of it alone.
+async fn apart(stage: &Stage) -> TestResult {
+    sqlx::query(
+        "UPDATE listing.listing SET now_at = ARRAY[listing_id::text], enclosing_complex_id = listing_id::text, \
+             point = public.ST_SetSRID(public.ST_MakePoint(127.1231, 36.123), 4326)",
+    )
+    .execute(&stage.admin)
+    .await?;
+    Ok(())
 }
 
 /// An old listing no one said whose it is: read as its owner's or as anyone's, ended, and never put out anew.
@@ -628,7 +654,7 @@ async fn a_price_is_told_by_the_area_it_is_for() -> TestResult {
 }
 
 /// `filter` as a query's value.
-fn in_a_query(filter: &Value) -> String {
+pub fn in_a_query(filter: &Value) -> String {
     let text = filter.to_string();
     text.bytes().fold(String::new(), |mut said, byte| {
         // Writing to a `String` does not fail.

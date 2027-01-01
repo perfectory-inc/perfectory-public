@@ -293,6 +293,27 @@ class NoPlanTakesDownWhatProductionStandsOn(unittest.TestCase):
         self.assertLess(source.index("taken_down(plan)"), source.index("changes(plan)"))
 
 
+class TheDailyRunLeavesTheServicesBack(unittest.TestCase):
+    """A service that went back is drift: the state still says the definition its last apply gave it."""
+
+    def test_a_service_on_another_definition_is_found_and_another_drift_is_not(self) -> None:
+        def ran(address: str, before: dict, after: dict | None) -> dict:
+            return change(address, ("update",), before, after)
+
+        self.assertEqual(load().put_back({"resource_drift": [
+            ran("aws_ecs_service.member_api", {"task_definition": "member:8"}, {"task_definition": "member:7"}),
+            ran("aws_ecs_service.staff", {"task_definition": "staff:3", "desired_count": 1}, {"task_definition": "staff:3", "desired_count": 2}),
+            ran("aws_ecs_service.gone", {"task_definition": "gone:1"}, None),
+            ran("aws_iam_role.task", {"description": "a"}, {"description": "b"}),
+        ]}), ["aws_ecs_service.member_api", "aws_ecs_service.gone"])
+        self.assertEqual(load().put_back({"resource_changes": []}), [])
+
+    def test_only_the_daily_apply_stops_for_it_and_before_it_applies(self) -> None:
+        source = inspect.getsource(load().run)
+        self.assertIn('if back and arguments.command == "apply" and os.environ.get("GITHUB_EVENT_NAME") == "schedule":', source)
+        self.assertLess(source.index("put_back(plan)"), source.index("changes(plan)"))
+
+
 class IamValidatesWhatThePlanSends(unittest.TestCase):
     """W131: every plan sends each policy document it creates or updates to IAM's own validator (Access Analyzer
     ValidatePolicy) and stops on an ERROR, the one generic check that replaces a guard per incident."""
@@ -372,8 +393,10 @@ class TheVariablesAreProducedNotTyped(unittest.TestCase):
                    "raon_image": "i@sha256:" + "e" * 64, "console_image": "i@sha256:" + "f" * 64,
                    "identity_image": None, "tiles_image": "i@sha256:" + "0" * 64, "documents_image": None, "matching_image": None,
                    "gongzzang_web_image": "i@sha256:" + "1" * 64, "identity_config_image": None}
+        services = {"member-api": "i@sha256:" + "2" * 64}
         out = io.StringIO()
         with mock.patch.object(self.module, "aws", side_effect=self.answers), mock.patch.object(self.module.images, "variables", return_value=release), \
+                mock.patch.object(self.module.images, "digests", return_value=services), \
                 mock.patch.object(self.module, "node_commit", return_value="2" * 40), \
                 mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}, clear=False), redirect_stdout(out):
             stacks = [self.contract["ci"]["stacks"][name] for name in ("base", "platform")]
@@ -384,6 +407,7 @@ class TheVariablesAreProducedNotTyped(unittest.TestCase):
         self.assertEqual((base["vpc_cidr"], base["slack_team_id"], base["slack_channel_id"]), ("198.51.100.0/24", "T0SECRET00", "C0SECRET00"))
         self.assertEqual(base["runtime_image"], release["runtime_image"])
         self.assertEqual({name: values[name] for name in release}, release)
+        self.assertEqual(values["service_images"], services)
         self.assertEqual(values["source_commit"], "1" * 40)
         printed = out.getvalue().splitlines()
         self.assertEqual(sorted(printed), sorted(f"::add-mask::{value}" for value in ["owner@example.invalid", "198.51.100.0/24", "T0SECRET00", "C0SECRET00"]))
@@ -404,11 +428,12 @@ class TheVariablesAreProducedNotTyped(unittest.TestCase):
                                                                        "identity_image": "z", "tiles_image": "t", "documents_image": "d",
                                                                        "matching_image": "n",
                                                                        "gongzzang_web_image": "w", "identity_config_image": "k"}), \
+                mock.patch.object(self.module.images, "digests", return_value={}), \
                 mock.patch.object(self.module, "node_commit", return_value="2" * 40):
             values = self.module.variables(self.contract, self.contract["ci"]["stacks"]["platform"], "1" * 40)
         self.assertEqual(sorted(values), ["ai_node_commit", "console_image", "dagster_image", "dagster_service_image", "documents_image",
                                           "gongzzang_web_image", "identity_config_image", "identity_image", "maintenance_image",
-                                          "matching_image", "raon_image", "runtime_image", "source_commit", "tiles_image"])
+                                          "matching_image", "raon_image", "runtime_image", "service_images", "source_commit", "tiles_image"])
         self.assertEqual(values["ai_node_commit"], "2" * 40)
 
     def test_the_platform_stack_records_the_release_it_runs_so_an_older_one_applies_nothing(self) -> None:
@@ -445,7 +470,7 @@ class TheVariablesAreProducedNotTyped(unittest.TestCase):
         for name, stack in self.module.stacks(self.contract).items():
             for variable in stack["variables"]:
                 self.assertTrue(variable in self.module.PRODUCERS or variable in self.module.RELEASE_VARIABLES
-                                or variable in ("code_location_image", self.module.COMMIT_VARIABLE),
+                                or variable in ("code_location_image", "service_images", self.module.COMMIT_VARIABLE),
                                 f"{name}: nothing produces {variable}")
 
     def test_the_platform_stack_takes_every_release_image_it_declares(self) -> None:
@@ -749,16 +774,17 @@ class RefusalsAndTheNewestRelease(unittest.TestCase):
 
     def test_an_apply_names_no_image_the_registry_lacks(self) -> None:
         module = load()
-        values = {"dagster_image": "x", "console_image": "x", "alarm_email": "x"}
+        values = {"dagster_image": "x", "console_image": "x", "service_images": {"member-api": "x"}, "alarm_email": "x"}
         with mock.patch.object(module, "account_is_the_contract_s"), mock.patch.object(module, "work_root", return_value=scratch(self)), \
                 mock.patch.object(module, "variables", return_value=values), mock.patch.object(module, "inputs_digest", return_value=None), \
-                mock.patch.object(module.images, "held", side_effect=lambda name, _: name != "code-location") as held, \
+                mock.patch.object(module.images, "held", side_effect=lambda name, _: None if name in ("code-location", "member-api") else "sha256:x") as held, \
                 mock.patch.object(module, "tofu", side_effect=RuntimeError("went on")):
             with self.assertRaises(SystemExit) as raised:
                 module.main(["apply", "platform", "--commit", "1" * 40])
-            self.assertIn(module.images.reference("code-location"), str(raised.exception))
+            for lacking in ("code-location", "member-api"):
+                self.assertIn(module.images.reference(lacking), str(raised.exception))
             self.assertNotIn("console", str(raised.exception))
-            self.assertEqual(sorted(call.args[0] for call in held.call_args_list), ["code-location", "console"])
+            self.assertEqual(sorted(call.args[0] for call in held.call_args_list), ["code-location", "console", "member-api"])
             # A branch plans the images it has not built.
             with self.assertRaisesRegex(RuntimeError, "went on"):
                 module.main(["plan", "platform", "--commit", "1" * 40])
@@ -829,7 +855,7 @@ class TheReleaseAnApplyRunApplies(unittest.TestCase):
         # never replaces a waiting apply (2026-12-21: cancelled builds re-applied an older failing release each time).
         self.assertNotIn("released", inspect.signature(self.module.target).parameters)
         workflow = aws_stack.yaml_file(ROOT / ".github" / "workflows" / "aws-apply.yml")
-        self.assertEqual(workflow["jobs"]["target"]["if"], "${{ github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') }}")
+        self.assertEqual(workflow["jobs"]["target"]["if"], "${{ github.ref == 'refs/heads/main' && !inputs.back_to && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') }}")
         self.assertIn("-unbuilt", workflow["concurrency"]["group"])
 
     def test_releases_of_main_coalesce_and_the_running_one_finishes(self) -> None:
@@ -889,6 +915,10 @@ class ThePresubmitAndTheAlarm(unittest.TestCase):
         with mock.patch.object(module, "tofu", side_effect=tofu), mock.patch.object(module, "work_root", return_value=scratch(self)), \
                 redirect_stdout(io.StringIO()):
             self.assertTrue(module.validate_every_stack(edge_only=True))
+        with mock.patch.object(module, "tofu", side_effect=lambda _d, _e, command, *_a, **_k: int(command == "fmt")), \
+                mock.patch.object(module, "work_root", return_value=scratch(self)), redirect_stdout(io.StringIO()):
+            self.assertFalse(module.validate_every_stack(edge_only=True))
+        self.assertIn(("infra", "fmt"), calls)
         self.assertIn(("infra/identity-zitadel", "validate"), calls)
         self.assertIn(("infra/identity-zitadel", "test"), calls)
         self.assertNotIn(("infra/aws", "validate"), calls)
@@ -980,7 +1010,7 @@ class TheSnapshotBeforeAnApply(unittest.TestCase):
             built.setdefault(command.value, set()).add(ast.unparse(inputs))
         self.assertEqual(built, {"init": {"inputs", "None"}, "plan": {"inputs"},
                                  "force-unlock": {"inputs"}, "show": {"inputs"}, "apply": {"inputs"},
-                                 "output": {"inputs"}, "validate": {"None"},
+                                 "output": {"inputs"}, "fmt": {"None"}, "validate": {"None"},
                                  "test": {"None"}})
         binary = [node.lineno for node in ast.walk(tree) if isinstance(node, ast.Call)
                   and isinstance(node.func, ast.Name) and node.func.id == "tofu_binary"]

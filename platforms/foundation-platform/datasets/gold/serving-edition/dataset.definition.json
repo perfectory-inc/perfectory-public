@@ -1,0 +1,59 @@
+{
+  "$schema": "scripts/catalog/definition.v1.schema.json",
+  "definition": "foundation-platform.definition.v1",
+  "group": "serving-edition",
+  "aws_jobs": [
+    {
+      "id": "serving_edition_switch",
+      "dagster_group": "gold",
+      "started_by": "inputs",
+      "commits": "at_end",
+      "description": "Which edition every answer is from: the publisher's switch-serving-edition puts the edition the lanes built beside the one in service into service at once, when every part of it is there, every number leads to the document of its land, and the data API tells of it what the lanes gave. Where none is built beside it, what customers are told of the edition in service is looked at again.",
+      "pipeline_graph_edges": [
+        "gold-place-id-registry-to-serving-edition",
+        "parcel-place-files-to-serving-edition"
+      ],
+      "expected_outcome": {
+        "changes_within_hours": null,
+        "no_change_bound_reason": "Changes only when another edition comes into service. That it is not behind the lanes that build one is the asset reconciler's lag."
+      }
+    }
+  ],
+  "assets": [
+    {
+      "id": "serving-edition",
+      "type": "serving_surface",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "title": "서비스 중인 판(데이터 API)",
+      "description": "모든 답이 나오는 판 하나. 레인들이 옆에 지은 다음 판이 다 갖춰지고, 번호와 문서가 서로 맞고, 손님의 길로 받은 답이 레인이 낸 줄과 같을 때 한 번에 바뀐다. 사람은 다음 판을 미리 보거나, 앞 판이나 한 자료의 앞 목록으로 되돌린다.",
+      "evidence_refs": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/serving_edition_lane.rs",
+        "platforms/foundation-platform/crates/technical/foundation-serving-files/src/write.rs"
+      ],
+      "surface_kind": "api"
+    }
+  ],
+  "dependencies": [
+    {
+      "from": "gold-place-id-registry",
+      "to": "serving-edition",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/serving_edition_lane.rs"
+      ],
+      "description": "등록부의 지금 스냅숏이 다음 판의 이름이다. 시도마다 서 있는 땅의 수를 세어 지은 파일과 맞춘다."
+    },
+    {
+      "from": "parcel-place-files",
+      "to": "serving-edition",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/technical/foundation-serving-files/src/check.rs"
+      ],
+      "description": "번호마다 문서가 있는지, 없어진 번호와 끝난 땅이 몇인지 견준다."
+    }
+  ]
+}

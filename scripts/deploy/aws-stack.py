@@ -516,6 +516,8 @@ def variables(c: dict, stack: dict, commit: str | None) -> dict[str, object]:
         values |= {name: release[name] for name in wanted if name in RELEASE_VARIABLES}
         if "code_location_image" in wanted:
             values["code_location_image"] = release["dagster_image"]
+    if "service_images" in wanted:
+        values["service_images"] = images.digests()
     if SOURCE_VARIABLE in wanted and RELEASE_VARIABLES & set(stack["variables"]):
         if not commit:
             raise fail("this stack records the release it runs: give --commit")
@@ -732,6 +734,13 @@ def taken_down(plan: dict) -> list[str]:
     return found
 
 
+def put_back(plan: dict) -> list[str]:
+    """Each ECS service that runs another definition than its last apply left it on, by address: service_back.py put it
+    back, or ECS did when the new one did not start."""
+    return [each["address"] for each in plan.get("resource_drift", []) if each["type"] == "aws_ecs_service"
+            and (each["change"]["before"] or {}).get("task_definition") != (each["change"]["after"] or {}).get("task_definition")]
+
+
 def outputs_changing(plan: dict) -> list[str]:
     return sorted(name for name, change in plan.get("output_changes", {}).items() if change["actions"] != ["no-op"])
 
@@ -775,11 +784,11 @@ def tofu_args(command: str, *args: str, inputs: pathlib.Path | None) -> list[str
     (internal/backend/local/backend_local.go). Each command built without them failed once: `state list` on the
     Lakekeeper dev rig's backend key (2026-12-02 05:00Z), `show` (#1948) and `apply` (#1956, W123l) of the encrypted edge
     stacks. So no call names its own -var-file: `inputs` is the plan's variables file, and None only for the
-    no-backend validation and its mocked tests (validate_every_stack), which read no state. test_aws_stack_script
+    form check, the no-backend validation and its mocked tests (validate_every_stack), which read no state. test_aws_stack_script
     enumerates every call."""
     words = command.split()
     if inputs is None:
-        if not (words in (["validate"], ["test"]) or (words == ["init"] and "-backend=false" in args)):
+        if not (words in (["fmt"], ["validate"], ["test"]) or (words == ["init"] and "-backend=false" in args)):
             raise ValueError(f"tofu {command} reads the stack's state or plan: it needs the stack's variables")
         return [tofu_binary(), *words, *args]
     return [tofu_binary(), *words, f"-var-file={inputs}", *args]
@@ -832,8 +841,10 @@ def run(arguments: argparse.Namespace) -> int:
 
     work = work_root() / arguments.stack
     work.mkdir(parents=True, exist_ok=True)
+    # APPLY_BEGAN: what infra/aws identity.tf gives service_back.py.
     env = dict(os.environ, TF_DATA_DIR=str(work / "data"), TF_IN_AUTOMATION="1", TF_INPUT="0",
-               TF_PLUGIN_CACHE_DIR=str(work_root() / "plugins"))
+               TF_PLUGIN_CACHE_DIR=str(work_root() / "plugins"),
+               APPLY_BEGAN=datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
     pathlib.Path(env["TF_PLUGIN_CACHE_DIR"]).mkdir(parents=True, exist_ok=True)
     # A rollback applies the stack as an earlier commit had it (`--tree`, the files `rollback` took from that commit).
     stack_dir = (pathlib.Path(arguments.tree) if arguments.tree else ROOT) / PLATFORM.relative_to(ROOT) / stack["dir"]
@@ -842,7 +853,7 @@ def run(arguments: argparse.Namespace) -> int:
     try:
         values = variables(c, stack, commit)
         if arguments.command == "apply":
-            unknown = images.lacking(sorted({IMAGE_OF[name] for name in IMAGE_OF.keys() & values.keys()}))
+            unknown = images.lacking(sorted({IMAGE_OF[name] for name in IMAGE_OF.keys() & values.keys()} | {*values.get("service_images", ())}))
             if unknown:
                 raise fail(f"the registry holds no {', '.join(map(images.reference, unknown))}, so {arguments.stack} stays as it is. "
                            "Either their release has not pushed them, or this checkout is not the one it built from")
@@ -931,6 +942,10 @@ def run(arguments: argparse.Namespace) -> int:
             raise fail(f"{arguments.stack}: the apply would delete what production stands on: {'; '.join(down)}. A "
                        "declaration that moved takes a `moved` block (its revert, one the other way); a service that goes is "
                        "scaled to none first, a protected resource has its protection lifted first, each in a change of its own")
+        back = put_back(plan)
+        if back and arguments.command == "apply" and os.environ.get("GITHUB_EVENT_NAME") == "schedule":
+            raise fail(f"{arguments.stack}: {', '.join(back)} went back to an older definition after the last apply, and the daily "
+                       "run would bring the newer one back with nobody watching. Land what fixes it, or dispatch this workflow")
         found, outputs = changes(plan), outputs_changing(plan)
         summary = render(arguments.stack, found, outputs)
         print(summary, flush=True)
@@ -1199,11 +1214,14 @@ def task_roots() -> list[str]:
 
 
 def validate_every_stack(edge_only: bool = False) -> bool:
-    """`tofu validate` of every stack directory (or only the edge stacks') and every task root, with no backend and no
-    credentials; then `tofu test` where a root has tests (tests/*.tftest.hcl, mocked providers): validate cannot
+    """`tofu fmt -check` of every file; `tofu validate` of every stack directory (or only the edge stacks') and every
+    task root, with no backend and no credentials; then `tofu test` where a root has tests (tests/*.tftest.hcl, which ask
+    no provider anything): validate cannot
     evaluate what depends on a provider's answer (aws-apply 48532733225, W130c: "string" + "string" in a local of
     infra/identity-zitadel passed validate and failed in the task)."""
-    ok = True
+    ok = tofu(PLATFORM / "infra", dict(os.environ), "fmt", "-check", "-diff", "-recursive", "-no-color", inputs=None) == 0
+    if not ok:
+        print("FAIL aws-stack: run `tofu fmt -recursive` in infra/ (the difference is above)", file=sys.stderr, flush=True)
     chosen = [stack["dir"] for stack in stacks(contract()).values() if stack.get("edge") or not edge_only]
     for directory in dict.fromkeys([*chosen, *task_roots()]):
         env = dict(os.environ, TF_DATA_DIR=str(work_root() / "validate" / directory.replace("/", "-")), TF_INPUT="0",

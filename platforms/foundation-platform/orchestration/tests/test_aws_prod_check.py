@@ -792,8 +792,8 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
                                    for name in ("lineage_stewardship_job", "legal_dong_code_current_job", "other_job",
                                                 "event_log_cleanup_job", "lakehouse_maintenance_job", "privacy_erasure_job",
                                                 "member_standing_job", "member_standing_rehearsal", "source_delivery_job",
-                                                "serving_clearing_job", "serving_clearing_rehearsal",
-                                                "contract_check_job", *jobs)],
+                                                 "serving_clearing_job", "serving_clearing_rehearsal",
+                                                 "contract_check_job", "table_move_job", "table_move_reshape", *jobs)],
                           "assetNodes": [{"jobNames": ["legal_dong_code_current_job"], "opVersion": version},
                                          {"jobNames": ["other_job"], "opVersion": "other"}]}
                          for n in range(holders)]
@@ -1382,6 +1382,19 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
             code, _, _ = self.launch({"lane": "complex_document_facts", "reason": "the next 360"}, today=today, jobs=[job])
             self.assertEqual(code == 0, launched, before)
 
+    def test_a_whole_lane_whose_entry_says_so_is_tried_on_one_sido_first(self):
+        lane, jobs = "parcel_places_sync", ["parcel_places_sync_job"]
+        code, _, sent = self.launch({"lane": lane, "sido": "36", "reason": "one first"}, jobs=jobs)
+        self.assertEqual(code, 0)
+        params = sent[-1]["variables"]["params"]
+        self.assertEqual(params["runConfigData"], {"ops": {lane: {"config": {"sido": "36"}}}})
+        self.assertIn("dagster/max_runtime", {tag["key"] for tag in params["executionMetadata"]["tags"]})
+        code, _, sent = self.launch({"lane": lane, "reason": "then the country"}, jobs=jobs)
+        self.assertEqual((code, sent[-1]["variables"]["params"]["runConfigData"]), (0, {}))
+        for wrong in ("", "1", "11,26", 36):
+            code, _, sent = self.launch({"lane": lane, "sido": wrong, "reason": "x"}, jobs=jobs)
+            self.assertEqual((code, sent), (prod_check.REFUSED, []), wrong)
+
     def test_the_closing_lane_is_told_one_thing_which_no_tag_names(self):
         job, sale = "public_closing_job", {"cltr_mng_no": "9999-1"}
         code, output, sent = self.launch({"lane": "public_closing", "close": sale, "reason": "asked"}, jobs=[job])
@@ -1396,6 +1409,22 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
             code, _, sent = self.launch({"lane": "public_closing", "reason": "asked"} | wrong, jobs=[job])
             self.assertEqual((code, sent), (prod_check.REFUSED, []), wrong)
         code, _, _ = self.launch({"lane": "deals_sync", "close": sale, "reason": "asked"}, jobs=["deals_sync_job"])
+        self.assertEqual(code, prod_check.REFUSED)
+
+    def test_a_person_looks_at_an_edition_takes_it_back_or_lets_it_go(self):
+        lane, jobs = "serving_edition_switch", ["serving_edition_switch_job"]
+        former = {"dataset": "parcel", "list": f"{'0' * 64}-20990101T000000Z"}
+        for word, thing, told in (("rehearse", True, None), ("let_go", True, None), ("back_to_edition", "7", "7"),
+                                  ("back_to_list", former, former)):
+            code, _, sent = self.launch({"lane": lane, "reason": "asked", word: thing}, jobs=jobs)
+            self.assertEqual(code, 0, word)
+            config = sent[-1]["variables"]["params"]["runConfigData"]["ops"][lane]["config"]
+            self.assertEqual(json.loads(config["request"]), {word: told})
+        for wrong in ({"rehearse": True, "let_go": True}, {"let_go": False}, {"back_to_edition": ""},
+                      {"back_to_list": "parcel"}):
+            code, _, sent = self.launch({"lane": lane, "reason": "asked"} | wrong, jobs=jobs)
+            self.assertEqual((code, sent), (prod_check.REFUSED, []), wrong)
+        code, _, _ = self.launch({"lane": "deals_sync", "rehearse": True, "reason": "asked"}, jobs=["deals_sync_job"])
         self.assertEqual(code, prod_check.REFUSED)
 
     def test_an_entry_of_some_tables_asks_dagster_for_those_tables_alone(self):
@@ -1446,7 +1475,8 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
             self.assertEqual(entry["scope"] == "partition", cut, lane)
             if "max_cost_usd" in entry or entry["scope"] == "whole":
                 self.assertLessEqual({"scope", "max_cost_usd", "approved"}, set(entry), lane)
-                self.assertLessEqual(set(entry), {"scope", "max_cost_usd", "approved", "jobs", "per_day", "tables", "bakes"}, lane)
+                self.assertLessEqual(set(entry), {"scope", "one_sido", "max_cost_usd", "approved", "jobs", "per_day", "tables",
+                                                  "bakes"}, lane)
                 if "bakes" in entry:
                     self.assertEqual(CONTRACT["collect"]["lanes"][lane]["command"], prod_check.collect_lane.BAKE_COMMAND, lane)
                 if "tables" in entry:  # only a lane whose command reads the selection runs some of its tables
@@ -1475,7 +1505,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
             self.assertEqual(entry["scope"], "whole", job)
             self.assertLessEqual(entry["max_cost_usd"], 0.1, job)
             code, _, sent = self.launch({"lane": job, "reason": "count",
-                                         **({"tables": ["gold.search_name"]} if job == "contract_check" else {})})
+                                         **({"tables": ["gold.search_name"]} if job in ("contract_check", "table_move") else {})})
             self.assertEqual(code, 0, job)
             params = sent[-1]["variables"]["params"]
             self.assertEqual(params["selector"]["jobName"], f"{job}_job")
@@ -1494,8 +1524,14 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         code, _, sent = self.launch({"lane": "contract_check", "reason": "as they stand", "tables": ["gold.search_name"]})
         self.assertEqual((code, sent[-1]["variables"]["params"]["runConfigData"]),
                          (0, {"ops": {"contract_check_judge": {"config": {"tables": ["gold.search_name"]}}}}))
-        code, _, _ = self.launch({"lane": "contract_check", "reason": "no table named"})
-        self.assertEqual(code, prod_check.REFUSED)
+        words = ["silver.legal_dong_code", "silver.legal_dong_code=silver.legal_dong_code_smoke"]
+        code, _, sent = self.launch({"lane": "table_move", "job": "reshape", "reason": "one trial", "tables": words})
+        params = sent[-1]["variables"]["params"]
+        self.assertEqual((code, params["selector"]["jobName"], params["runConfigData"]),
+                         (0, "table_move_reshape", {"ops": {"table_move_change": {"config": {"tables": words}}}}))
+        for lane in ("contract_check", "table_move"):
+            code, _, _ = self.launch({"lane": lane, "reason": "no table named"})
+            self.assertEqual(code, prod_check.REFUSED, lane)
         code, _, _ = self.launch({"lane": "event_log_cleanup", "reason": "count", "refetch": True})
         self.assertEqual(code, prod_check.REFUSED)
 
@@ -1504,7 +1540,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
                    (PLATFORM / "services" / "foundation-outbox-publisher" / "src").rglob("*.rs")]
         lanes = CONTRACT["collect"]["lanes"]
         prefixes = CONTRACT["collect"]["command_env_prefixes"]
-        for lane in [lane for lane, entry in CHECKS["launch"]["lanes"].items() if entry["scope"] == "sido"]:
+        for lane in [lane for lane, entry in CHECKS["launch"]["lanes"].items() if entry["scope"] == "sido" or "one_sido" in entry]:
             prefix = prefixes[lanes[lane]["command"]]
             # The setting as one literal, or as the file's PREFIX const and `{PREFIX}_SIDO`.
             self.assertTrue(any(f'"{prefix}_SIDO"' in text or (f'PREFIX: &str = "{prefix}";' in text and '"{PREFIX}_SIDO"' in text)

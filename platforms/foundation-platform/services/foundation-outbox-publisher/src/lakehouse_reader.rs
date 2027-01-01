@@ -2,14 +2,14 @@
 //! catalog's REST history names `main`'s head, and the publisher's own `DuckDB`, attached with the
 //! read-only catalog token and the read-only key pair, reads the table at that snapshot. On the
 //! Lakekeeper catalog (a run that holds the lane's client) both go through that
-//! client and the read credential the catalog vends: an AWS lane's contract checks (W109f). Nothing
-//! it opens can write.
+//! client and the read credential the catalog vends: an AWS lane's contract checks (W109f); on AWS Glue
+//! through the task's role. Nothing it opens can write.
 
 use std::path::Path;
 use std::sync::Mutex;
 
 use anyhow::Context;
-use foundation_publisher_core::lakehouse_catalog::CatalogSettings;
+use foundation_publisher_core::lakehouse_catalog::{CatalogAccess, CatalogSettings};
 use foundation_publisher_silver::duckdb_parquet_stage::{
     DuckDbParquetStage, LakehouseRead, LAKEHOUSE_CATALOG,
 };
@@ -28,10 +28,9 @@ impl LakehouseReader {
     pub(crate) async fn open(work: &Path) -> anyhow::Result<Self> {
         let settings = CatalogSettings::reader_from_env()
             .context("failed to configure the lakehouse catalog with its read-only token")?;
-        let read = if settings.client.is_some() {
-            LakehouseRead::from_env()?
-        } else {
-            LakehouseRead::with_catalog(&settings.config)?
+        let read = match settings.access() {
+            CatalogAccess::Token => LakehouseRead::with_catalog(&settings.config)?,
+            CatalogAccess::Client(_) | CatalogAccess::Role { .. } => LakehouseRead::from_env()?,
         };
         let stage = DuckDbParquetStage::open_reading_lakehouse(work, &read)?;
         Ok(Self {
@@ -114,21 +113,6 @@ impl LakehouseReader {
             .iter()
             .map(|row| serde_json::from_str(row).context("DuckDB wrote a row that is not JSON"))
             .collect()
-    }
-
-    /// Each row `sql` answers, as one `T`, handed to `each` as it streams; the first error stops it.
-    pub(crate) fn each_row<T: serde::de::DeserializeOwned>(
-        &self,
-        sql: &str,
-        mut each: impl FnMut(T) -> anyhow::Result<()>,
-    ) -> anyhow::Result<()> {
-        let stage = self
-            .stage
-            .lock()
-            .map_err(|_| anyhow::anyhow!("an earlier read panicked"))?;
-        stage.each_json_row(sql, |row| {
-            each(serde_json::from_str(&row).context("a lakehouse row is not the expected shape")?)
-        })
     }
 
     /// The rows `sql` answers, each one `T`.

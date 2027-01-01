@@ -46,7 +46,6 @@ mod dbase_table;
 mod deals_sync;
 mod describe_checks;
 mod edition_place;
-mod industrial_complex_address_resolution_build;
 mod industrial_complex_boundary_load;
 mod industrial_complex_boundary_silver_export;
 mod industrial_complex_bronze_raw_jsonl_export;
@@ -54,9 +53,9 @@ mod industrial_complex_canonical_load;
 mod industrial_complex_gold_pointer_publish;
 mod industrial_complex_gold_profile_export;
 mod search_engine;
+mod search_index_contract;
 mod search_name_index_sync;
 mod search_said_names;
-mod search_serving_init;
 mod silver_load_lane;
 mod silver_load_objects;
 #[cfg(test)]
@@ -71,13 +70,13 @@ mod lakehouse_catalog_writes_check;
 mod lakehouse_query;
 mod lakehouse_reader;
 mod lakehouse_rebuild_publish;
+mod lakehouse_table_copy;
 #[cfg(test)]
 mod test_crosswalk;
 use foundation_publisher_silver::land_use_silver_export;
 mod customer_photo_copy;
 #[cfg(test)]
 mod main_tests;
-mod media_reconcile;
 use foundation_publisher_by_pnu::building_by_pnu_serving_export;
 use foundation_publisher_by_pnu::by_pnu_serving_state;
 mod by_pnu_bake_lane;
@@ -91,6 +90,7 @@ mod gold_versions_support;
 mod handoff_object_support;
 mod industrial_complex_silver_load;
 mod kind_versions_build;
+mod land_documents;
 mod lineage_review_items_load;
 mod lineage_review_queue_lane;
 mod lineage_review_queue_versions_build;
@@ -101,6 +101,7 @@ mod nearby_facilities_sync;
 mod parcel_boundary_handoff_export;
 mod parcel_lineage_derive;
 mod parcel_number_gate;
+mod parcel_places_sync;
 mod place_id_versions_build;
 mod polygon_handoff_export;
 use foundation_publisher_collection::provider_acquisition_import;
@@ -125,6 +126,8 @@ mod real_estate_broker_lookup_load;
 mod rt_molit_silver_load;
 mod scoring_pairs_export;
 mod served_handoff;
+mod serving_edition_lane;
+mod serving_inputs;
 mod shapefile_polygon_reader;
 mod tile_assets;
 mod unit_official_price_versions_build;
@@ -145,8 +148,6 @@ type CommandFuture = Pin<Box<dyn Future<Output = anyhow::Result<()>> + Send>>;
 /// (`command_line::Table`).
 #[derive(Clone, Debug, Eq, PartialEq, Subcommand)]
 enum Command {
-    #[command(name = "build-industrial-complex-address-resolution")]
-    BuildIndustrialComplexAddressResolution,
     #[command(name = "collect-vworld-parcel-edition")]
     CollectVWorldParcelEdition,
     #[command(name = "collect-vworld-raon-archives")]
@@ -165,8 +166,6 @@ enum Command {
     CollectFiles,
     #[command(name = "plan-silver-load-objects")]
     PlanSilverLoadObjects,
-    #[command(name = "reconcile-media")]
-    ReconcileMedia,
     #[command(name = "copy-customer-photos")]
     CopyCustomerPhotos,
     /// Reads each complex's 용지별 면적 and 유치업종 from its newest notices.
@@ -317,8 +316,10 @@ enum Command {
     SyncNearbyFacilities,
     #[command(name = "sync-factory-points")]
     SyncFactoryPoints,
-    #[command(name = "init-search-serving")]
-    InitSearchServing,
+    #[command(name = "sync-parcel-places")]
+    SyncParcelPlaces,
+    #[command(name = "switch-serving-edition")]
+    SwitchServingEdition,
     #[command(name = "build-unit-official-price-versions")]
     BuildUnitOfficialPriceVersions,
     #[command(name = "export-gold-versions-change-set")]
@@ -345,6 +346,8 @@ enum Command {
     ReadSourceDelivery,
     #[command(name = "lakehouse-query")]
     LakehouseQuery(answers_file::AnswersFile),
+    #[command(name = "copy-lakehouse-tables")]
+    CopyLakehouseTables(lakehouse_table_copy::Asked),
     #[command(name = "lakehouse-candidate-publish")]
     LakehouseCandidatePublish,
     #[command(name = "lakehouse-candidate-discard")]
@@ -546,9 +549,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         .init();
 
     let future: CommandFuture = match command {
-        Command::BuildIndustrialComplexAddressResolution => {
-            Box::pin(async { industrial_complex_address_resolution_build::run() })
-        }
         Command::CollectVWorldParcelEdition => Box::pin(vworld_parcel_edition_collect::run()),
         Command::CollectVWorldRaonArchives => Box::pin(vworld_raon_archives_collect::run()),
         Command::LoadDataGoKrFileDataSilver => Box::pin(data_go_kr_file_data_silver_load::run()),
@@ -558,7 +558,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::CollectPlan => Box::pin(collect::lane::plan()),
         Command::CollectFiles => Box::pin(collect::lane::files(None)),
         Command::PlanSilverLoadObjects => Box::pin(silver_load_objects::run()),
-        Command::ReconcileMedia => Box::pin(media_reconcile::run()),
         Command::CopyCustomerPhotos => Box::pin(customer_photo_copy::run()),
         Command::RunComplexDocumentFacts => Box::pin(complex_document_facts_lane::run()),
         Command::CheckMediaPapers => Box::pin(media_paper_check_lane::run()),
@@ -712,7 +711,8 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::SyncDeals => Box::pin(deals_sync::run()),
         Command::SyncNearbyFacilities => Box::pin(nearby_facilities_sync::run()),
         Command::SyncFactoryPoints => Box::pin(factory_points_sync::run()),
-        Command::InitSearchServing => Box::pin(search_serving_init::run()),
+        Command::SyncParcelPlaces => Box::pin(parcel_places_sync::run()),
+        Command::SwitchServingEdition => Box::pin(serving_edition_lane::run()),
         Command::BuildUnitOfficialPriceVersions => {
             Box::pin(unit_official_price_versions_build::run())
         }
@@ -729,6 +729,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::ReadSourceDelivery => Box::pin(source_delivery::run()),
         // main() runs it before any runtime starts and exits with its outcome.
         Command::LakehouseQuery(answers) => Box::pin(lakehouse_query::run(answers)),
+        Command::CopyLakehouseTables(asked) => Box::pin(lakehouse_table_copy::run(asked)),
         Command::LakehouseCandidatePublish => Box::pin(lakehouse_candidate::publish()),
         Command::LakehouseCandidateDiscard => Box::pin(lakehouse_candidate::discard()),
         Command::LakehouseRebuildPublish => Box::pin(lakehouse_rebuild_publish::run()),

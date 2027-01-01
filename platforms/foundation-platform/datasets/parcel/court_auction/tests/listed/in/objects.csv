@@ -1,0 +1,3 @@
+court_office_code,case_no,property_seq,object_seq,list_kind_code,realty_kind,building_structure,area_raw,land_category,appraisal_amount_krw
+B000001,20990130000001,1,2,,objects.realty_kind,objects.building_structure,objects.area_raw,objects.land_category,0
+B000001,20990130000001,1,1,objects.list_kind_code,objects.realty_kind,objects.building_structure,objects.area_raw,objects.land_category,194

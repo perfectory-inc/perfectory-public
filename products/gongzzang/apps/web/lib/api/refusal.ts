@@ -10,11 +10,16 @@ export function refusalOf(error: unknown): Readonly<Record<string, unknown>> {
   return typeof data === "object" && data !== null ? (data as Record<string, unknown>) : {};
 }
 
-/** The size limit stands before the service: its answer carries no code of the service's. */
-export function isTooLarge(error: unknown): boolean {
-  if (error instanceof PlatformError) return error.status === 413;
-  return isHTTPError(error) && error.response.status === 413;
+function statusOf(error: unknown): number | undefined {
+  if (error instanceof PlatformError) return error.status;
+  return isHTTPError(error) ? error.response.status : undefined;
 }
+
+/** The size limit stands before the service: its answer carries no code of the service's. */
+export const isTooLarge = (error: unknown): boolean => statusOf(error) === 413;
+
+/** The session is over: only signing in again helps, trying again does not. */
+export const isSignedOut = (error: unknown): boolean => statusOf(error) === 401;
 
 /** A paper refused for what its own file is: the field `paper` was picked in says why, not the whole form. */
 export class PaperRefused extends Error {
@@ -26,8 +31,12 @@ export class PaperRefused extends Error {
   }
 }
 
-/** Why the platform's listing service refused, in the words it says to a person; `fallback` when it was not that. */
+/**
+ * Why the platform's listing service refused, in the words it says to a person; `fallback` when it was not that, or when
+ * the service itself failed (`internal`): it then says only that it did, and `fallback` says what to do.
+ */
 export function refusalDetail(error: unknown, fallback: string): string {
   const { code, detail } = refusalOf(error);
-  return typeof code === "string" && typeof detail === "string" ? detail : fallback;
+  if (typeof code !== "string" || code === "internal") return fallback;
+  return typeof detail === "string" ? detail : fallback;
 }

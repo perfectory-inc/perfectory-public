@@ -1,0 +1,3 @@
+onbid_pbanc_no,pbct_no,cltr_opbd_dt,exct_stat_nm,pbanc_mng_no,onbid_pbanc_nm,pbanc_kind_nm,pbanc_ymd,org_nm,rspb_sbr_nm
+700,71,2099-01-24 12:00:00+00,openings.exct_stat_nm,openings.pbanc_mng_no,openings.onbid_pbanc_nm,openings.pbanc_kind_nm,2100-07-24,openings.org_nm,openings.rspb_sbr_nm
+800,81,2099-01-24 20:00:00+00,openings.exct_stat_nm,,,openings.pbanc_kind_nm,2100-07-30,openings.org_nm,openings.rspb_sbr_nm

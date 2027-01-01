@@ -3,9 +3,12 @@
 //!
 //! What was read is told by the lines Bronze holds ([`told`]), so nothing else keeps it. Every read is a line, a failed one
 //! too, and the lines land as they come (`bronze_line_objects`): a run cut short loses only its last minutes. A file is
-//! stored once by its content, whatever it is, and the line names it by hash.
+//! stored once by its content, whatever it is but a page in its place, and the line names it by hash.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::{Mutex, PoisonError},
+};
 
 use anyhow::{bail, ensure, Context as _};
 use async_trait::async_trait;
@@ -229,10 +232,17 @@ pub async fn walk(
         http,
         store: out.media.context("source.yaml says no media")?,
         prefix: onbid::media_prefix()?,
+        became: Mutex::default(),
     };
     let mut writer = out.lines_as_they_come()?;
     let into = Some((&files, &mut writer));
     let walked = pages(board, posts, http, out, lists, into).await;
+    let became = files.became.into_inner();
+    println!(
+        "{} files: {}",
+        out.dataset.slug,
+        json!(became.unwrap_or_else(PoisonError::into_inner))
+    );
     out.came(&writer.finish().await?);
     walked.map(|_| ())
 }
@@ -342,7 +352,7 @@ async fn read<'a>(
                 let (mut said, became) = files.keep(file).await?;
                 said["file_sequence"] = json!(place + 1);
                 said["store_outcome"] = json!(became);
-                if became == FAILED {
+                if [FAILED, NO_FILE].contains(&became) {
                     read.outcome = Outcome::Incomplete;
                 }
                 read.files.push(said);
@@ -365,16 +375,25 @@ async fn read<'a>(
     Ok(read)
 }
 
-/// What became of a file that a later run asks again; every other word settles it.
+/// What became of a file that a later run asks again; every other word but [`NO_FILE`] settles it.
 const FAILED: &str = "failed";
+/// A page came in its place, a login's or an error's: it is not kept as the file, which is asked again.
+const NO_FILE: &str = "no_file";
 
 struct Files<'a> {
     http: &'a Http,
     store: MediaStore<'a>,
     prefix: ObjectKeyPrefix,
+    /// What became of the files asked for, by their format, for the run's log.
+    became: Mutex<BTreeMap<String, u64>>,
 }
 
 impl Files<'_> {
+    fn count(&self, became: &str, format: &str) {
+        let mut counts = self.became.lock().unwrap_or_else(PoisonError::into_inner);
+        *counts.entry(format!("{became} {format}")).or_default() += 1;
+    }
+
     /// What the line says of `file`, and what became of it.
     ///
     /// # Errors
@@ -398,28 +417,38 @@ impl Files<'_> {
             Ok(Ok(spooled)) => spooled,
             Ok(Err(status)) => {
                 said["http_status"] = json!(status.as_u16());
+                self.count("gone", status.as_str());
                 return Ok((said, "gone"));
             }
             Err(error) if is_stop(&error) => return Err(error),
             Err(error) => {
                 said["error"] = json!(format!("{error:#}"));
+                self.count(FAILED, "to come");
                 return Ok((said, FAILED));
             }
         };
+        let is_page = spooled.is_no_file();
         said["sha256"] = json!(spooled.sha256.as_str());
         said["media_format"] = json!(spooled.format.extension());
         said["size_bytes"] = json!(spooled.size_bytes);
         said["fetched_at_utc"] = json!(fetched_at.to_rfc3339());
-        let became = match store_spooled_received(&spooled, &self.prefix, self.store).await {
-            Ok(Stored::New(_)) => "stored",
-            Ok(Stored::Deduplicated(_)) => "deduplicated",
-            Ok(Stored::Oversize) => "oversize",
-            Ok(Stored::UnknownFormat | Stored::Gone) => FAILED,
-            Err(error) => {
-                said["error"] = json!(format!("{error:#}"));
-                FAILED
+        let became = if is_page && !spooled.attached {
+            said["error"] = json!(String::from_utf8_lossy(&spooled.start));
+            NO_FILE
+        } else {
+            match store_spooled_received(&spooled, &self.prefix, self.store).await {
+                Ok(Stored::New(_)) => "stored",
+                Ok(Stored::Deduplicated(_)) => "deduplicated",
+                Ok(Stored::Oversize) => "oversize",
+                Ok(Stored::UnknownFormat | Stored::Gone) => FAILED,
+                Err(error) => {
+                    said["error"] = json!(format!("{error:#}"));
+                    FAILED
+                }
             }
         };
+        let format = spooled.format.extension();
+        self.count(became, if is_page { "page" } else { format });
         Ok((said, became))
     }
 }
