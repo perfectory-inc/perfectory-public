@@ -684,10 +684,14 @@ pub fn router(state: AppState) -> Router {
 )]
 struct DataApiDocument;
 
-/// The `OpenAPI` document the routes declare.
-#[must_use]
-pub fn openapi_document() -> utoipa::openapi::OpenApi {
-    DataApiDocument::openapi()
+/// The `OpenAPI` document the routes declare, with what each section of a parcel says ([`parcel::sections`]).
+///
+/// # Errors
+/// A section's folder says what the routes do not answer.
+pub fn openapi_document() -> anyhow::Result<serde_json::Value> {
+    let mut document = serde_json::to_value(DataApiDocument::openapi())?;
+    parcel::sections::describe(&mut document)?;
+    Ok(document)
 }
 
 /// The routes answered from the serving files in the work store, kept on the edition in service.
