@@ -132,11 +132,10 @@ function Sheet({
   const { push } = usePanelStack();
   const { listing } = view;
   const id = listing.listing_id;
-  const brokered = listing.transaction_method === "brokerage";
-  const organization_id = view.organization_id ?? "";
+  const { organization_id } = view;
   const office = useQuery({
-    ...organizationNoticeOptions({ path: { organization_id } }),
-    enabled: brokered && organization_id !== "",
+    ...organizationNoticeOptions({ path: { organization_id: organization_id ?? "" } }),
+    enabled: Boolean(organization_id),
   });
   const parcel = useQuery(parcelQuery(pnu));
   const place = useQuery(parcelPlaceQuery(listing.parcels[0]?.place_id ?? pnu)).data;
@@ -216,13 +215,9 @@ function Sheet({
           <Folds shut parcel={{ pnu, data: parcel.data, place }} reads={folded} />
         </PanelSection>
       )}
-      {brokered && (
+      {organization_id && (
         <PanelSection title={t("office.title")}>
-          <Office
-            of={office.data}
-            waiting={organization_id !== "" && office.isPending}
-            again={() => void office.refetch()}
-          />
+          <Office of={office.data} waiting={office.isPending} again={() => void office.refetch()} />
         </PanelSection>
       )}
       <Near view={view} />

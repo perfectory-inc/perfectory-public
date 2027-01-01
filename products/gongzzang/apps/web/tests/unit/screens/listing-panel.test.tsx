@@ -395,6 +395,13 @@ describe("a listing of an office", () => {
     open(brokered, { view });
     expect(await screen.findByText("중개사무소 정보를 불러오지 못했어요")).toBeVisible();
   });
+
+  it("says nothing of an office the listing does not name", async () => {
+    open(brokered, { view: { organization_id: null } });
+    await screen.findByRole("heading", { name: "매매 1억" });
+    expect(screen.queryByRole("heading", { name: "중개사" })).toBeNull();
+    expect(screen.queryByText("중개사무소 정보를 불러오지 못했어요")).toBeNull();
+  });
 });
 
 it("says where it is as the listing says, and that this is still being read when it does not", async () => {
