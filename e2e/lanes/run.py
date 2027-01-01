@@ -13,6 +13,7 @@ run's own `bronze` is what is under a key from it on: bytes in the place of thos
 has it; its `arrived` are rows of tables no run here writes, put before it. A run that names another `lane` is that lane's,
 on what the runs before it left: what several lanes make one after another is looked at whole. One that `dies_after` a text
 is killed once its log has it, as its host would go. `SIDOS` are the 시도 its rows are of, in the place of the contract's.
+A lane with `COMES_LAST` comes after the others, whose tables its rows are put into.
 All of it is made up.
 """
 
@@ -134,6 +135,7 @@ def main(argv: list[str]) -> int:
     platform = load(PLATFORM / CONTRACT)
     region, bucket, secret = platform["region"], os.environ["R2_BUCKET"], os.environ["SECRET"]
     said = {lane: module(HERE / lane / "lane.py") for lane in lanes}
+    lanes.sort(key=lambda lane: getattr(said[lane], "COMES_LAST", False))
     every = sorted({run.get("lane", lane) for lane in lanes for run in said[lane].RUNS})
     work = directory / "lanes"
     work.mkdir()
