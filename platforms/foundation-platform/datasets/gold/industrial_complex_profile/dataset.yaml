@@ -1,0 +1,117 @@
+title: 산업단지 목록
+row: 산업단지 하나. 원천의 지금 줄에 지금 쓰는 시도·시군구 코드와 시도의 이름과 경계의 가운데 점을 붙인다
+absent:
+  - what: 단지의 모양. 여기에는 가운데 점만 있다
+    table: gold.industrial_complex_boundary
+  - what: 단지에 든 공장과 업종
+    table: gold.factory_industry
+  # 원천에 칸은 있으나 값이 든 단지가 없어 싣지 않는다.
+  - what: 단지가 놓인 읍면동의 코드. 주소는 시군구까지만 풀린다
+key: [complex_id]
+sort: [name, complex_id]
+split: whole
+reads:
+  complexes:
+    table: silver.industrial_complex
+    columns:
+      - complex_id
+      - official_complex_code
+      - complex_name
+      - complex_kind
+      - status
+      - development_stage
+      - complex_kind_raw
+      - status_raw
+      - sido_code
+      - sigungu_code
+      - primary_bjdong_code
+      - address_text
+      - management_agency_name
+      - developer_name
+      - designated_date
+      - construction_start_date
+      - completion_date
+      - official_area_sqm
+      - development_progress_percent
+      - lot_sales_status
+      - lot_sales_status_raw
+      - business_period_raw
+      - business_period_start_month
+      - business_period_end_month
+      - designation_basis_law_raw
+      - development_method_raw
+      - development_purpose_raw
+      - invited_industries_raw
+      - hierarchy_level
+      - parent_official_complex_code
+      - parent_method
+      - source_snapshot_id
+  # 옛 코드마다 지금 쓰는 코드 하나.
+  codes:
+    table: silver.legal_dong_code_current
+    columns: [code, current_code]
+  dongs:
+    table: silver.legal_dong_code
+    columns: [region_cd, full_name, status]
+  shapes:
+    table: gold.industrial_complex_boundary
+    columns: [complex_id, geometry_wkb, geometry_srid]
+sql: document.sql
+columns:
+  complex_id: {required: true}
+  official_complex_code: {required: true}
+  name: {meaning: 단지의 이름, required: true}
+  # 코드는 거르는 데 쓰고, 사람에게는 원천의 말(_raw)을 보인다.
+  kind:
+    meaning: 단지의 종류
+    codes: {national: 국가, general: 일반, urban_high_tech: 도시첨단, agricultural: 농공}
+    required: true
+  status:
+    meaning: "조성 상태. 준비중과 보상중이 한 코드라, 둘을 가르려면 development_stage 를 읽는다"
+    codes: {operating: 조성완료, developing: 조성중, planned: "준비중, 보상중"}
+    required: true
+  # 이 칸이 생기기 전에 쓴 줄에는 비어 있다.
+  development_stage:
+    codes: {site_completed: 조성완료, site_in_progress: 조성중, preparing: 준비중, compensating: 보상중}
+  kind_raw: {meaning: 단지의 종류를 원천이 적은 말}
+  status_raw: {}
+  sido_code: {meaning: 지금 쓰는 시도 코드 두 자리. 어느 원천도 지역을 말하지 않는 단지는 비어 있다}
+  sigungu_code: {meaning: 지금 쓰는 시군구 코드 다섯 자리. 옛 코드가 둘 이상으로 갈라졌거나 지역을 모르면 비어 있다}
+  sido_name: {meaning: sido_code 의 지금 이름}
+  address_text: {}
+  management_agency_name: {}
+  developer_name: {}
+  designated_date: {type: date}
+  construction_start_date: {type: date}
+  completion_date: {type: date}
+  official_area_sqm: {type: "decimal(18,2)", unit: ㎡}
+  development_progress_percent: {type: "decimal(5,2)", unit: "%"}
+  lot_sales_status:
+    codes: {completed: 분양완료, in_progress: 분양중, planned: 분양계획}
+  lot_sales_status_raw: {}
+  business_period_raw: {}
+  business_period_start_month: {}
+  business_period_end_month: {}
+  designation_basis_law_raw: {}
+  development_method_raw: {}
+  development_purpose_raw: {}
+  invited_industries_raw: {}
+  hierarchy_level: {type: int, meaning: "산업입지정보시스템의 단계. 0 은 단지, 1 은 그 부분, 2 는 부분의 부분이다. 수나 면적을 더할 때는 0 이거나 빈 것만 센다"}
+  parent_official_complex_code: {}
+  parent_method:
+    codes: {official: 산업입지정보시스템이 적은 상위 단지, inferred_code_scheme: 단지 코드의 앞 다섯 자리로 짐작한 상위 단지}
+  # 아래 셋은 표에 있지만 아무 원천도 주지 않는다.
+  calculated_area_sqm: {type: "decimal(18,2)", meaning: 셈한 면적. 셈하는 곳이 없어 늘 비어 있다, unit: ㎡}
+  parcel_count: {type: long, meaning: 단지에 든 필지의 수. 세는 곳이 없어 늘 0 이다, unit: 필지, required: true}
+  boundary_object_key: {meaning: 경계 파일의 자리. 늘 비어 있다}
+  lon: {type: double, meaning: "경계의 가운데 점의 경도(WGS84). 검색과 지도가 단지를 놓는 자리이고, 경계가 없는 단지는 비어 있다", unit: 도}
+  lat: {type: double, meaning: 경계의 가운데 점의 위도(WGS84). 경도와 같이 읽는다, unit: 도}
+  source_snapshot_id: {required: true}
+  iceberg_snapshot_id: {meaning: 지을 때 읽은 표마다의 스냅샷 번호, required: true}
+  published_at_utc: {type: timestamp, required: true}
+rules:
+  - one active row per complex_id
+  - parcel_count is non-negative
+  - iceberg_snapshot_id is present
+  - published_at_utc is present
+run: {called: complex_catalog, size: xlarge}

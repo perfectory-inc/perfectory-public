@@ -36,6 +36,61 @@ pub const GOLD_FACTORY_INDUSTRY: LakehouseTableContract = built_table(
     ],
 );
 
+/// 산업단지 목록.
+pub const GOLD_INDUSTRIAL_COMPLEX_PROFILE: LakehouseTableContract = built_table(
+    TableName::new("gold.industrial_complex_profile"),
+    &["complex_id"],
+    &["name", "complex_id"],
+    LakehouseWriteDistribution::Hash,
+    &[
+        "one active row per complex_id",
+        "parcel_count is non-negative",
+        "iceberg_snapshot_id is present",
+        "published_at_utc is present",
+    ],
+    &[
+        column(("complex_id", "string", true)),
+        column(("official_complex_code", "string", true)),
+        column(("name", "string", true)),
+        column(("kind", "string", true)),
+        column(("status", "string", true)),
+        column(("development_stage", "string", false)),
+        column(("kind_raw", "string", false)),
+        column(("status_raw", "string", false)),
+        column(("sido_code", "string", false)),
+        column(("sigungu_code", "string", false)),
+        column(("sido_name", "string", false)),
+        column(("address_text", "string", false)),
+        column(("management_agency_name", "string", false)),
+        column(("developer_name", "string", false)),
+        column(("designated_date", "date", false)),
+        column(("construction_start_date", "date", false)),
+        column(("completion_date", "date", false)),
+        column(("official_area_sqm", "decimal(18,2)", false)),
+        column(("development_progress_percent", "decimal(5,2)", false)),
+        column(("lot_sales_status", "string", false)),
+        column(("lot_sales_status_raw", "string", false)),
+        column(("business_period_raw", "string", false)),
+        column(("business_period_start_month", "string", false)),
+        column(("business_period_end_month", "string", false)),
+        column(("designation_basis_law_raw", "string", false)),
+        column(("development_method_raw", "string", false)),
+        column(("development_purpose_raw", "string", false)),
+        column(("invited_industries_raw", "string", false)),
+        column(("hierarchy_level", "int", false)),
+        column(("parent_official_complex_code", "string", false)),
+        column(("parent_method", "string", false)),
+        column(("calculated_area_sqm", "decimal(18,2)", false)),
+        column(("parcel_count", "long", true)),
+        column(("boundary_object_key", "string", false)),
+        column(("lon", "double", false)),
+        column(("lat", "double", false)),
+        column(("source_snapshot_id", "string", true)),
+        column(("iceberg_snapshot_id", "string", true)),
+        column(("published_at_utc", "timestamp", true)),
+    ],
+);
+
 /// 필지 마커 점.
 pub const GOLD_PARCEL_MARKER: LakehouseTableContract = built_table(
     TableName::new("gold.parcel_marker"),
@@ -275,6 +330,7 @@ pub const FOLDER_TABLES: &[LakehouseTableContract] = &[
 /// What a current row is of each built from other tables.
 pub const FOLDER_SHAPES: &[&LakehouseTableContract] = &[
     &GOLD_FACTORY_INDUSTRY,
+    &GOLD_INDUSTRIAL_COMPLEX_PROFILE,
     &GOLD_PARCEL_MARKER,
     &GOLD_SEARCH_NAME,
 ];
@@ -369,6 +425,12 @@ pub const FOLDER_BUILDS: &[FolderBuild] = &[
         table: "gold.factory_industry",
         job: "build-factory-industry-versions",
         folder: "gold/factory_industry",
+        stage: None,
+    },
+    FolderBuild {
+        table: "gold.industrial_complex_profile",
+        job: "build-complex-catalog-versions",
+        folder: "gold/industrial_complex_profile",
         stage: None,
     },
     FolderBuild {

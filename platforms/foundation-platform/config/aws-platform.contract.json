@@ -1815,20 +1815,6 @@
           }
         }
       },
-      "gold_complex_catalog_versions_build": {
-        "role": "gold-complex-catalog-versions",
-        "command": "run-gold-versions",
-        "size": "xlarge",
-        "handover": "none",
-        "state": "table",
-        "secrets": [],
-        "environment": {
-          "BUILD": "build-complex-catalog-versions"
-        },
-        "work_dirs": [],
-        "write_prefixes": [],
-        "read_prefixes": []
-      },
       "real_estate_broker_lookup_load": {
         "$comment": "The broker sign-up roster's load after either broker Silver lane, as the host ran it before its scope left derived jobs out. It reads silver.real_estate_broker_office and silver.real_estate_broker_member at their heads through its Lakekeeper client and the read credential the catalog vends (the publisher's DuckDB, LakehouseReader), places each changed office's address through the place-identity resolver and gives it the place id of gold.place_id_bridge (the inputs its definition's edges name), and writes member.real_estate_broker_office, _member and _lookup_load in this ledger by changed office: the member service's copy of the roster, which it alone reads (no other right on the schema member but the addresses members gave and the districts a cut file left out, member.roster_gap). Each run first places the addresses that wait for a place, a business claim's and one read off a paper (it observes business_claims, so a new one starts it within minutes), each once in its own row; the member service decides the claim. Its first run here loads every office from Silver (the roster is not the record; no rows move from the host). It waits (`waiting`) while a broker Silver table holds no snapshot. medium: the first load holds every office and person (about 106,000 and 179,000 current rows) as DuckDB rows and COPY lines beside the DuckDB stage, over small's 1 GB; the host unit's 1G cap was never measured.",
         "role": "real-estate-broker-lookup",

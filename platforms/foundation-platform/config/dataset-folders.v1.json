@@ -173,6 +173,319 @@
       },
       "table": "gold.factory_industry"
     },
+    "gold/industrial_complex_profile": {
+      "build": {
+        "key": [
+          "complex_id"
+        ],
+        "reads": {
+          "codes": {
+            "columns": [
+              "code",
+              "current_code"
+            ],
+            "table": "silver.legal_dong_code_current"
+          },
+          "complexes": {
+            "columns": [
+              "complex_id",
+              "official_complex_code",
+              "complex_name",
+              "complex_kind",
+              "status",
+              "development_stage",
+              "complex_kind_raw",
+              "status_raw",
+              "sido_code",
+              "sigungu_code",
+              "primary_bjdong_code",
+              "address_text",
+              "management_agency_name",
+              "developer_name",
+              "designated_date",
+              "construction_start_date",
+              "completion_date",
+              "official_area_sqm",
+              "development_progress_percent",
+              "lot_sales_status",
+              "lot_sales_status_raw",
+              "business_period_raw",
+              "business_period_start_month",
+              "business_period_end_month",
+              "designation_basis_law_raw",
+              "development_method_raw",
+              "development_purpose_raw",
+              "invited_industries_raw",
+              "hierarchy_level",
+              "parent_official_complex_code",
+              "parent_method",
+              "source_snapshot_id"
+            ],
+            "table": "silver.industrial_complex"
+          },
+          "dongs": {
+            "columns": [
+              "region_cd",
+              "full_name",
+              "status"
+            ],
+            "table": "silver.legal_dong_code"
+          },
+          "shapes": {
+            "columns": [
+              "complex_id",
+              "geometry_wkb",
+              "geometry_srid"
+            ],
+            "table": "gold.industrial_complex_boundary"
+          }
+        },
+        "split": "whole",
+        "sql": "document.sql",
+        "table": "gold.industrial_complex_profile"
+      },
+      "definition": {
+        "absent": [
+          {
+            "table": "gold.industrial_complex_boundary",
+            "what": "단지의 모양. 여기에는 가운데 점만 있다"
+          },
+          {
+            "table": "gold.factory_industry",
+            "what": "단지에 든 공장과 업종"
+          },
+          {
+            "what": "단지가 놓인 읍면동의 코드. 주소는 시군구까지만 풀린다"
+          }
+        ],
+        "columns": {
+          "address_text": {},
+          "boundary_object_key": {
+            "meaning": "경계 파일의 자리. 늘 비어 있다"
+          },
+          "business_period_end_month": {},
+          "business_period_raw": {},
+          "business_period_start_month": {},
+          "calculated_area_sqm": {
+            "meaning": "셈한 면적. 셈하는 곳이 없어 늘 비어 있다",
+            "type": "decimal(18,2)",
+            "unit": "㎡"
+          },
+          "completion_date": {
+            "type": "date"
+          },
+          "complex_id": {
+            "required": true
+          },
+          "construction_start_date": {
+            "type": "date"
+          },
+          "designated_date": {
+            "type": "date"
+          },
+          "designation_basis_law_raw": {},
+          "developer_name": {},
+          "development_method_raw": {},
+          "development_progress_percent": {
+            "type": "decimal(5,2)",
+            "unit": "%"
+          },
+          "development_purpose_raw": {},
+          "development_stage": {
+            "codes": {
+              "compensating": "보상중",
+              "preparing": "준비중",
+              "site_completed": "조성완료",
+              "site_in_progress": "조성중"
+            }
+          },
+          "hierarchy_level": {
+            "meaning": "산업입지정보시스템의 단계. 0 은 단지, 1 은 그 부분, 2 는 부분의 부분이다. 수나 면적을 더할 때는 0 이거나 빈 것만 센다",
+            "type": "int"
+          },
+          "iceberg_snapshot_id": {
+            "meaning": "지을 때 읽은 표마다의 스냅샷 번호",
+            "required": true
+          },
+          "invited_industries_raw": {},
+          "kind": {
+            "codes": {
+              "agricultural": "농공",
+              "general": "일반",
+              "national": "국가",
+              "urban_high_tech": "도시첨단"
+            },
+            "meaning": "단지의 종류",
+            "required": true
+          },
+          "kind_raw": {
+            "meaning": "단지의 종류를 원천이 적은 말"
+          },
+          "lat": {
+            "meaning": "경계의 가운데 점의 위도(WGS84). 경도와 같이 읽는다",
+            "type": "double",
+            "unit": "도"
+          },
+          "lon": {
+            "meaning": "경계의 가운데 점의 경도(WGS84). 검색과 지도가 단지를 놓는 자리이고, 경계가 없는 단지는 비어 있다",
+            "type": "double",
+            "unit": "도"
+          },
+          "lot_sales_status": {
+            "codes": {
+              "completed": "분양완료",
+              "in_progress": "분양중",
+              "planned": "분양계획"
+            }
+          },
+          "lot_sales_status_raw": {},
+          "management_agency_name": {},
+          "name": {
+            "meaning": "단지의 이름",
+            "required": true
+          },
+          "official_area_sqm": {
+            "type": "decimal(18,2)",
+            "unit": "㎡"
+          },
+          "official_complex_code": {
+            "required": true
+          },
+          "parcel_count": {
+            "meaning": "단지에 든 필지의 수. 세는 곳이 없어 늘 0 이다",
+            "required": true,
+            "type": "long",
+            "unit": "필지"
+          },
+          "parent_method": {
+            "codes": {
+              "inferred_code_scheme": "단지 코드의 앞 다섯 자리로 짐작한 상위 단지",
+              "official": "산업입지정보시스템이 적은 상위 단지"
+            }
+          },
+          "parent_official_complex_code": {},
+          "published_at_utc": {
+            "required": true,
+            "type": "timestamp"
+          },
+          "sido_code": {
+            "meaning": "지금 쓰는 시도 코드 두 자리. 어느 원천도 지역을 말하지 않는 단지는 비어 있다"
+          },
+          "sido_name": {
+            "meaning": "sido_code 의 지금 이름"
+          },
+          "sigungu_code": {
+            "meaning": "지금 쓰는 시군구 코드 다섯 자리. 옛 코드가 둘 이상으로 갈라졌거나 지역을 모르면 비어 있다"
+          },
+          "source_snapshot_id": {
+            "required": true
+          },
+          "status": {
+            "codes": {
+              "developing": "조성중",
+              "operating": "조성완료",
+              "planned": "준비중, 보상중"
+            },
+            "meaning": "조성 상태. 준비중과 보상중이 한 코드라, 둘을 가르려면 development_stage 를 읽는다",
+            "required": true
+          },
+          "status_raw": {}
+        },
+        "key": [
+          "complex_id"
+        ],
+        "reads": {
+          "codes": {
+            "columns": [
+              "code",
+              "current_code"
+            ],
+            "table": "silver.legal_dong_code_current"
+          },
+          "complexes": {
+            "columns": [
+              "complex_id",
+              "official_complex_code",
+              "complex_name",
+              "complex_kind",
+              "status",
+              "development_stage",
+              "complex_kind_raw",
+              "status_raw",
+              "sido_code",
+              "sigungu_code",
+              "primary_bjdong_code",
+              "address_text",
+              "management_agency_name",
+              "developer_name",
+              "designated_date",
+              "construction_start_date",
+              "completion_date",
+              "official_area_sqm",
+              "development_progress_percent",
+              "lot_sales_status",
+              "lot_sales_status_raw",
+              "business_period_raw",
+              "business_period_start_month",
+              "business_period_end_month",
+              "designation_basis_law_raw",
+              "development_method_raw",
+              "development_purpose_raw",
+              "invited_industries_raw",
+              "hierarchy_level",
+              "parent_official_complex_code",
+              "parent_method",
+              "source_snapshot_id"
+            ],
+            "table": "silver.industrial_complex"
+          },
+          "dongs": {
+            "columns": [
+              "region_cd",
+              "full_name",
+              "status"
+            ],
+            "table": "silver.legal_dong_code"
+          },
+          "shapes": {
+            "columns": [
+              "complex_id",
+              "geometry_wkb",
+              "geometry_srid"
+            ],
+            "table": "gold.industrial_complex_boundary"
+          }
+        },
+        "row": "산업단지 하나. 원천의 지금 줄에 지금 쓰는 시도·시군구 코드와 시도의 이름과 경계의 가운데 점을 붙인다",
+        "rules": [
+          "one active row per complex_id",
+          "parcel_count is non-negative",
+          "iceberg_snapshot_id is present",
+          "published_at_utc is present"
+        ],
+        "run": {
+          "called": "complex_catalog",
+          "size": "xlarge"
+        },
+        "sort": [
+          "name",
+          "complex_id"
+        ],
+        "split": "whole",
+        "sql": "document.sql",
+        "title": "산업단지 목록"
+      },
+      "files": [
+        "datasets/gold/industrial_complex_profile/document.sql"
+      ],
+      "lane": {
+        "build": "build-complex-catalog-versions",
+        "job": "gold_complex_catalog_versions_build",
+        "made_by": "datasets/gold/industrial_complex_profile/document.sql",
+        "reads": []
+      },
+      "table": "gold.industrial_complex_profile"
+    },
     "gold/parcel_marker": {
       "definition": {
         "absent": [
@@ -483,81 +796,6 @@
         ]
       },
       "table": "gold.search_name"
-    },
-    "national/industrial-complexes": {
-      "definition": {
-        "key": [
-          "complex_id"
-        ],
-        "reads": {
-          "codes": {
-            "columns": [
-              "code",
-              "current_code"
-            ],
-            "table": "silver.legal_dong_code_current"
-          },
-          "complexes": {
-            "columns": [
-              "complex_id",
-              "official_complex_code",
-              "complex_name",
-              "complex_kind",
-              "status",
-              "development_stage",
-              "complex_kind_raw",
-              "status_raw",
-              "sido_code",
-              "sigungu_code",
-              "primary_bjdong_code",
-              "address_text",
-              "management_agency_name",
-              "developer_name",
-              "designated_date",
-              "construction_start_date",
-              "completion_date",
-              "official_area_sqm",
-              "development_progress_percent",
-              "lot_sales_status",
-              "lot_sales_status_raw",
-              "business_period_raw",
-              "business_period_start_month",
-              "business_period_end_month",
-              "designation_basis_law_raw",
-              "development_method_raw",
-              "development_purpose_raw",
-              "invited_industries_raw",
-              "hierarchy_level",
-              "parent_official_complex_code",
-              "parent_method",
-              "source_snapshot_id"
-            ],
-            "table": "silver.industrial_complex"
-          },
-          "dongs": {
-            "columns": [
-              "region_cd",
-              "full_name",
-              "status"
-            ],
-            "table": "silver.legal_dong_code"
-          },
-          "shapes": {
-            "columns": [
-              "complex_id",
-              "geometry_wkb",
-              "geometry_srid"
-            ],
-            "table": "gold.industrial_complex_boundary"
-          }
-        },
-        "split": "whole",
-        "sql": "document.sql",
-        "table": "gold.industrial_complex_profile"
-      },
-      "files": [
-        "datasets/national/industrial-complexes/document.sql"
-      ]
     },
     "parcel/building_permits": {
       "definition": {
@@ -9532,6 +9770,19 @@
     }
   },
   "lanes": {
+    "gold_complex_catalog_versions_build": {
+      "command": "run-gold-versions",
+      "environment": {
+        "BUILD": "build-complex-catalog-versions"
+      },
+      "handover": "none",
+      "role": "gold-complex-catalog-versions",
+      "secrets": [],
+      "size": "xlarge",
+      "state": "table",
+      "work_dirs": [],
+      "write_prefixes": []
+    },
     "gold_factory_industry_versions_build": {
       "command": "run-gold-versions",
       "environment": {

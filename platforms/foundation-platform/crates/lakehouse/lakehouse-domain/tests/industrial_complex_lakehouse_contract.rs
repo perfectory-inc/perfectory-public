@@ -122,11 +122,10 @@ fn the_industrial_complex_tables_neither_require_nor_partition_on_a_region() {
                 contract.table_name
             );
         }
-        assert_eq!(contract.partition_spec, &["source_snapshot_id"]);
-        for entry in contract.sort_order {
+        for entry in contract.partition_spec.iter().chain(contract.sort_order) {
             assert!(
                 !entry.contains("sido_code") && !entry.contains("sigungu_code"),
-                "{} still sorts on a region: {entry}",
+                "{} is still laid out by a region: {entry}",
                 contract.table_name
             );
         }
