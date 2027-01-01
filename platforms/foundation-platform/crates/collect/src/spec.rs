@@ -109,12 +109,25 @@ pub struct Dataset {
     pub slug: String,
     pub name_ko: String,
     pub institution_ko: String,
-    /// How often the provider publishes it, when nothing else says so.
-    pub published: Option<String>,
+    /// How often the provider brings something new; how long it may bring nothing follows from it (the delivery check).
+    pub published: Published,
     /// How much of one reading may hold nothing and still be an answer; absent, none of it: an empty answer is then the
     /// provider not answering us, and nothing is told by it.
     pub may_be_empty: Option<Extent>,
     pub mode: Mode,
+}
+
+/// How often a provider publishes a dataset.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Published {
+    Continuous,
+    Daily,
+    Monthly,
+    Bimonthly,
+    Quarterly,
+    Yearly,
+    Irregular,
 }
 
 /// How much of one reading of a dataset.

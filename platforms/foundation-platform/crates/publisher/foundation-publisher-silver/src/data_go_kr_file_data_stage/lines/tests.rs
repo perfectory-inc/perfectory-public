@@ -313,7 +313,7 @@ fn every_sale_source_s_line_stages_its_read_and_its_stored_files() -> anyhow::Re
         [
             "ilis|99901|f1|2099-01-02 03:04:05.123456|200|read|3|2|1|20990102T030405Z",
             "kicox|99902|f2|2099-01-02 03:05:00.000000|200|incomplete|2|1|2|20990102T030405Z",
-            "lh|9999999999|f3|2099-01-02 03:06:00.000000|NULL|failed|NULL|NULL|3|20990102T030405Z",
+            "factoryon|9999999999|f3|2099-01-02 03:06:00.000000|NULL|failed|NULL|NULL|3|20990102T030405Z",
             "ilis|99901|f1b|2099-01-02 04:00:00.000000|200|read|1|1|4|20990102T030405Z",
         ]
     );
@@ -374,7 +374,6 @@ fn a_plan_s_objects_go_to_the_entry_of_their_source() -> anyhow::Result<()> {
             "factoryongokr__industrial_land_sale_notice_detail",
             "industrylandorkr__industrial_land_sale_notice_detail",
             "kicoxorkr__industrial_land_sale_notice_detail",
-            "datagokr__korea_land_housing_land_notice_detail",
         ]
     );
     assert_eq!(

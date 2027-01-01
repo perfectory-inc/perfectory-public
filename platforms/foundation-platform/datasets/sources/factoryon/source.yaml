@@ -14,6 +14,7 @@ datasets:
   industrial_land_sale_notice_detail:
     name_ko: 공장설립온라인 분양 및 처분신청 공고·첨부
     institution_ko: 한국산업단지공단
+    published: irregular
     mode:
       posts:
         operation: detail

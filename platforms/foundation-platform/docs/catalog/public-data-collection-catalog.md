@@ -19,10 +19,10 @@ last_reviewed: 2026-07-30
 
 ## 현재 카탈로그 규모
 
-- 엔드포인트 정의: **180개**
-- 고유 dataset slug: **153개**
-- 고유 Bronze source slug: **178개**
-- 국가 수집 허용 endpoint: **162개**
+- 엔드포인트 정의: **177개**
+- 고유 dataset slug: **151개**
+- 고유 Bronze source slug: **176개**
+- 국가 수집 허용 endpoint: **159개**
 
 ## 제공기관별 정리
 
@@ -30,7 +30,7 @@ last_reviewed: 2026-07-30
 |---|---:|---:|---|
 | code.go.kr | 1 | 1 | 전용 커맨드 1 |
 | courtauction.go.kr | 13 | 13 | 전용 커맨드 13 |
-| data.go.kr | 51 | 40 | API 예정 23, 전용 커맨드 18, 중복 API 비활성 10 |
+| data.go.kr | 48 | 37 | API 예정 20, 전용 커맨드 18, 중복 API 비활성 10 |
 | factoryon.go.kr | 1 | 1 | 전용 커맨드 1 |
 | hub.go.kr | 59 | 59 | 파일 실행 59 |
 | industryland.or.kr | 6 | 5 | 전용 커맨드 6 |
@@ -50,7 +50,7 @@ last_reviewed: 2026-07-30
 | `data_go_kr_file_data` | 18 | data.go.kr 파일 데이터: 한국산업단지공단 전국등록공장현황 |
 | `ilis` | 1 | industryland.or.kr 산업단지 고시 상세·첨부 |
 | `ilis_address` | 3 | industryland.or.kr 산업단지 목록·고시 목록·상세 (주소 해소 출처) |
-| `industrial_land_sale_notice` | 7 | 산업용지 분양공고: ILIS 분양공고·한국산업단지공단 게시판·LH 토지 공고와 그 첨부 |
+| `industrial_land_sale_notice` | 4 | 산업용지 분양공고: 공장설립온라인·ILIS 분양공고·한국산업단지공단 게시판과 그 첨부 |
 | `juso_electronic_map_bulk` | 6 | juso.go.kr 주소정보 전자지도 벌크 (수동 승인) |
 | `juso_public_file` | 1 | juso.go.kr 공개하는 주소: 도로명주소 한글 전체분(월) |
 | `mois_standard_code_open_api` | 1 | 설명 필요 |
@@ -128,9 +128,6 @@ last_reviewed: 2026-07-30
 | data.go.kr | 등록공장 | 표준지공시지가 | 공개 웹 화면 (전용 커맨드) | true | 전용 커맨드 |
 | data.go.kr | 등록공장 | 도시철도역 | 공개 웹 화면 (전용 커맨드) | true | 전용 커맨드 |
 | data.go.kr | 등록공장 | 대학교 | 공개 웹 화면 (전용 커맨드) | true | 전용 커맨드 |
-| data.go.kr | 산업용지 분양공고 | LH 토지 분양임대공고 상세·첨부 | 공개 API | true | API 예정 |
-| data.go.kr | 산업용지 분양공고 | LH 토지 분양임대공고 공급정보(필지) | 공개 API | true | API 예정 |
-| data.go.kr | 산업용지 분양공고 | LH 토지 분양임대공고 목록 | 공개 API | true | API 예정 |
 | data.go.kr | mois_standard_code_open_api | 행정표준코드 법정동코드 목록 | 공개 API | false | API 예정 |
 | data.go.kr | 온비드 공매 | 온비드 물건상세 입찰정보 | 공개 API | true | API 예정 |
 | data.go.kr | 온비드 공매 | 온비드 물건 입찰결과상세 | 공개 API | true | API 예정 |

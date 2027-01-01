@@ -25,11 +25,7 @@
         "parcel-daily-document-to-serving-edition",
         "parcel-units-to-serving-edition",
         "parcel-unit-prices-to-serving-edition"
-      ],
-      "expected_outcome": {
-        "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when another edition comes into service. That it is not behind the lanes that build one is the asset reconciler's lag."
-      }
+      ]
     }
   ],
   "assets": [

@@ -147,11 +147,7 @@
         "silver-media-paper-check-to-silver-public-closing",
         "gold-place-number-to-silver-public-closing",
         "silver-legal-dong-code-current-to-silver-public-closing"
-      ],
-      "expected_outcome": {
-        "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when something is asked to be closed or opened, or a closed sale names something new: `unchanged` otherwise."
-      }
+      ]
     }
   ]
 }

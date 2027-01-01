@@ -64,11 +64,7 @@
         "source-vworld-dataset-to-silver-regulation-zone",
         "silver-legal-dong-code-to-silver-regulation-zone",
         "silver-legal-dong-code-change-to-silver-regulation-zone"
-      ],
-      "expected_outcome": {
-        "changes_within_hours": 1008,
-        "basis": "issued on the days of the land right registration editions; the longest wait was 39 days, plus three days to collect and load."
-      }
+      ]
     }
   ]
 }

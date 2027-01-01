@@ -16,7 +16,7 @@ datasets:
   highway_access_point:
     name_ko: 한국도로공사_출입시설 준공년도
     institution_ko: 한국도로공사
-    published: irregularly
+    published: irregular
     mode:
       files:
         pk: "15116370"
@@ -40,7 +40,7 @@ datasets:
   railway_station:
     name_ko: 국가철도공단_철도역 정보
     institution_ko: 국가철도공단
-    published: irregularly
+    published: irregular
     mode:
       files:
         pk: "15067652"
@@ -48,7 +48,7 @@ datasets:
   port:
     name_ko: 해양수산부_항만정보
     institution_ko: 해양수산부
-    published: irregularly
+    published: irregular
     mode:
       files:
         pk: "15088273"
@@ -56,7 +56,7 @@ datasets:
   airport:
     name_ko: 한국공항공사_공항 위치정보
     institution_ko: 한국공항공사
-    published: irregularly
+    published: irregular
     mode:
       files:
         pk: "15002851"
@@ -116,7 +116,7 @@ datasets:
   elevator_installation:
     name_ko: 한국승강기안전공단_승강기 설치 현황
     institution_ko: 한국승강기안전공단
-    published: irregularly
+    published: irregular
     mode:
       files:
         pk: "15112638"
@@ -125,7 +125,7 @@ datasets:
   knowledge_industry_center:
     name_ko: 한국산업단지공단_전국지식산업센터현황
     institution_ko: 한국산업단지공단
-    published: irregularly
+    published: irregular
     mode:
       files:
         pk: "15117154"

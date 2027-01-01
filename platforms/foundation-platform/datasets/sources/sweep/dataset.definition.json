@@ -56,11 +56,7 @@
       "description": "The V-World half of the daily source sweep on AWS (W123g, coordinator 2026-12-03 D1): at its beat the publisher's collect-plan lists the datasets its lane names of datasets/sources/vworld-dataset/source.yaml and adds the releases Bronze lacks, newest first up to that file's new_bytes_per_run, as Dagster partitions of collect/<job>/files; one run of the new partitions (collect-files) collects them content-addressed and measures the new ZIPs' members. It no longer waits for the host ledger's import, which is done (note 2026-12-09): a source the host never collected starts from nothing. The files the provider gives only through its RAON agent are its too: a task of its files run brings them to the work store (the contract's files.task) and collect-files lands them. Its AWS lane (config/aws-platform.contract.json collect.lanes, same id) keeps no state beyond the Bronze ledger.",
       "pipeline_graph_edges": [
         "daily-source-sweep-to-source-vworld-dataset"
-      ],
-      "expected_outcome": {
-        "changes_within_hours": 96,
-        "basis": "as the host sweep it took over: it collects the daily-changing V-World inventories (land forest, transfer history, right registration and land use zone: expected_cadence daily, 72 h) plus one daily turn; the host sweep's journal 10-12..11-11 measured changed 16 of 19 runs, longest gap 72.1 h."
-      }
+      ]
     },
     {
       "id": "building_hub_bulk_sweep",
@@ -69,11 +65,7 @@
       "description": "The HUB half of the daily source sweep on AWS (W123g, coordinator 2026-12-03 D1): at its beat the publisher's collect-plan lists the datasets its lane names of datasets/sources/building-hub/source.yaml (every one but the titles), checked against the provider's whole list first, and adds the files Bronze lacks as Dagster partitions of collect/<job>/files; one run of the new partitions (collect-files) puts each file under its number, then measures the members of the new ZIPs. Its AWS lane (same id) keeps no state beyond the Bronze ledger.",
       "pipeline_graph_edges": [
         "daily-source-sweep-to-source-building-hub-bulk"
-      ],
-      "expected_outcome": {
-        "changes_within_hours": 1104,
-        "basis": "the HUB bulk files are released monthly (expected_cadence monthly in the endpoint catalog, 1,080 h) plus one daily turn."
-      }
+      ]
     }
   ]
 }

@@ -17,11 +17,7 @@
         "silver-land-transfer-to-silver-parcel-registry",
         "silver-land-transfer-relation-to-silver-parcel-registry",
         "silver-parcel-number-change-history-to-silver-parcel-registry"
-      ],
-      "expected_outcome": {
-        "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag and its lane's behind-inputs bound; a change bound here would report a source that published nothing."
-      }
+      ]
     }
   ],
   "assets": [

@@ -50,11 +50,7 @@
       "pipeline_graph_edges": [
         "source-vworld-dataset-to-silver-industrial-complex-boundary",
         "silver-industrial-complex-to-silver-industrial-complex-boundary"
-      ],
-      "expected_outcome": {
-        "changes_within_hours": null,
-        "no_change_bound_reason": "Its provider publishes on no fixed day (expected_cadence `irregular` in contracts/public-source-endpoint-catalog.v1.json), so a run that finds nothing new is healthy. That it keeps finishing is the done bound."
-      }
+      ]
     }
   ]
 }
