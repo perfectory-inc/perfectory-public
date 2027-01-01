@@ -150,7 +150,7 @@ async fn what_is_near_a_parcel_is_measured_when_asked() -> Result<()> {
     for refused in ["0", "3001", "-1", "%2B500", "0500", "12.5", "near", ""] {
         let (status, why) = near(&app, &format!("{LAND}/nearby?store_reach_m={refused}")).await?;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
-        assert!(why.to_string().contains("from 1 to 3000"), "{why}");
+        assert!(why.to_string().contains("1부터 3000까지"), "{why}");
     }
     Ok(())
 }

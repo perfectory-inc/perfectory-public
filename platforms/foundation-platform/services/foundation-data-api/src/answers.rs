@@ -43,7 +43,7 @@ pub fn lies_at(reading: &Reading, dataset: &str, key: &str) -> Result<Redirect, 
         ("name" = String, Path, description = "Its fingerprint and the run that wrote it")
     ),
     responses(
-        (status = 200, description = "The answer to the question that told its name, gzipped whatever is asked for", body = serde_json::Value),
+        (status = 200, description = "The answer to the question that told its name, gzipped whatever is asked for", body = Object),
         (status = 404, description = "No answer has this name"),
         (status = 503, description = "It cannot be read now")
     )
