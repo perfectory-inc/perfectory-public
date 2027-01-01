@@ -462,6 +462,18 @@ class IdentityOnAws(unittest.TestCase):
         login = definitions[definitions.index('name      = "login"'):definitions.index('"sign-in-proof"')]
         self.assertIn('command = local.health_commands["login"], interval = 20, timeout = 10, startPeriod = 120, retries = 9', login)
 
+    def test_a_copy_answers_for_as_long_as_its_private_name_is_held(self) -> None:
+        # Login stops before Zitadel (dependsOn), which answers nothing new once it is asked to stop; so Login stays.
+        definitions = body("aws_ecs_task_definition.identity")["container_definitions"]
+        login = definitions[definitions.index('name      = "login"'):definitions.index('"sign-in-proof"')]
+        self.assertIn('dependsOn       = [{ containerName = "zitadel", condition = "START" }]', login)
+        self.assertIn('{ name = "NEXT_MANUAL_SIG_HANDLE", value = "true" }', login)
+        self.assertIn("process.on('SIGTERM',()=>setTimeout(process.exit,${local.still_asked_seconds * 1000}))", login)
+        names = [(address, service["dns_config"]) for address, service in blocks() if address.startswith("aws_service_discovery_service.")]
+        self.assertEqual(len(names), 3)
+        for address, dns in names:
+            self.assertEqual(dns[0]["dns_records"][0]["ttl"], "${local.internal_names.held_seconds}", address)
+
     def test_a_health_check_asks_the_port_its_service_listens_on(self) -> None:
         contract = aws_stack.contract()
         checks, web, login = contract["ecs"]["health_checks"], contract["gongzzang_app"]["service"], contract["identity"]["service"]
@@ -477,7 +489,7 @@ class IdentityOnAws(unittest.TestCase):
         definitions = body("aws_ecs_task_definition.identity")["container_definitions"]
         proof = definitions[definitions.index('"sign-in-proof"'):definitions.index('name      = "cloudflared"')]
         tunnel = definitions[definitions.index('name      = "cloudflared"'):]
-        self.assertIn('dependsOn   = [{ containerName = "sign-in-proof", condition = "SUCCESS" }]', tunnel)
+        self.assertIn('dependsOn = [{ containerName = "sign-in-proof", condition = "SUCCESS" }, { containerName = "login", condition = "HEALTHY" }]', tunnel)
         self.assertIn("essential  = false", proof)
         self.assertIn('dependsOn        = [{ containerName = "login", condition = "HEALTHY" }]', proof)
         self.assertIn('valueFrom = aws_ssm_parameter.identity_sign_in_probe.arn', proof)

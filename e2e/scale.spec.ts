@@ -1,15 +1,20 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { request as open } from "node:http";
+import { readFile, writeFile } from "node:fs/promises";
+import { Agent, request as open } from "node:http";
 import { promisify } from "node:util";
 import { type APIRequestContext, type Browser, expect } from "@playwright/test";
 import { consoleUrl, enterConsole } from "./console.ts";
 import { send, setting, test } from "./people.ts";
 
-// While members read, write and sign in, every service gets a copy more and then loses its oldest, as ECS stops one: SIGTERM,
-// and SIGKILL 30 seconds later (its stopTimeout where a task definition names none).
+// While members read, write and sign in, every service gets a copy more, as ECS starts one: its private name tells of it once
+// it is healthy (the tunnel's container, the last to start, waits for that). Then each loses its oldest, as ECS stops one: its
+// private name goes, its front door lets go of it, and its programs are stopped one after the other, each by SIGTERM and by
+// SIGKILL 30 seconds later (its stopTimeout where a task definition names none).
 const STOP_SECONDS = 30;
 const KILLED = 137;
+/** The copies the private names still tell (Corefile): all of them while it is empty. */
+const NAMES = `${setting("RUN")}/names`;
 const SITE = `https://${setting("WEB_HOST")}`;
 const ISSUER = `https://${setting("ISSUER_HOST")}`;
 
@@ -19,13 +24,24 @@ const docker = async (...asked: string[]) => (await run("docker", asked)).stdout
 const copies = async (service: string) =>
   (await docker("ps", "--quiet", "--filter", "label=com.docker.compose.project=e2e", "--filter", `label=com.docker.compose.service=${service}`)).reverse();
 const inspect = async (copy: string, format: string) => (await docker("inspect", "--format", format, copy))[0];
+const address = (copy: string) => inspect(copy, "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}");
+/** Has the private names tell, within a second, of these copies alone: each its address and its service. Of every one when empty. */
+const tell = (only: string[]) => writeFile(NAMES, only.map((line) => `${line}\n`).join(""));
 const after = (milliseconds: number) => new Promise((done) => setTimeout(done, milliseconds));
 
 const FORM = "application/x-www-form-urlencoded";
-/** What each program listens on, and a request of which one half is sent before the signal and the other after it. */
-const SERVICES: Record<string, { port: number; half?: { path: string; headers: Record<string, string>; body: string; answers: number[] } }> = {
+/** How long another service may hold the address a private name gave. */
+const HELD = JSON.parse(await readFile("../platforms/foundation-platform/config/internal-names.contract.json", "utf8")).held_seconds * 1_000;
+/**
+ * What each program listens on, and a request of which one half is sent before it takes no new one and the other after it.
+ * `named`: other services ask it by its private name. `lingers`: it takes new ones after its signal, and ends each
+ * connection with its answer.
+ */
+const SERVICES: Record<string, { port: number; named?: true; lingers?: true; half?: { path: string; headers: Record<string, string>; body: string; answers: number[] } }> = {
   "member-api": {
     port: 8080,
+    named: true,
+    lingers: true,
     half: {
       path: "/v1/sign-in/options",
       headers: { "content-type": "application/json", authorization: `Bearer ${setting("SECRET")}` },
@@ -33,7 +49,7 @@ const SERVICES: Record<string, { port: number; half?: { path: string; headers: R
       answers: [403, 404],
     },
   },
-  "listing-api": { port: 8080 },
+  "listing-api": { port: 8080, named: true, lingers: true },
   "gongzzang-web": {
     port: 3000,
     half: {
@@ -46,6 +62,7 @@ const SERVICES: Record<string, { port: number; half?: { path: string; headers: R
   login: { port: 3000 },
   zitadel: {
     port: 8080,
+    named: true,
     half: {
       path: "/oauth/v2/token",
       headers: { "content-type": FORM, host: setting("ISSUER_HOST"), "x-forwarded-proto": "https" },
@@ -54,6 +71,9 @@ const SERVICES: Record<string, { port: number; half?: { path: string; headers: R
     },
   },
 };
+
+/** The programs of one task, in the order they are stopped. */
+const TASKS = [["member-api"], ["listing-api"], ["gongzzang-web"], ["login", "zitadel"]];
 
 /** Sends the first half of a request to one copy itself: `finish` sends the rest and gives the answer's status. */
 async function halfSent(host: string, port: number, { path, headers, body }: NonNullable<(typeof SERVICES)[string]["half"]>) {
@@ -79,6 +99,31 @@ const taken = (host: string, port: number) =>
       .end();
   });
 
+/** Asks a copy by its address for as long as another service may hold it: the asks no answer came to, and how many there were. */
+async function held(host: string, port: number) {
+  const unanswered: string[] = [];
+  let asked = 0;
+  for (const until = Date.now() + HELD; Date.now() < until; asked++) {
+    await new Promise<void>((done) => {
+      const lost = (error: Error) => {
+        unanswered.push(`${new Date().toISOString()} ${error.message}`);
+        done();
+      };
+      open({ host, port, path: "/", agent: false }, (answer) => answer.resume().on("end", done).on("error", lost)).on("error", lost).end();
+    });
+    await after(20);
+  }
+  return { asked, unanswered };
+}
+
+/** Whether a copy ends the connection with its answer, though the caller would keep it. */
+const ends = (host: string, port: number) => {
+  const agent = new Agent({ keepAlive: true });
+  return new Promise<boolean>((done, fail) => {
+    open({ host, port, agent }, (answer) => done(answer.resume().headers.connection === "close")).on("error", fail).end();
+  }).finally(() => agent.destroy());
+};
+
 /** The first half of a sign-in: the login server knows the request, and nobody has said who they are. */
 async function begun(browser: Browser) {
   const { request } = await browser.newContext();
@@ -93,7 +138,8 @@ async function begun(browser: Browser) {
 async function signedIn({ request, authRequest }: { request: APIRequestContext; authRequest: string }, login = setting("MEMBER_LOGIN")) {
   const form = { authRequest, loginName: login, password: setting("PASSWORD") };
   const page = await request.post("/api/auth/sign-in", { form, headers: { origin: SITE } });
-  if (!page.ok() || new URL(page.url()).pathname !== "/me") throw new Error(`a sign-in ends with ${page.status()} at ${new URL(page.url()).pathname}`);
+  const { pathname, searchParams } = new URL(page.url());
+  if (!page.ok() || pathname !== "/me") throw new Error(`a sign-in ends with ${page.status()} at ${pathname}: ${searchParams.get("error")}`);
   return request;
 }
 
@@ -149,30 +195,57 @@ test("대가 늘고 주는 동안에도 요청은 하나도 실패하지 않고,
 
   const names = Object.keys(SERVICES);
   const stack = ["compose", "--progress", "quiet", "--project-name", "e2e", "--file", "compose.yml", "--file", `${setting("RUN")}/health.json`];
+  const told = names.map(async (name) => Promise.all((await copies(name)).map(async (copy) => `${await address(copy)} ${name}`)));
+  await tell((await Promise.all(told)).flat());
+  await after(1_500);
   const scaled = names.flatMap((name) => ["--scale", `${name}=3`]);
   await docker(...stack, "up", "--detach", "--wait", "--no-recreate", "--no-deps", ...scaled, ...names);
+  await tell([]);
+  await after(1_500);
   console.log(`한 대씩 더했다: ${JSON.stringify(answered)}`);
 
-  for (const [name, { port, half }] of Object.entries(SERVICES)) {
-    const all = await copies(name);
-    expect(all, name).toHaveLength(3);
-    const [oldest] = all;
-    const host = await inspect(oldest, "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}");
-    const middle = half && (await halfSent(host, port, half));
-    expect(await taken(host, port), `${name} 가 신호 앞에서 받는다`).toBe(true);
-    const signal = Date.now();
-    const stopping = docker("stop", "--time", `${STOP_SECONDS}`, oldest);
-    if (half && middle) {
-      // It takes no new one, and still holds the one it had.
-      await expect.poll(() => taken(host, port), { message: `${name} 가 새 요청을 안 받는다`, timeout: 5_000 }).toBe(false);
-      await after(1_000);
-      expect(half.answers, `${name} 가 하던 것을 끝낸다`).toContain(await middle.finish());
+  for (const task of TASKS) {
+    const programs = [];
+    const stay: string[] = [];
+    for (const name of task) {
+      const [oldest, ...others] = await copies(name);
+      expect(others, name).toHaveLength(2);
+      for (const copy of others) stay.push(`${await address(copy)} ${name}`);
+      programs.push({ ...SERVICES[name], name, oldest, host: await address(oldest) });
     }
-    await stopping;
-    const code = Number(await inspect(oldest, "{{.State.ExitCode}}"));
-    console.log(`${name}: 신호 뒤 ${Date.now() - signal}ms 에 스스로 끝남(${code})`);
-    expect(code, `${name} 가 스스로 끝난다`).not.toBe(KILLED);
-    await docker("rm", oldest);
+    await tell(stay);
+    const holders = programs.filter(({ named }) => named).map(async ({ name, host, port }) => ({ name, ...(await held(host, port)) }));
+    await after(2_500); // its front door lets go of it
+
+    for (const { name, oldest, host, port, lingers, half } of programs) {
+      let middle = half && !lingers ? await halfSent(host, port, half) : undefined;
+      expect(await taken(host, port), `${name} 가 신호 앞에서 받는다`).toBe(true);
+      const signal = Date.now();
+      const stopping = docker("stop", "--time", `${STOP_SECONDS}`, oldest);
+      if (lingers) {
+        // Whoever kept a connection makes its next one to a copy that stays, before this one closes them.
+        await expect.poll(() => ends(host, port), { message: `${name} 가 답마다 연결을 끝낸다`, timeout: 2_000 }).toBe(true);
+        await Promise.all(holders);
+        middle = half && (await halfSent(host, port, half));
+      }
+      if (half && middle) {
+        // It takes no new one, and still holds the one it had.
+        await expect.poll(() => taken(host, port), { message: `${name} 가 새 요청을 안 받는다`, timeout: 10_000 }).toBe(false);
+        await after(1_000);
+        expect(half.answers, `${name} 가 하던 것을 끝낸다`).toContain(await middle.finish());
+      }
+      await stopping;
+      const code = Number(await inspect(oldest, "{{.State.ExitCode}}"));
+      console.log(`${name}: 신호 뒤 ${Date.now() - signal}ms 에 스스로 끝남(${code})`);
+      expect(code, `${name} 가 스스로 끝난다`).not.toBe(KILLED);
+      await docker("rm", oldest);
+    }
+    for (const { name, asked, unanswered } of await Promise.all(holders)) {
+      console.log(`${name}: 이름에서 빠진 뒤 ${HELD}ms 동안 옛 주소로 ${asked}번 물어 답 없는 것 ${unanswered.length}번`);
+      expect(unanswered, `${name} 가 이름이 묵는 동안 답한다`).toEqual([]);
+      expect(asked, name).toBeGreaterThan(50);
+    }
+    await tell([]);
     await after(1_500);
   }
 

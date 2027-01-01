@@ -21,7 +21,7 @@ resource "aws_service_discovery_service" "zitadel" {
     routing_policy = "MULTIVALUE"
     dns_records {
       type = "A"
-      ttl  = 10
+      ttl  = local.internal_names.held_seconds
     }
   }
 }

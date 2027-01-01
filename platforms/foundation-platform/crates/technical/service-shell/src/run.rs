@@ -11,13 +11,13 @@ use std::{
 use anyhow::{ensure, Context as _};
 use axum::{
     extract::{DefaultBodyLimit, Request},
-    http::StatusCode,
-    middleware::{from_fn, Next},
+    http::{header::CONNECTION, HeaderValue, StatusCode},
+    middleware::{from_fn, map_response, Next},
     response::{IntoResponse as _, Response},
     routing::get,
     Router,
 };
-use foundation_shared_kernel::staff_address;
+use foundation_shared_kernel::{staff_address, stop};
 use tokio::sync::Semaphore;
 use tower_http::catch_panic::CatchPanicLayer;
 
@@ -119,7 +119,8 @@ pub fn log() {
         .init();
 }
 
-/// Serves `router` at `listen` until the process is asked to stop, then finishes the requests in flight.
+/// Serves `router` at `listen` until the process was asked to stop and no one asks it any more, then finishes the requests
+/// in flight.
 ///
 /// # Errors
 /// `listen` is not an address or cannot be bound, or the server fails.
@@ -129,8 +130,15 @@ pub async fn serve(listen: &str, router: Router) -> anyhow::Result<()> {
         .await
         .with_context(|| format!("{address} cannot be listened on"))?;
     tracing::info!(%address, "listening");
+    let router = router.layer(map_response(|mut response: Response| async move {
+        if stop::leaving() {
+            let headers = response.headers_mut();
+            headers.insert(CONNECTION, HeaderValue::from_static("close"));
+        }
+        response
+    }));
     axum::serve(listener, router)
-        .with_graceful_shutdown(foundation_shared_kernel::stop::stopped())
+        .with_graceful_shutdown(stop::unasked()?)
         .await?;
     Ok(())
 }

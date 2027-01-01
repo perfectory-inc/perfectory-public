@@ -17,6 +17,8 @@ tries=0
 
 RUN="$(mktemp -d)"; export RUN
 mkdir -m 777 "$RUN/tokens" "$RUN/results"; mkdir -m 755 "$RUN/tax"
+: >"$RUN/names"; chmod 644 "$RUN/names"
+STILL_ASKED="$(jq -er '.held_seconds + .spare_seconds' "$platform/config/internal-names.contract.json")"; export STILL_ASKED
 SECRET="$(openssl rand -hex 16)"; export SECRET
 PASSWORD="E2e-$(openssl rand -hex 12)!"; export PASSWORD STAFF_LOGIN=staff@example.test
 LONG_SECRET="$SECRET$SECRET"; export LONG_SECRET
@@ -102,6 +104,9 @@ cat "$base"/{foundation,identity}-bootstrap.sql "$aws/gongzzang-bootstrap.sql" |
 bash "$root/scripts/ci/docker-pull.sh" --compose --project-name e2e --file "$here/compose.yml" --profile once
 until compose build db; do ((++tries < 4)); sleep 10; done  # its packages come from the network
 compose up --detach --wait db
+compose up --detach names
+names="$(compose ps --quiet names)"
+NAMES_ADDRESS="$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$names")"; export NAMES_ADDRESS
 compose up --detach aws edge
 cat "$base"/{role-password,foundation-bootstrap}.sql "$root/packages/web-session/session.sql" | sql "$DB_ADMIN" postgres --set db_name=foundation
 cat "$base"/{role-password,identity-bootstrap}.sql | sql "$DB_ADMIN" postgres

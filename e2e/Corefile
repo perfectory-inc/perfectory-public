@@ -1,0 +1,13 @@
+# The private names, as Cloud Map tells them: a service's copies, or those alone that `names` still has (scale.spec.ts takes
+# a copy that is to stop out of it).
+.:53 {
+	rewrite stop {
+		name suffix .e2e.internal. . answer auto
+	}
+	hosts /e2e/names {
+		ttl 1
+		reload 200ms
+		fallthrough
+	}
+	forward . 127.0.0.11
+}

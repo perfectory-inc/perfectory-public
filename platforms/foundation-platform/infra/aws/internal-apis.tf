@@ -3,6 +3,10 @@
 # routes are the public document's; every route keeps its own door, whichever way it is asked.
 
 locals {
+  # How long a private name is held, and how long after it goes its copy still answers.
+  internal_names      = jsondecode(file("${path.module}/../../config/internal-names.contract.json"))
+  still_asked_seconds = local.internal_names.held_seconds + local.internal_names.spare_seconds
+
   internal_apis = { for api in ["data_api", "listing_api", "member_api"] : api => merge(local.contract[api].internal, { port = local.contract[api].service.api_port }) }
   internal_urls = { for api, internal in local.internal_apis : api => "http://${internal.name}.${local.dagster.namespace}:${internal.port}" }
   # Each task by its own group; a caller without one here fails the plan, so no group is opened by hand.
@@ -28,7 +32,7 @@ resource "aws_service_discovery_service" "internal" {
     routing_policy = "MULTIVALUE"
     dns_records {
       type = "A"
-      ttl  = 10
+      ttl  = local.internal_names.held_seconds
     }
   }
 }

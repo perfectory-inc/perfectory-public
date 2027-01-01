@@ -9,12 +9,12 @@
 # The copies of a service, by its name and port, each request at the next one.
 (copies) {
 	reverse_proxy {
-		dynamic a {args[0]} {args[1]} {
+		dynamic a {args[0]}.e2e.internal {args[1]} {
 			refresh 1s
 		}
 		lb_policy round_robin
-		# A front door sends a copy that stops nothing new. This one still asks it, is refused, and asks the next; what a copy
-		# had taken is asked of no other, so a request it drops fails here.
+		# A copy may have its name before it listens: it refuses, and the next is asked. What a copy had taken is asked of no
+		# other, so a request it drops fails here.
 		lb_try_duration 5s
 		lb_retry_match {
 			method NONE
