@@ -8,7 +8,7 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /**
-         * foundation-platform.industrial_complex_index major 1 revision 4
+         * foundation-platform.industrial_complex_index major 1 revision 5
          * @description Every industrial complex's list fields and the key of its current Gold profile, one document at gold/industrial-complex/index.json on the parcel edge, complex_id order. generation counts the index's changes; each one is also kept create-only at gold/industrial-complex/index-history/<generation>.json. content_sha256 is the hash of the complex's Gold row without its run columns (iceberg_snapshot_id, published_at_utc): a complex whose hash did not change keeps its profile. source is the Gold snapshot the last change was read from. A field that is not required may be absent or null.
          */
         ComplexIndex: {
@@ -26,6 +26,10 @@ export interface components {
                 name: string;
                 kind: string;
                 status: string;
+                /** @description The kind of the complex in the words of its source (국가, 일반, 도시첨단, 농공): what a person is shown. */
+                kind_raw?: string | null;
+                /** @description How far its site is made, in the words of its source (조성완료, 조성중): what a person is shown. */
+                status_raw?: string | null;
                 development_stage?: string | null;
                 sido_code?: string | null;
                 sido_name?: string | null;
@@ -41,6 +45,8 @@ export interface components {
                  * @enum {string|null}
                  */
                 lot_sales_status?: "planned" | "in_progress" | "completed" | null;
+                /** @description Whether its lots are on sale, in the words of its source (분양중); null when it says nothing. */
+                lot_sales_status_raw?: string | null;
                 /** @description ILIS's level of the complex in its tree (sub_dan): 0 a complex, 1 or 2 a part of one. A list counts and sums level 0 or null only, so a complex and its parts are not counted twice. */
                 hierarchy_level?: number | null;
                 /** @description The official code of the complex this one is a part of; null when it is a complex or its parent is not known. */

@@ -27,6 +27,13 @@ pub(super) struct IndexEntry {
     pub(super) name: String,
     pub(super) kind: String,
     pub(super) status: String,
+    /// The source's own words for the kind, the site and the sale: what a list shows.
+    #[serde(default)]
+    pub(super) kind_raw: Option<String>,
+    #[serde(default)]
+    pub(super) status_raw: Option<String>,
+    #[serde(default)]
+    pub(super) lot_sales_status_raw: Option<String>,
     pub(super) development_stage: Option<String>,
     pub(super) sido_code: Option<String>,
     pub(super) sido_name: Option<String>,
@@ -173,6 +180,9 @@ pub(super) fn entry(
         name: required("name")?,
         kind: required("kind")?,
         status: required("status")?,
+        kind_raw: text("kind_raw"),
+        status_raw: text("status_raw"),
+        lot_sales_status_raw: text("lot_sales_status_raw"),
         development_stage: text("development_stage"),
         sido_code: text("sido_code"),
         sido_name: text("sido_name"),
@@ -204,6 +214,9 @@ mod tests {
             "name": name,
             "kind": "general",
             "status": "operating",
+            "kind_raw": "일반",
+            "status_raw": "조성완료",
+            "lot_sales_status_raw": "분양중",
             "sido_code": "99",
             "address_text": null,
             "lon": 127.1232,
@@ -295,6 +308,9 @@ mod tests {
         assert_eq!(part.parent_method.as_deref(), Some("inferred_code_scheme"));
         assert_eq!((part.lon, part.lat), (Some(127.1232), Some(36.1232)));
         assert_eq!(part.lot_sales_status.as_deref(), Some("in_progress"));
+        assert_eq!(part.kind_raw.as_deref(), Some("일반"));
+        assert_eq!(part.status_raw.as_deref(), Some("조성완료"));
+        assert_eq!(part.lot_sales_status_raw.as_deref(), Some("분양중"));
         assert!(
             IndexDocument::next(Some(&first), source(), vec![one("fixture complex")?], false)?
                 .is_none()
