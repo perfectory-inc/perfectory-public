@@ -9,9 +9,8 @@ use catalog_domain::{
 use chrono::{DateTime, Utc};
 use lakehouse_application::{
     industrial_complex_bronze_raw_row_to_jsonl, normalize_industrial_complex_bronze_raw_rows,
-    IndustrialComplexAddress, IndustrialComplexAddressBook, IndustrialComplexAddressGranularity,
-    IndustrialComplexBronzeRawPlanError, IndustrialComplexBronzeRawRowsInput,
-    IndustrialComplexBronzeSourceRecord,
+    IndustrialComplexAddress, IndustrialComplexAddressBook, IndustrialComplexBronzeRawPlanError,
+    IndustrialComplexBronzeRawRowsInput, IndustrialComplexBronzeSourceRecord,
 };
 use lakehouse_domain::{
     bronze_industrial_complexes_raw_jsonl_columns,
@@ -60,26 +59,9 @@ fn address_book(code: &str) -> anyhow::Result<IndustrialComplexAddressBook> {
     let mut book = IndustrialComplexAddressBook::new();
     book.insert(
         code,
-        IndustrialComplexAddress::try_new(
-            "1153010200",
-            IndustrialComplexAddressGranularity::LegalDong,
-            "서울특별시 구로구 구로동",
-            "industrylandorkr__industrial_complex_list",
-            "industrylandorkr:danji_cd=111010",
-        )?,
+        IndustrialComplexAddress::try_new(Some("1153010200"), "서울특별시 구로구 구로동")?,
     )?;
     Ok(book)
-}
-
-/// A district-granularity address, which is what every real ILIS resolution produces today.
-fn sigungu_address(code: &str) -> anyhow::Result<IndustrialComplexAddress> {
-    Ok(IndustrialComplexAddress::try_new(
-        code,
-        IndustrialComplexAddressGranularity::Sigungu,
-        "서울특별시 구로구 구로동, 금천구 가산동 일원",
-        "industrylandorkr__industrial_complex_list",
-        "industrylandorkr:danji_cd=111010",
-    )?)
 }
 
 #[test]
@@ -152,14 +134,8 @@ fn bronze_rows_emit_exactly_the_exported_transport_columns() -> TestResult {
 #[test]
 fn address_rejects_every_shape_that_is_not_a_ten_digit_administrative_code() {
     for code in ["", "   ", "미상", "115301020", "11530102000", "11530A0200"] {
-        let error = IndustrialComplexAddress::try_new(
-            code,
-            IndustrialComplexAddressGranularity::LegalDong,
-            "주소",
-            "dataset",
-            "record",
-        )
-        .expect_err("address must reject a non ten-digit administrative code");
+        let error = IndustrialComplexAddress::try_new(Some(code), "주소")
+            .expect_err("address must reject a non ten-digit administrative code");
         assert!(
             matches!(
                 error,
@@ -170,84 +146,27 @@ fn address_rejects_every_shape_that_is_not_a_ten_digit_administrative_code() {
     }
 }
 
-/// The reason the granularity is carried at all: both codes are ten digits, so only the declared
-/// granularity distinguishes "this district" from "this dong", and a mismatch is a lie that the
-/// shape check alone would pass.
 #[test]
-fn address_rejects_a_code_whose_shape_contradicts_its_declared_granularity() {
-    for (code, granularity) in [
-        ("1153000000", IndustrialComplexAddressGranularity::LegalDong),
-        ("1153010200", IndustrialComplexAddressGranularity::Sigungu),
-    ] {
-        let error =
-            IndustrialComplexAddress::try_new(code, granularity, "주소", "dataset", "record")
-                .expect_err("a contradicting granularity must be rejected");
-        assert!(
-            matches!(
-                error,
-                IndustrialComplexBronzeRawPlanError::InvalidAddress(ref message)
-                    if message.contains("granularity")
-            ),
-            "{code:?}/{granularity:?} produced {error}"
-        );
-    }
-}
-
-#[test]
-fn granularity_wire_values_round_trip_and_reject_anything_else() -> TestResult {
-    for granularity in [
-        IndustrialComplexAddressGranularity::Sigungu,
-        IndustrialComplexAddressGranularity::LegalDong,
-    ] {
-        assert_eq!(
-            IndustrialComplexAddressGranularity::from_wire(granularity.wire_name())?,
-            granularity
-        );
-    }
-    for invalid in ["", "  ", "bjdong", "dong", "SIGUNGU", "legal-dong"] {
-        assert!(
-            IndustrialComplexAddressGranularity::from_wire(invalid).is_err(),
-            "{invalid:?} must not parse"
-        );
-    }
-    Ok(())
-}
-
-#[test]
-fn address_rejects_blank_text_and_blank_provenance() {
-    for (text, dataset, record_id) in [
-        ("", "dataset", "record"),
-        ("   ", "dataset", "record"),
-        ("주소", "", "record"),
-        ("주소", "dataset", "   "),
-    ] {
-        let error = IndustrialComplexAddress::try_new(
-            "1153010200",
-            IndustrialComplexAddressGranularity::LegalDong,
-            text,
-            dataset,
-            record_id,
-        )
-        .expect_err("address must reject blank text or provenance");
-        assert!(
-            matches!(
-                error,
-                IndustrialComplexBronzeRawPlanError::InvalidAddress(_)
-            ),
-            "{text:?}/{dataset:?}/{record_id:?} produced {error}"
-        );
+fn address_rejects_blank_text() {
+    for text in ["", "   "] {
+        for code in [Some("1153010200"), None] {
+            let error = IndustrialComplexAddress::try_new(code, text)
+                .expect_err("address must reject blank text");
+            assert!(
+                matches!(
+                    error,
+                    IndustrialComplexBronzeRawPlanError::InvalidAddress(_)
+                ),
+                "{code:?}/{text:?} produced {error}"
+            );
+        }
     }
 }
 
 #[test]
 fn administrative_codes_are_derived_from_the_administrative_code() -> TestResult {
-    let address = IndustrialComplexAddress::try_new(
-        " 4111710300 ",
-        IndustrialComplexAddressGranularity::LegalDong,
-        " 경기도 수원시 장안구 ",
-        " dataset ",
-        " record ",
-    )?;
+    let address =
+        IndustrialComplexAddress::try_new(Some(" 4111710300 "), " 경기도 수원시 장안구 ")?;
 
     assert_eq!(address.sido_code(), Some("41"));
     assert_eq!(address.sigungu_code(), Some("41117"));
@@ -256,18 +175,13 @@ fn administrative_codes_are_derived_from_the_administrative_code() -> TestResult
     Ok(())
 }
 
-/// `0000000000` is ten ASCII digits and ends in five zeros, so both of the shape checks would pass
-/// it and the row would claim province `00`. It is the shape a filler takes once the region columns
-/// stop being required, so the constructor has to refuse it by name.
+/// `0000000000` is ten ASCII digits, so the shape check would pass it and the row would claim province
+/// `00`: the shape a filler takes where nothing was stated.
 #[test]
 fn address_rejects_an_all_zero_administrative_code() {
-    for (code, granularity) in [
-        ("0000000000", IndustrialComplexAddressGranularity::Sigungu),
-        ("0000000001", IndustrialComplexAddressGranularity::LegalDong),
-    ] {
-        let error =
-            IndustrialComplexAddress::try_new(code, granularity, "주소", "dataset", "record")
-                .expect_err("an all-zero district prefix must be rejected");
+    for code in ["0000000000", "0000000001"] {
+        let error = IndustrialComplexAddress::try_new(Some(code), "주소")
+            .expect_err("an all-zero district prefix must be rejected");
         assert!(
             matches!(
                 error,
@@ -279,19 +193,12 @@ fn address_rejects_an_all_zero_administrative_code() {
     }
 }
 
-/// The one complex in 1,442 whose district code no source states. The words are published and the
-/// row keeps them; all three region columns are `null`, and no constructor exists that would let a
-/// blank or a zero take their place.
+/// A complex whose source states no district code keeps the published words, and all three region
+/// columns are `null`.
 #[test]
 fn an_address_without_an_administrative_code_writes_null_for_every_region_column() -> TestResult {
-    let address = IndustrialComplexAddress::try_new_without_administrative_code(
-        " 전라남도 신안군 지도읍 ",
-        " industrylandorkr__industrial_complex_list ",
-        " industrylandorkr:danji_cd=446400 ",
-    )?;
+    let address = IndustrialComplexAddress::try_new(None, " 전라남도 신안군 지도읍 ")?;
 
-    assert_eq!(address.administrative_code(), None);
-    assert_eq!(address.granularity(), None);
     assert_eq!(address.sido_code(), None);
     assert_eq!(address.sigungu_code(), None);
     assert_eq!(address.primary_bjdong_code(), None);
@@ -319,38 +226,17 @@ fn an_address_without_an_administrative_code_writes_null_for_every_region_column
     Ok(())
 }
 
-/// Dropping the code does not drop the provenance: a row with no district still has to say which
-/// dataset published the words it carries.
+/// A district's code names the province and the district, and no legal dong: the row must say so
+/// rather than let the district code stand in.
 #[test]
-fn an_address_without_an_administrative_code_still_rejects_blank_text_and_provenance() {
-    for (text, dataset, record_id) in [
-        ("", "dataset", "record"),
-        ("   ", "dataset", "record"),
-        ("주소", "", "record"),
-        ("주소", "dataset", "   "),
-    ] {
-        let error =
-            IndustrialComplexAddress::try_new_without_administrative_code(text, dataset, record_id)
-                .expect_err("a codeless address must still prove where its words came from");
-        assert!(
-            matches!(
-                error,
-                IndustrialComplexBronzeRawPlanError::InvalidAddress(_)
-            ),
-            "{text:?}/{dataset:?}/{record_id:?} produced {error}"
-        );
-    }
-}
-
-/// A district-granularity source still proves the province and the district — those it named. It
-/// has not named a legal dong, and the row must say so rather than let the district code stand in.
-#[test]
-fn a_district_granularity_address_reports_no_legal_dong_and_the_row_writes_null() -> TestResult {
-    let address = sigungu_address("1153000000")?;
+fn a_districts_code_names_no_legal_dong_and_the_row_writes_null() -> TestResult {
+    let address = IndustrialComplexAddress::try_new(
+        Some("1153000000"),
+        "서울특별시 구로구 구로동, 금천구 가산동 일원",
+    )?;
     assert_eq!(address.sido_code(), Some("11"));
     assert_eq!(address.sigungu_code(), Some("11530"));
     assert_eq!(address.primary_bjdong_code(), None);
-    assert_eq!(address.administrative_code(), Some("1153000000"));
 
     let records = vec![source_record("111010")];
     let mut addresses = IndustrialComplexAddressBook::new();
@@ -437,15 +323,9 @@ fn the_address_book_refuses_to_resolve_one_code_twice() -> TestResult {
     let error = book
         .insert(
             "111010",
-            IndustrialComplexAddress::try_new(
-                "4111710300",
-                IndustrialComplexAddressGranularity::LegalDong,
-                "다른 주소",
-                "dataset",
-                "record",
-            )?,
+            IndustrialComplexAddress::try_new(Some("4111710300"), "다른 주소")?,
         )
-        .expect_err("a second resolution must fail");
+        .expect_err("a second address must fail");
 
     assert!(
         matches!(
@@ -490,13 +370,7 @@ fn mixed_snapshot_months_fail_instead_of_picking_one() -> TestResult {
     let mut addresses = address_book("111010")?;
     addresses.insert(
         "111020",
-        IndustrialComplexAddress::try_new(
-            "4111710300",
-            IndustrialComplexAddressGranularity::LegalDong,
-            "경기도",
-            "dataset",
-            "record",
-        )?,
+        IndustrialComplexAddress::try_new(Some("4111710300"), "경기도")?,
     )?;
 
     let error =
@@ -531,7 +405,10 @@ fn the_source_word_survives_beside_the_code_it_maps_to() -> TestResult {
     preparing.status_label = "준비중".to_owned();
     let records = vec![compensating, preparing];
     let mut addresses = address_book("111010")?;
-    addresses.insert("222020", sigungu_address("1153000000")?)?;
+    addresses.insert(
+        "222020",
+        IndustrialComplexAddress::try_new(Some("1153000000"), "서울특별시 구로구")?,
+    )?;
 
     let rows =
         normalize_industrial_complex_bronze_raw_rows(&IndustrialComplexBronzeRawRowsInput {

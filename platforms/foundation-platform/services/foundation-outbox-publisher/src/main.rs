@@ -46,7 +46,6 @@ mod dbase_table;
 mod deals_sync;
 mod describe_checks;
 mod edition_place;
-mod industrial_complex_address_resolution_build;
 mod industrial_complex_boundary_load;
 mod industrial_complex_boundary_silver_export;
 mod industrial_complex_bronze_raw_jsonl_export;
@@ -145,8 +144,6 @@ type CommandFuture = Pin<Box<dyn Future<Output = anyhow::Result<()>> + Send>>;
 /// (`command_line::Table`).
 #[derive(Clone, Debug, Eq, PartialEq, Subcommand)]
 enum Command {
-    #[command(name = "build-industrial-complex-address-resolution")]
-    BuildIndustrialComplexAddressResolution,
     #[command(name = "collect-vworld-parcel-edition")]
     CollectVWorldParcelEdition,
     #[command(name = "collect-vworld-raon-archives")]
@@ -536,9 +533,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         .init();
 
     let future: CommandFuture = match command {
-        Command::BuildIndustrialComplexAddressResolution => {
-            Box::pin(async { industrial_complex_address_resolution_build::run() })
-        }
         Command::CollectVWorldParcelEdition => Box::pin(vworld_parcel_edition_collect::run()),
         Command::CollectVWorldRaonArchives => Box::pin(vworld_raon_archives_collect::run()),
         Command::LoadDataGoKrFileDataSilver => Box::pin(data_go_kr_file_data_silver_load::run()),
