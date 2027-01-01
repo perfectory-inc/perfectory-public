@@ -373,8 +373,8 @@ class TheAgentRunsApart(unittest.TestCase):
         self.assertIn("trap stop TERM INT", agent)
         self.assertIn("  exit 0\n}", agent)
 
-    def test_pipes_reads_the_task_s_container(self):
-        ran = {}
+    def test_pipes_reads_the_task_s_container_and_the_run_tells_its_size(self):
+        ran, context = {}, mock.Mock(run=mock.Mock(run_id="r"))
 
         class Client:
             def __init__(self, **_):
@@ -387,9 +387,12 @@ class TheAgentRunsApart(unittest.TestCase):
         pipes = mock.Mock(PipesECSClient=Client, PipesCloudWatchMessageReader=mock.Mock())
         with mock.patch.dict(sys.modules, {"boto3": mock.Mock(), "dagster_aws.pipes": pipes}), \
                 mock.patch.object(collect_lane, "child_task_kwargs", return_value={}):
-            missed = task_lane.bring(mock.Mock(), SWEEP, CONTRACT, ["20991231DS99999-1-20261101"])
+            missed = task_lane.bring(context, SWEEP, CONTRACT, ["20991231DS99999-1-20261101"])
         self.assertEqual(ran["pipes_container_name"], SWEEP["files"]["task"]["container"])
         self.assertEqual(missed, {"20991231DS99999-1-20261101": "the page has no such file"})
+        task = SWEEP["files"]["task"]
+        context.instance.add_run_tags.assert_called_once_with("r", {task_lane.TASK_SIZE_TAG: json.dumps(
+            {"cpu": task["cpu"], "memory": task["memory"], "ephemeral_storage_gib": 21})})
 
 if __name__ == "__main__":
     unittest.main()

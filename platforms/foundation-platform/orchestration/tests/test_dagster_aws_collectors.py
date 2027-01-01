@@ -1260,6 +1260,15 @@ class TheContractHoldsTheLoad(unittest.TestCase):
         self.assertEqual(answers, [True, True])
         self.assertEqual(self.shown(instance), ({"7"}, {result.run_id}))
 
+    def test_a_check_its_task_is_too_small_for_is_not_asked_again_in_it(self):
+        _, collect_lane = load(step_retry=RETRY_AT_ONCE)
+
+        def too_small(_table):
+            raise collect_lane.exited("lakehouse-query", 137)
+
+        self.assertFalse(self.run_load("changed", too_small, step_retry=RETRY_AT_ONCE).success)
+        self.assertEqual([step for step, _ in self.calls], ["judged"])
+
     def test_what_a_failed_attempt_left_on_the_candidates_is_judged_when_the_next_has_nothing_to_add(self):
         _, collect_lane = load(step_retry=RETRY_AT_ONCE)
         instance, attempts = dagster.DagsterInstance.ephemeral(), []

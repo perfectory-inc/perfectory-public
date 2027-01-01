@@ -24,6 +24,7 @@ import io
 import json
 import os
 import pathlib
+import re
 import shlex
 import subprocess
 import sys
@@ -39,6 +40,7 @@ from foundation_dagster import contract_judge  # noqa: E402
 from foundation_dagster import credential_profiles  # noqa: E402
 from foundation_dagster import job_code_version  # noqa: E402
 from foundation_dagster import service_redeploy  # noqa: E402
+from foundation_dagster import step_failures  # noqa: E402
 
 CONTRACT = collect_lane.contract()
 LANES = CONTRACT["collect"]["lanes"]
@@ -352,6 +354,7 @@ class AFailureIsRetriedInItsRunOnlyWhenARetryCanPass(unittest.TestCase):
             "a command ended by a signal": (report(failed="x", code=-15), True, True),
             # W145: an OOM kill meets the same limit at the same size.
             "a command killed for its memory": (report(failed="x", code=-9), False, False),
+            "a command with no room on the disk": (report(failed="x", code=73), False, False),
             "a refusal of the inputs": (report(failed="x", code=collect_lane.REFUSED_EXIT), False, False),
             "a rule that ended the run": (report(outcome=collect_lane.STOPPED), False, False),
             "any other exit": (report(failed="x", code=1), False, True),
@@ -364,6 +367,9 @@ class AFailureIsRetriedInItsRunOnlyWhenARetryCanPass(unittest.TestCase):
     def test_the_refusal_is_the_publisher_s_own_exit(self):
         refusal = (PLATFORM / "crates/publisher/foundation-publisher-core/src/refusal.rs").read_text(encoding="utf-8")
         self.assertIn(f"pub const REFUSED_EXIT_CODE: i32 = {collect_lane.REFUSED_EXIT};", refusal)
+        for name, part in (("Memory", "memory"), ("Disk", "ephemeral_storage_gib")):
+            [code] = re.findall(rf"Self::{name} => (\d+),", refusal)
+            self.assertEqual(step_failures.SHORT_OF[int(code)], part)
 
 
 def with_the_tables_at(catalog):
@@ -894,6 +900,13 @@ class AContractCheckedLoad(unittest.TestCase):
                     os.environ.pop(name)
             calls = [json.loads(line) for line in seen.read_text(encoding="utf-8").splitlines()]
         return found, calls
+
+    def test_a_query_its_task_is_too_small_for_says_so(self):
+        with mock.patch.object(collect_lane, "catalog_client", lambda *_: {}), \
+                self.assertRaises(collect_lane.RunFailed) as failed:
+            collect_lane.contract_checks(self.LOAD, [self.TABLE], Parameters({}), lambda wanted: {},
+                                         program=[sys.executable, "-c", "raise SystemExit(137)"])
+        self.assertEqual(failed.exception.report.code, 137)
 
     def test_every_column_present_passes_through_the_lane_s_client(self):
         found, calls = self.judge(lambda names: names)

@@ -1389,8 +1389,10 @@ def contract_checks(job_id, tables, parameters_client, latest, program=None, acc
         def run(lines, arguments):
             # Its stdout and stderr are its log, the step's log as they are; the answers are in the file it is given.
             # A candidate of a whole country takes as long to choose as the run may take (its time limit).
-            subprocess.run([*argv, *arguments], input="".join(f"{line}\n" for line in lines), text=True, check=True,
-                           env=env)
+            done = subprocess.run([*argv, *arguments], input="".join(f"{line}\n" for line in lines), text=True, check=False,
+                                  env=env)
+            if done.returncode != 0:
+                raise exited("lakehouse-query", done.returncode)
 
         def read(queries):
             return contract_judge.lakehouse(queries, run)
@@ -1422,6 +1424,12 @@ def settle_candidates(job_id, candidates, passed, parameters_client, settings=No
                           {CANDIDATE_BRANCHES_ENV: candidates, **disk_environment(job_id), **(settings or {})}, program, run)
 
 
+def exited(name, code, said=""):
+    """The RunFailed of the publisher's command `name` of a contract step, which says how it exited as a lane's own does."""
+    failed = f"{name} failed with code {code}{said and ': '}{said}"
+    return RunFailed(failed, Report(failed=failed, code=code))
+
+
 def branch_command(command, job_id, parameters_client, settings, program=None, run=subprocess.run):
     """The JSON records of the publisher's `command` (its words), run as lane `job_id`'s catalog client on its tables; its
     log is the step's."""
@@ -1431,9 +1439,7 @@ def branch_command(command, job_id, parameters_client, settings, program=None, r
                    REBUILD_BRANCHES_ENV: rebuild_setting(job_id), **settings})
     done = run(argv, capture_output=True, text=True, check=False, env=env)
     if done.returncode != 0:
-        said = redact((done.stdout or "") + (done.stderr or ""))[-2000:]
-        failed = f"{command[0]} failed with code {done.returncode}: {said}"
-        raise RunFailed(failed, Report(failed=failed, code=done.returncode))
+        raise exited(command[0], done.returncode, redact((done.stdout or "") + (done.stderr or ""))[-2000:])
     print(redact(done.stderr or ""), end="", file=sys.stderr)
     return [json.loads(line) for line in done.stdout.splitlines() if line.startswith("{")]
 
