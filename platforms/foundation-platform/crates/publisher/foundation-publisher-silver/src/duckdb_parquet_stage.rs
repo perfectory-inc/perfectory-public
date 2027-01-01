@@ -335,6 +335,21 @@ fn name_kept(connection: &Connection, folder: &str) -> anyhow::Result<()> {
         .context("DuckDB refused the name of the kept answers")
 }
 
+/// Names `files`, Parquet files of one shape, for the statements after it: `served."<name>"` is their rows.
+fn name_served(connection: &Connection, name: &str, files: &[String]) -> anyhow::Result<()> {
+    ensure!(
+        files.iter().all(|file| !file.contains(QUOTE)) && !name.contains('"'),
+        "the name of a served file holds a quote"
+    );
+    connection
+        .execute_batch(&format!(
+            "CREATE SCHEMA IF NOT EXISTS served; \
+             CREATE VIEW served.\"{name}\" AS SELECT * FROM read_parquet(['{}'])",
+            files.join("', '")
+        ))
+        .with_context(|| format!("DuckDB refused the files of {name}"))
+}
+
 /// Writes the answer to `relation` as the Parquet file `target` and says how many rows it has.
 fn keep(connection: &Connection, relation: &str, target: &str) -> anyhow::Result<i64> {
     ensure!(
@@ -1187,9 +1202,9 @@ impl DuckDbParquetStage {
     }
 
     /// Holds a lakehouse stage to `tables` (each its name and its folder in the lakehouse), to the folder
-    /// `kept` of the work store ([`Self::keep`]) and to the catalog at `catalog_uri` for as long as it is
-    /// open: no other address and no other file is read or written, no extension loaded and no setting
-    /// changed, by any statement after it.
+    /// `kept` of the work store ([`Self::keep`]), to the files of it that `served` names (`served."<name>"`) and to
+    /// the catalog at `catalog_uri` for as long as it is open: no other address and no other file is read or written,
+    /// no extension loaded and no setting changed, by any statement after it.
     ///
     /// `DuckDB`'s own order of the statements (v2.0 "Securing `DuckDB`",
     /// <https://duckdb.org/docs/2.0/operations_manual/securing_duckdb/overview>), but for
@@ -1203,6 +1218,7 @@ impl DuckDbParquetStage {
         &self,
         tables: &[(&str, String)],
         (store, kept): (&foundation_outbox::object_storage::WorkStoreSettings, &str),
+        served: &[(String, Vec<String>)],
         catalog_uri: &str,
         token_uri: Option<&str>,
     ) -> anyhow::Result<()> {
@@ -1215,12 +1231,19 @@ impl DuckDbParquetStage {
             .map_err(|_| anyhow::anyhow!("DuckDB refused the work store's credentials"))?;
         let kept = store.url(kept);
         name_kept(&self.connection, &kept)?;
+        let mut paths: Vec<String> = token_uri.map(str::to_owned).into_iter().collect();
+        for (name, keys) in served {
+            let files: Vec<String> = keys.iter().map(|key| store.url(key)).collect();
+            name_served(&self.connection, name, &files)?;
+            paths.extend(files);
+        }
         let folders: Vec<&str> = tables
             .iter()
             .map(|(_, folder)| folder.as_str())
             .chain([catalog_uri, &kept])
             .collect();
-        lock_connection(&self.connection, &folders, token_uri.as_slice())
+        let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
+        lock_connection(&self.connection, &folders, &paths)
     }
 
     /// Refuses a text that, read as one relation, is anything but `SELECT`s.
