@@ -19,8 +19,6 @@ fn line(number: u32) -> String {
         "floor_kind": "above",
         "floor_number": number,
         "floor_index": number,
-        "normalization_status": "accepted",
-        "normalization_reason": "accepted",
         "source_record_id": "bronze/source=synthetic/OPN209912310000000013.zip",
         "source_snapshot_id": "synthetic-209912",
         "bronze_object_key": "bronze/source=synthetic/OPN209912310000000013.zip",

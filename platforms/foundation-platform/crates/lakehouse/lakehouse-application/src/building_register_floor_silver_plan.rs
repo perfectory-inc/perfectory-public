@@ -133,10 +133,6 @@ pub struct BuildingRegisterFloorSilverRow {
     pub floor_number: Option<u16>,
     /// Signed floor position: above-ground positive, basement negative.
     pub floor_index: Option<i16>,
-    /// `accepted`, as is its reason: the table requires both until the next deployment drops them.
-    pub normalization_status: &'static str,
-    /// As `normalization_status`.
-    pub normalization_reason: &'static str,
     /// Stable row-level source lineage id.
     pub source_record_id: String,
     /// Source-snapshot lineage id.
@@ -291,8 +287,6 @@ fn build_silver_row(
         floor_kind: floor.kind.to_owned(),
         floor_number: floor.number,
         floor_index: floor.index,
-        normalization_status: "accepted",
-        normalization_reason: "accepted",
         source_record_id: record.source_record_id.clone(),
         source_snapshot_id: input.source_snapshot_id.to_owned(),
         bronze_object_key: input.bronze_object_key.to_owned(),

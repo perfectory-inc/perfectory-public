@@ -750,9 +750,8 @@ mod tests {
             .iter()
             .map(|column| column.name)
             // the removal column is the release compare's, never a source row's;
-            // the part is the writer's, never the row's; nothing writes the designation any
-            // more, and the table drops it in the next deployment
-            .filter(|name| !matches!(*name, "row_state" | "source_part_id" | "unit_designation"))
+            // the part is the writer's, never the row's
+            .filter(|name| !matches!(*name, "row_state" | "source_part_id"))
             .collect::<std::collections::BTreeSet<_>>();
         assert_eq!(
             record
