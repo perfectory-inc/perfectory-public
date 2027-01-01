@@ -2,7 +2,8 @@
 
     python3 code_versions.py --write <path>     every lane's version and parts as JSON (the release image bakes it)
     python3 code_versions.py --explain <lane>   one lane's parts: the files and declared versions its version digests
-                                                (<lane>/<section>: one section's, of a lane that makes a document's)
+                                                (<lane>/<section>: one section's, of a lane that makes a document's;
+                                                <lane>/<table>: one table's, of the lane of the HUB families)
 
 Dagster's code_version is the version of the logic that makes an asset, not a hash of every source byte
 (https://docs.dagster.io/guides/build/assets/asset-versioning-and-caching). Every lane command is a subcommand of one
@@ -16,7 +17,11 @@ binary whose crate graph is the whole workspace, so a digest of that graph chang
   tables' folders give the columns it reads, and no Rust, as has a lane that loads folders from Bronze
   (dataset_object_load.rs) and one that makes the sections of a document (contract `sections`), each of them with a
   version of its own (specs); another command resolves to the modules its dispatch arm in main.rs calls, and reaches
-  the arm of every other command it names (a step it starts as its child);
+  the arm of every other command it names (a step it starts as its child). A lane that refreshes a table from a
+  source's releases (run-silver-refresh) has the export its source contract names;
+- its SOURCE, of such a lane: what its source contract says of the rows, in one form wherever it is written (_refreshes):
+  the sources, the file within, the place of each column and its type, the key. Written another way, or in another
+  file, it is the same version. Each table of the HUB families' one lane has its own (specs);
 - the declared CODE_VERSION of every module its entry reaches (`pub const CODE_VERSION: &str = "<n>";`): a shared
   module that can change rows (the legal-dong code change views, place-id rules, shared SQL) declares one and its
   author raises it, as a Gold's author declares its version; the SQL and data files such a module
@@ -74,6 +79,20 @@ DATASET_LIST = ("crates/publisher/foundation-publisher-silver", ("dataset_folder
 # Where the release image bakes every lane's version (the image carries no Rust sources to compute it from).
 BAKED = HERE / "code-versions.json"
 SELECTOR = "BUILD"
+# The command that keeps a table current from its source's releases, the setting that names its source contract, and the
+# files whose every entry is such a contract, with the lane that runs them all (silver_refresh.rs FAMILY_INSTANCE). What
+# of a source contract is no row is said under REFRESH_SOURCE (job_code_version.REBUILD_CONTRACT).
+REFRESH, REFRESHED = "run-silver-refresh", "LANE"
+SOURCE_CONTRACTS = "datasets/silver/*/*-source-objects.json"
+FAMILY, FAMILY_FILES = "hub-lane-family", "contracts/lakehouse/hub-lane-family-*.json"
+REFRESH_SOURCE = "silver-refresh-source"
+TABLES = "contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
+# The export of the HUB's files, and the modules that only name its lanes: a lane of theirs is its contract and the export.
+HUB_EXPORT = ("crates/publisher/foundation-publisher-silver", ("hub_register_silver_export",))
+HUB_LISTS = {("crates/publisher/foundation-publisher-silver", (module,))
+             for module in ("hub_register_lanes", "hub_family_silver_export")}
+# The export of the land files: its lanes say the header of a file and the column each field of it is.
+LAND_EXPORT = "crates/publisher/foundation-publisher-silver/src/land_use_silver_export.rs"
 DECLARED = re.compile(r'\bpub(?:\([^)]*\))?\s+const\s+CODE_VERSION\s*:\s*&(?:\'static\s+)?str\s*=\s*"([^"]+)"\s*;')
 MOD_DECL = re.compile(r'^(\s*(?:#\[[^\]]*\]\s*)*)(?:pub(?:\([^)]*\))?\s+)?mod\s+([a-z_][a-z0-9_]*)\s*;', re.M)
 PATH = re.compile(r'\b(?:crate|super|self|[a-z_][a-z0-9_]*)(?:::[A-Za-z_][A-Za-z0-9_]*)+')
@@ -262,11 +281,11 @@ def _module_targets(platform: pathlib.Path, crate: str, path: tuple) -> frozense
     return frozenset(found)
 
 
-def reach(platform: pathlib.Path, entry_modules: set[tuple]) -> set[str]:
+def reach(platform: pathlib.Path, entry_modules: set[tuple], lists: frozenset = frozenset()) -> set[str]:
     """Every module file `entry_modules` reach by the paths their code names (over-approximate: an item named in a
     module counts the whole module; a crate root counts only what its use lines name; the build registry counts none of the stages it lists, for a
-    lane that builds one resolves to that stage itself)."""
-    files, seen, todo = set(), set(), list(entry_modules)
+    lane that builds one resolves to that stage itself; nor does what names the modules of `lists` but is none of them)."""
+    files, seen, todo = set(), set(lists - entry_modules), list(entry_modules)
     while todo:
         crate, path = todo.pop()
         if (crate, path) in seen or (crate, path) == DATASET_LIST or (
@@ -401,6 +420,81 @@ def _folder_files(platform: pathlib.Path, lane: dict) -> set[str]:
     return files
 
 
+def _families(platform: pathlib.Path) -> dict[str, dict]:
+    """{table: its source contract} of every lane of the HUB families' files, as hub_lane_family.rs derives one."""
+    found = {}
+    for path in sorted(platform.glob(FAMILY_FILES)):
+        for name, said in json.loads(path.read_text(encoding="utf-8"))["lanes"].items():
+            snake = name.replace("-", "_")
+            table = said.get("table", f"silver.{snake}")
+            found[table] = {
+                "schema_version": 1, "inner_file": said["inner_file"], "csv_delimiter": "|", "encoding": "utf-8",
+                "has_header": False, "column_count": said["column_count"],
+                "columns": {column: {"index": index} for column, (index, _) in said["columns"].items()},
+                "silver_refresh": {"table": table, "roles": {"source": f"hubgokr__{snake}"},
+                                   "export": f"export-{name}-silver-handoff",
+                                   "compare": {"bucket_prefix_length": said["bucket_prefix_length"]}},
+                **({"row_key": said["key"]} if said["key"] != "column" else {}),
+                **({"joins_broken_lines": True} if "broken_lines" in said else {})}
+    return found
+
+
+@functools.cache
+def _headers(platform: pathlib.Path) -> dict[str, dict[str, str | None]]:
+    """{export command: {each field of its file's header: the column that reads it, or None}} of the land files."""
+    crate, name = LAND_EXPORT.split("/src/")
+    text = _code(platform, LAND_EXPORT)
+    found = {}
+    for command, lane in re.findall(r'"(export-[a-z-]+)"\s*=>\s*&([A-Z_]+)', text):
+        defining = _definitions(platform).get(lane)
+        at = _code(platform, _module_file(platform, *defining)) if defining else text
+        said = re.search(rf'\bconst {lane}: Lane = Lane \{{.*?expected_header: &\[(.*?)\],.*?csv_columns: &\[(.*?)\],\n', at, re.S)
+        fields = re.findall(r'"([^"]*)"', said[1])
+        columns = [column or None for column in re.findall(r'\bNone\b|Some\(\s*"([^"]+)"', said[2])]
+        found[command] = dict(zip(fields, columns, strict=True))
+    return found
+
+
+@functools.cache
+def _refreshes(platform: pathlib.Path) -> dict[str, tuple[dict, set]]:
+    """{the LANE of a refresh, or the table of one of the HUB families: (what its source contract says of its rows, the
+    (crate, module) pairs that export them)}. What it says is in one form, whichever file says it: without what is no row
+    (REFRESH_SOURCE), and with the types of the table's columns, its key and the header its export reads the file by."""
+    rule = (json.loads(_read(platform, job_code_version.REBUILD_CONTRACT)).get("code_version") or {}).get("row_neutral") or {}
+    tables = json.loads(_read(platform, TABLES))["contracts"]
+    said = {(refresh["lane"], None): document for path in sorted(platform.glob(SOURCE_CONTRACTS))
+            if (refresh := (document := json.loads(path.read_text(encoding="utf-8"))).get("silver_refresh"))}
+    said |= {(table, HUB_EXPORT): document for table, document in _families(platform).items()}
+    found = {}
+    for (name, export), document in said.items():
+        refresh = document["silver_refresh"]
+        modules = {export} if export else arm_modules(platform, refresh["export"])
+        form = job_code_version.without_row_neutral(document, rule, REFRESH_SOURCE)
+        table = tables[refresh["table"]]
+        form["types"] = {column["name"]: column["logical_type"] for column in table["columns"]}
+        form["key"] = table["current_row_latest"]["key"]
+        if header := _headers(platform).get(refresh["export"]):
+            form["header"] = header
+        found[name] = (form, {HUB_EXPORT if each in HUB_LISTS else each for each in modules})
+    return found
+
+
+def by_table(lane: dict) -> bool:
+    """Whether each table of `lane` has a version of its own: the HUB families' one lane, a source contract a table."""
+    return lane.get("command") == REFRESH and lane["environment"][REFRESHED] == FAMILY
+
+
+def _refreshed(platform: pathlib.Path, lane: dict) -> dict[str, tuple[dict, set]]:
+    """What `lane` refreshes its tables from (_refreshes): every table's of the HUB families' lane, or the one its entry
+    names (specs); nothing of another command."""
+    if lane.get("command") != REFRESH:
+        return {}
+    every = _refreshes(platform)
+    names = [lane["environment"][REFRESHED]] if not by_table(lane) else (
+        [lane["table"]] if "table" in lane else sorted(_families(platform)))
+    return {name: every[name] for name in names}
+
+
 def _with_stages(platform: pathlib.Path, modules: set[tuple]) -> set[tuple]:
     """`modules` and the stage modules (a module named *_stage, a lane's rows) they name directly, but for one that
     declares its own CODE_VERSION: a shared stage counts by its declaration (parts), not its every byte."""
@@ -428,7 +522,7 @@ def entry(platform: pathlib.Path, lane: dict) -> set[tuple]:
         defining = _defining_module(platform, stage) if stage else None
         return {defining} if defining else _with_stages(platform, arm_modules(platform, build))
     files = lane.get("files", {})
-    modules = set()
+    modules = set().union(*(exports for _, exports in _refreshed(platform, lane).values()))
     for command in filter(None, [lane["command"], files.get("command"), files.get("task", {}).get("command")]):
         try:
             modules |= _with_stages(platform, arm_modules(platform, command))
@@ -446,7 +540,8 @@ def _declared(platform: pathlib.Path, path: str) -> re.Match | None:
 
 
 def parts(platform: pathlib.Path, lane: dict) -> dict:
-    """What `lane`'s version digests: {"entry": files, "declared": {file: version}, "data": files}."""
+    """What `lane`'s version digests: {"entry": files, "declared": {file: version}, "data": files, "source": what its
+    source contracts say of its rows}."""
     return _parts(platform, json.dumps(lane, sort_keys=True))
 
 
@@ -462,7 +557,10 @@ def _parts(platform: pathlib.Path, spec: str) -> dict:
         if own is None or (path and path[-1].endswith("_stage")) or not _declared(platform, own):
             entry_files |= _with_children(platform, crate, path)
     declared = {}
-    for each in reach(platform, modules):
+    # The runner of every refresh names every export: a lane counts its own.
+    exports = HUB_LISTS.union(*(exports for _, exports in _refreshes(platform).values())) \
+        if lane.get("command") == REFRESH else set()
+    for each in reach(platform, modules, frozenset(exports)):
         if (found := _declared(platform, each)):
             declared[each] = found.group(1)
     included = set()
@@ -475,11 +573,13 @@ def _parts(platform: pathlib.Path, spec: str) -> dict:
             except ValueError:
                 included.add(str(directory / target))
     data = sorted(path for path in lane.get("platform_files", {}).values() if not path.endswith(".rs"))
-    return {"entry": sorted(entry_files | included), "declared": dict(sorted(declared.items())), "data": data}
+    return {"entry": sorted(entry_files | included), "declared": dict(sorted(declared.items())), "data": data,
+            "source": [said for said, _ in _refreshed(platform, lane).values()]}
 
 
 def rust_version(platform: pathlib.Path, lane: dict) -> str:
-    """The digest of the Rust half of `parts`: each entry file's code (comments out) and each declared version. The
+    """The digest of the Rust half of `parts`: each entry file's code (comments out), each declared version and what each
+    source contract says. The
     data half is the lane's own files, digested where the lane runs (collect_lane.code_version), as the image has
     them. No folder is in it: an entry file counts by its content alone and a declaration by its module's Rust name
     (_rust_name), so moving a file or a crate moves no lane's version (job_code_version, module docstring)."""
@@ -492,6 +592,8 @@ def rust_version(platform: pathlib.Path, lane: dict) -> str:
         # A contract it include_str!s counts without its row-neutral fields, as a lane's platform_files do.
         entries.append(hashlib.sha256(layout_free(_code(platform, each)).encode()).hexdigest() if each.endswith(".rs")
                        else job_code_version._lane_digest(platform, each))
+    entries += [hashlib.sha256(json.dumps(said, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+                for said in found["source"]]
     for part in sorted(entries):
         digest.update(f"entry {part}\n".encode())
     for name, declared in sorted((_rust_name(platform, each), declared) for each, declared in found["declared"].items()):
@@ -616,12 +718,15 @@ def lanes(platform: pathlib.Path) -> dict:
 
 def specs(platform: pathlib.Path) -> dict:
     """{name: its entry} of all that has a version: every contract lane and, as `<lane>/<section>`, each section of a
-    document a lane makes, an asset of its own (collect_lane.asset_code_version): the lane's entry naming it `section`."""
+    document a lane makes, an asset of its own (collect_lane.asset_code_version): the lane's entry naming it `section`.
+    Each table of the HUB families' lane likewise, as `table`."""
     found = dict(lanes(platform))
     for name, lane in lanes(platform).items():
         for folder in _folders(platform, lane) if "sections" in lane else ():
             section = pathlib.PurePosixPath(folder).name
             found[f"{name}/{section}"] = {**lane, "section": section}
+        for table in _families(platform) if by_table(lane) else ():
+            found[f"{name}/{table}"] = {**lane, "table": table}
     return found
 
 

@@ -116,11 +116,14 @@ REBUILD_CONTRACT = "contracts/lakehouse/gold-panel-rebuild.contract.json"
 def without_row_neutral(document, rule: dict, name: str):
     """`document` (the contract `name`) without its row-neutral fields, and without a mapping they
     alone filled, so moving a block out whole is no change either."""
-    fields = set(rule.get("fields", {}).get(name, {}))
+    fields = [field for file, said in rule.get("fields", {}).items() if fnmatch.fnmatchcase(name, file) for field in said]
     keys, words = list(rule.get("keys", {})), {each: set(rule.get(each, {})) for each in ("columns", "properties")}
 
     def strip(node, path: str):
         if isinstance(node, list):
+            # A column's line may be a pair, its place in the source's row and what it means (hub_lane_family.rs).
+            if words["columns"] and path.split(".")[-2:-1] == ["columns"] and list(map(type, node)) == [int, str]:
+                node = node[:1]
             return [strip(item, f"{path}[]") for item in node]
         if not isinstance(node, dict):
             return node
@@ -130,7 +133,7 @@ def without_row_neutral(document, rule: dict, name: str):
         kept = {}
         for key, value in node.items():
             at = f"{path}.{key}" if path else key
-            if at in fields or key in neutral or (
+            if any(fnmatch.fnmatchcase(at, field) for field in fields) or key in neutral or (
                     isinstance(value, str) and any(fnmatch.fnmatchcase(key, k) for k in keys)):
                 continue
             inner = strip(value, at)
