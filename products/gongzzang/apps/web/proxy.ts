@@ -23,6 +23,8 @@ const PUBLIC_PATHS = [
   ROUTES.busy,
   // An invite opens for anyone: it says a brokerage calls before it asks for a sign-in.
   INVITE_PATH_PREFIX,
+  // Who joins or has lost their password verifies who they are before they can sign in.
+  ROUTES.identityReturn,
   AUTH_PATH_PREFIX,
   // A screen breaks for a guest as well.
   API.faults,
