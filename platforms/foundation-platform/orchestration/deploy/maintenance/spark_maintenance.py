@@ -76,8 +76,10 @@ def rows(spark, sql):
 
 
 def compaction(spark, table, plan, now):
+    """The small files merged in the table's own order: merged as they come, one day's rows lie behind another's and every
+    row group holds every 시도."""
     options = ", ".join(f"'{key}', '{value}'" for key, value in sorted(plan["compaction"].items()))
-    return rows(spark, f"CALL {CATALOG}.system.rewrite_data_files(table => '{table}', options => map({options}))")
+    return rows(spark, f"CALL {CATALOG}.system.rewrite_data_files(table => '{table}', strategy => 'sort', options => map({options}))")
 
 
 def manifests(spark, table, plan, now):
