@@ -7,12 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useState } from "react";
 import { type ComplexIndex, complexIndexQuery, wholeSquareMetres } from "@/lib/api/complexes";
-import {
-  COMPLEX_VALUES_NAMESPACE,
-  complexKindLabel,
-  developmentStageLabel,
-  stated,
-} from "@/lib/complexes/wire-values";
+import { stated } from "@/lib/complexes/stated";
 import { formatAreaWide } from "@/lib/listings/format";
 import { fetchComplexCounts } from "@/lib/listings/platform";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
@@ -69,7 +64,6 @@ export function useComplexCounts(): (
 export function useComplexCard(): (one: Complex, more?: CardMore) => PanelCard {
   const t = useTranslations("find.complex");
   const tList = useTranslations("find.list");
-  const tValues = useTranslations(COMPLEX_VALUES_NAMESPACE);
   const pyeong = useMapStore((state) => state.pyeong);
   const countOf = useComplexCounts();
   const { stack, open } = usePanelStack();
@@ -93,7 +87,7 @@ export function useComplexCard(): (one: Complex, more?: CardMore) => PanelCard {
         <Stack row gap="12" align="start">
           <Stack gap="4" grow>
             <Text typography="caption" color="secondary">
-              <Split items={[complexKindLabel(tValues, one.kind), stated(one.address_text)]} />
+              <Split items={[stated(one.kind_raw), stated(one.address_text)]} />
             </Text>
             <Stack row between gap="8">
               <Text typography="title-small">{one.name}</Text>
@@ -107,7 +101,7 @@ export function useComplexCard(): (one: Complex, more?: CardMore) => PanelCard {
               <Split
                 items={[
                   area !== null && t("areaOf", { area: formatAreaWide(area, pyeong) }),
-                  side ? listings : developmentStageLabel(tValues, one.development_stage),
+                  side ? listings : stated(one.status_raw),
                 ]}
               />
             </Text>

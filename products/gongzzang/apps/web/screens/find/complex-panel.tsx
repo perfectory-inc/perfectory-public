@@ -20,13 +20,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { dayLabel } from "@/features/parcel/provider-values";
 import { type ComplexDocumentFacts, type ComplexInfo, complexQuery } from "@/lib/api/complexes";
-import {
-  COMPLEX_VALUES_NAMESPACE,
-  complexKindLabel,
-  developmentStageLabel,
-  lotSalesStatusLabel,
-  stated,
-} from "@/lib/complexes/wire-values";
+import { stated } from "@/lib/complexes/stated";
 import { formatAreaWide } from "@/lib/listings/format";
 import { countText } from "@/lib/listings/use-listings";
 import { parcelMediaStore } from "@/lib/media/parcel-media";
@@ -41,7 +35,6 @@ import { landPriceOf, TownDealsOf, useTown, useTownDeals } from "./town-deals";
 /** 산업단지 하나. 원천이 말하지 않은 칸은 줄도 없어요. 조성률 0% 는 아직 시작하지 않았다는 답이에요. */
 export default function ComplexPanel({ id }: { readonly id: string }): React.ReactElement {
   const t = useTranslations("find.complex");
-  const tValues = useTranslations(COMPLEX_VALUES_NAMESPACE);
   const way = usePanelWay();
   const read = useQuery(complexQuery(id));
   const of = read.data;
@@ -55,8 +48,9 @@ export default function ComplexPanel({ id }: { readonly id: string }): React.Rea
       />
     );
   }
-  const stage = developmentStageLabel(tValues, of.development_stage);
-  const lotSales = lotSalesStatusLabel(tValues, of.lot_sales_status);
+  const marks = [of.kind_raw, of.status_raw, of.lot_sales_status_raw].flatMap(
+    (said) => stated(said) ?? [],
+  );
   const { land_use, management_zones, industries } = of.document_facts?.kinds ?? {};
   // 세는 것이 다른 두 표라 저마다 제 고시와 날짜를 달아요. 더하거나 한 표로 섞지 않아요.
   const areas = [land_use, management_zones].flatMap((area) =>
@@ -74,7 +68,7 @@ export default function ComplexPanel({ id }: { readonly id: string }): React.Rea
   ];
   return (
     <Panel
-      title={complexKindLabel(tValues, of.kind) ?? t("title")}
+      title={t("title")}
       actions={
         <>
           <Heart head of="complex" id={id} />
@@ -93,14 +87,11 @@ export default function ComplexPanel({ id }: { readonly id: string }): React.Rea
             )}
             <PanelName>{of.name}</PanelName>
           </Stack>
-          {(stage || lotSales) && (
+          {marks.length > 0 && (
             <Stack row gap="8" wrap>
-              {stage && <Badge>{stage}</Badge>}
-              {lotSales && (
-                <Badge color={of.lot_sales_status === "in_progress" ? "blue" : "grey"}>
-                  {lotSales}
-                </Badge>
-              )}
+              {marks.map((said) => (
+                <Badge key={said}>{said}</Badge>
+              ))}
             </Stack>
           )}
           <Facts ids={ids} area={of.area_m2} />

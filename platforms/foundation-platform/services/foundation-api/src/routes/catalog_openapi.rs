@@ -1,14 +1,13 @@
 //! Deterministic `OpenAPI` document for the published Catalog v1 surface.
 
 use foundation_contracts::catalog::{
-    BuildingResponse, IndustrialComplexDevelopmentStageValue, IndustrialComplexKindValue,
-    IndustrialComplexLotSalesStatusValue, MapEditRequest, MapEditResponse,
-    ParcelCharacteristicResponse, ParcelForestLedgerResponse, ParcelLandRightResponse,
-    ParcelPriceResponse, ParcelResponse, ParcelTransferEventResponse, ParcelYearPriceResponse,
-    ParcelZoningResponse, UnitOfficialPriceResponse, UnitResponse,
-    VectorTilePublicationUnitResponse, VectorTileRuntimeLayerResponse,
-    VectorTileRuntimeLineageResponse, VectorTileRuntimeManifestResponse,
-    VectorTileRuntimeSourceResponse, VectorTileStaticPmtilesResponse,
+    BuildingResponse, MapEditRequest, MapEditResponse, ParcelCharacteristicResponse,
+    ParcelForestLedgerResponse, ParcelLandRightResponse, ParcelPriceResponse, ParcelResponse,
+    ParcelTransferEventResponse, ParcelYearPriceResponse, ParcelZoningResponse,
+    UnitOfficialPriceResponse, UnitResponse, VectorTilePublicationUnitResponse,
+    VectorTileRuntimeLayerResponse, VectorTileRuntimeLineageResponse,
+    VectorTileRuntimeManifestResponse, VectorTileRuntimeSourceResponse,
+    VectorTileStaticPmtilesResponse,
 };
 use utoipa::openapi::info::LicenseBuilder;
 use utoipa::openapi::security::{Http, HttpAuthScheme, SecurityScheme};
@@ -31,10 +30,6 @@ use super::{HealthResponse, ReadinessResponse};
         super::catalog::map_edits::append_map_edit
     ),
     components(schemas(
-        // The industrial-complex value lists, so a consumer generates them from this document.
-        IndustrialComplexKindValue,
-        IndustrialComplexDevelopmentStageValue,
-        IndustrialComplexLotSalesStatusValue,
         BuildingResponse,
         HealthResponse,
         MapEditRequest,

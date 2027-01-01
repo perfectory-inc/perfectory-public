@@ -17,7 +17,7 @@ fn load(connection: &Connection, complexes: &[[&str; 5]]) -> anyhow::Result<()> 
         .map(|[id, sido, sigungu, dong, name]| {
             format!(
                 "SELECT {id} AS complex_id, 'code-' || {id} AS official_complex_code, {name} AS complex_name, \
-                 '일반' AS complex_kind, '완료' AS status, {sido} AS sido_code, {sigungu} AS sigungu_code, \
+                 '일반' AS complex_kind_raw, '조성완료' AS status_raw, {sido} AS sido_code, {sigungu} AS sigungu_code, \
                  {dong} AS primary_bjdong_code, 1234.5 AS official_area_sqm, 'synthetic-2099' AS source_snapshot_id, \
                  TIMESTAMP '2099-01-01' AS valid_from_utc, TIMESTAMP '2099-01-01' AS ingested_at_utc"
             )

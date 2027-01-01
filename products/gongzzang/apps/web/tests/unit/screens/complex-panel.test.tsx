@@ -32,7 +32,7 @@ function complexInfo(overrides: Record<string, unknown> = {}): ComplexInfo {
     lakehouse_complex_id: COMPLEX_ID,
     official_complex_code: "999010",
     name: "가가산업단지",
-    kind: "national",
+    kind_raw: "국가",
     area_m2: 12_345_678,
     ...overrides,
   });
@@ -56,12 +56,16 @@ const part = (name: string) =>
 describe("the complex panel", () => {
   it("leads with what the complex is and where it is", () => {
     const panel = show(
-      complexInfo({ address_text: "가가시 나나구", development_stage: "site_completed" }),
+      complexInfo({
+        address_text: "가가시 나나구",
+        status_raw: "조성완료",
+        lot_sales_status_raw: "재분양",
+      }),
     );
-    expect(panel).toHaveAccessibleName("국가산업단지");
+    expect(panel).toHaveAccessibleName("산업단지");
     expect(screen.getByRole("heading", { name: "가가산업단지" })).toBeVisible();
     expect(screen.getByText("가가시 나나구")).toBeVisible();
-    expect(screen.getByText("조성완료")).toBeVisible();
+    for (const said of ["국가", "조성완료", "재분양"]) expect(screen.getByText(said)).toBeVisible();
   });
 
   it("omits the row entirely for a column the source did not state", () => {
@@ -75,11 +79,6 @@ describe("the complex panel", () => {
     show(complexInfo({ development_progress_percent: "0.00" }));
     expect(screen.getByText("조성률")).toBeVisible();
     expect(screen.getByText("0%")).toBeVisible();
-  });
-
-  it("shows a wire value it has no Korean label for rather than a message key", () => {
-    show(complexInfo({ lot_sales_status: "some_future_value" }));
-    expect(screen.getByText("some_future_value")).toBeVisible();
   });
 
   it("puts the long free text below the short facts, and the industries under their own title", () => {
@@ -595,7 +594,7 @@ describe("ComplexInfoSchema", () => {
       ComplexInfoSchema.parse({
         lakehouse_complex_id: COMPLEX_ID,
         official_complex_code: "111010",
-        kind: "national",
+        kind_raw: "국가",
         area_m2: 1,
       }),
     ).toThrow();
@@ -614,8 +613,8 @@ describe("ComplexInfoSchema", () => {
   });
 
   it("accepts both spellings of an absent column", () => {
-    const absent = ComplexInfoSchema.parse({ ...complexInfo(), development_stage: null });
-    expect(absent.development_stage).toBeNull();
-    expect(complexInfo().development_stage).toBeUndefined();
+    const absent = ComplexInfoSchema.parse({ ...complexInfo(), status_raw: null });
+    expect(absent.status_raw).toBeNull();
+    expect(complexInfo().status_raw).toBeUndefined();
   });
 });

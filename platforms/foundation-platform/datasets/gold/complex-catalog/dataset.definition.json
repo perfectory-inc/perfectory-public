@@ -65,16 +65,19 @@
       "subject": "foundation-platform.industrial_complex_index",
       "format": "JSON",
       "compatibility": "FULL_TRANSITIVE",
-      "major": 1,
+      "major": 2,
       "owner": {
         "surface": "industrial_complex_documents",
         "producer": "platforms/foundation-platform/services/foundation-outbox-publisher/src/industrial_complex_gold_profile_export.rs"
       },
       "revision": {
-        "major": 1,
-        "revision": 5,
-        "schema_version": "foundation-platform.industrial_complex_index.v1",
-        "reason": "kind_raw, status_raw and lot_sales_status_raw, optional: the kind, the state of the site and the state of the sale in the words of the source, which is what a list shows and offers to pick from"
+        "major": 2,
+        "revision": 1,
+        "schema_version": "foundation-platform.industrial_complex_index.v2",
+        "aliases": [
+          "foundation-platform.industrial_complex_index.v1"
+        ],
+        "reason": "kind, status, development_stage and lot_sales_status left the document: they were codes of our own for words the source states, and the words are beside them (kind_raw, status_raw, lot_sales_status_raw). Major 1 is read until the lane has written its next generation: its documents are these with the codes"
       },
       "consumers": [
         {
@@ -107,11 +110,11 @@
               "required": true
             },
             {
-              "path": "complexes[].kind",
-              "required": true
+              "path": "complexes[].kind_raw",
+              "required": false
             },
             {
-              "path": "complexes[].development_stage",
+              "path": "complexes[].status_raw",
               "required": false
             },
             {
@@ -131,7 +134,7 @@
               "required": false
             },
             {
-              "path": "complexes[].lot_sales_status",
+              "path": "complexes[].lot_sales_status_raw",
               "required": false
             },
             {
@@ -170,15 +173,15 @@
               "required": true
             },
             {
-              "path": "complexes[].kind",
-              "required": true
+              "path": "complexes[].kind_raw",
+              "required": false
             },
             {
               "path": "complexes[].profile_object_key",
               "required": true
             },
             {
-              "path": "complexes[].development_stage",
+              "path": "complexes[].status_raw",
               "required": false
             },
             {
@@ -201,16 +204,19 @@
       "subject": "foundation-platform.industrial_complex_gold_profile",
       "format": "JSON",
       "compatibility": "FULL_TRANSITIVE",
-      "major": 1,
+      "major": 2,
       "owner": {
         "surface": "profile_gateway",
         "producer": "platforms/foundation-platform/services/foundation-outbox-publisher/src/industrial_complex_gold_profile_export.rs"
       },
       "revision": {
-        "major": 1,
-        "revision": 10,
-        "schema_version": "foundation-platform.industrial_complex_gold_profile.v1",
-        "reason": "document_facts.kinds.management_zones, optional: the 관리 구역별 면적 of the 관리기본계획 as a table of its own beside land_use, with its own notice; document_facts.kinds.industries.excerpt.pages, optional: every page that lists them, which need not be neighbours"
+        "major": 2,
+        "revision": 1,
+        "schema_version": "foundation-platform.industrial_complex_gold_profile.v2",
+        "aliases": [
+          "foundation-platform.industrial_complex_gold_profile.v1"
+        ],
+        "reason": "kind, status, development_stage and lot_sales_status left the document: they were codes of our own for words the source states, and the words are beside them (kind_raw, status_raw, lot_sales_status_raw). Major 1 is read until the lane has written its next generation: its documents are these with the codes"
       },
       "consumers": [
         {
@@ -243,11 +249,11 @@
               "required": true
             },
             {
-              "path": "attributes.kind",
-              "required": true
+              "path": "attributes.kind_raw",
+              "required": false
             },
             {
-              "path": "attributes.development_stage",
+              "path": "attributes.status_raw",
               "required": false
             },
             {
@@ -283,7 +289,7 @@
               "required": false
             },
             {
-              "path": "attributes.lot_sales_status",
+              "path": "attributes.lot_sales_status_raw",
               "required": false
             },
             {
@@ -618,10 +624,6 @@
               "required": true
             },
             {
-              "path": "attributes.kind",
-              "required": true
-            },
-            {
               "path": "attributes.published_at_utc",
               "required": true
             },
@@ -634,10 +636,6 @@
               "required": false
             },
             {
-              "path": "attributes.development_stage",
-              "required": false
-            },
-            {
               "path": "attributes.address_text",
               "required": false
             },
@@ -647,10 +645,6 @@
             },
             {
               "path": "attributes.development_progress_percent",
-              "required": false
-            },
-            {
-              "path": "attributes.lot_sales_status",
               "required": false
             },
             {

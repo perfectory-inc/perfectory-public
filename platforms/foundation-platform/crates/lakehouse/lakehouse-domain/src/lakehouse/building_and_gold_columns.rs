@@ -570,26 +570,8 @@ pub(super) const GOLD_INDUSTRIAL_COMPLEX_PROFILE_COLUMNS: &[LakehouseColumn] = &
         logical_type: "string",
         required: true,
     },
-    LakehouseColumn {
-        name: "kind",
-        logical_type: "string",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "status",
-        logical_type: "string",
-        required: true,
-    },
-    // One code per site-formation word the source states, named after it.
-    // Optional because rows loaded before it existed carry none; every new load fills it.
-    LakehouseColumn {
-        name: "development_stage",
-        logical_type: "string",
-        required: false,
-    },
-    // The source's own words for the codes above, trimmed and otherwise verbatim. The codes are
-    // for filtering; these are what a person is shown. Several words can share one code (`준비중`
-    // and `보상중` are both `planned`), so the code alone cannot say which.
+    // The source's own words, trimmed and otherwise verbatim: what a person is shown and picks from.
+    // Optional because rows loaded before the columns existed carry none; every new load fills them.
     LakehouseColumn {
         name: "kind_raw",
         logical_type: "string",
@@ -667,11 +649,6 @@ pub(super) const GOLD_INDUSTRIAL_COMPLEX_PROFILE_COLUMNS: &[LakehouseColumn] = &
     LakehouseColumn {
         name: "development_progress_percent",
         logical_type: "decimal(5,2)",
-        required: false,
-    },
-    LakehouseColumn {
-        name: "lot_sales_status",
-        logical_type: "string",
         required: false,
     },
     LakehouseColumn {

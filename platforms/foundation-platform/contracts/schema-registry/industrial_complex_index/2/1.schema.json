@@ -1,12 +1,13 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "foundation-platform.industrial_complex_index major 1 revision 5",
+  "title": "foundation-platform.industrial_complex_index major 2 revision 1",
   "description": "Every industrial complex's list fields and the key of its current Gold profile, one document at gold/industrial-complex/index.json on the parcel edge, complex_id order. generation counts the index's changes; each one is also kept create-only at gold/industrial-complex/index-history/<generation>.json. content_sha256 is the hash of the complex's Gold row without its run columns (iceberg_snapshot_id, published_at_utc): a complex whose hash did not change keeps its profile. source is the Gold snapshot the last change was read from. A field that is not required may be absent or null.",
   "type": "object",
   "properties": {
     "schema_version": {
       "type": "string",
       "enum": [
+        "foundation-platform.industrial_complex_index.v2",
         "foundation-platform.industrial_complex_index.v1"
       ]
     },
@@ -45,12 +46,6 @@
           "name": {
             "type": "string"
           },
-          "kind": {
-            "type": "string"
-          },
-          "status": {
-            "type": "string"
-          },
           "kind_raw": {
             "type": [
               "string",
@@ -64,12 +59,6 @@
               "null"
             ],
             "description": "How far its site is made, in the words of its source (조성완료, 조성중): what a person is shown."
-          },
-          "development_stage": {
-            "type": [
-              "string",
-              "null"
-            ]
           },
           "sido_code": {
             "type": [
@@ -114,20 +103,6 @@
               "string",
               "null"
             ]
-          },
-          "lot_sales_status": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "x-open-enum": true,
-            "enum": [
-              "planned",
-              "in_progress",
-              "completed",
-              null
-            ],
-            "description": "Whether its lots are on sale, as the source says it; null when it says nothing."
           },
           "lot_sales_status_raw": {
             "type": [
@@ -181,8 +156,6 @@
           "complex_id",
           "official_complex_code",
           "name",
-          "kind",
-          "status",
           "profile_object_key",
           "content_sha256"
         ]

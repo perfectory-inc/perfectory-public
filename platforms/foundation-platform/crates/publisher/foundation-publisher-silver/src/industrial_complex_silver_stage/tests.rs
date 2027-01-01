@@ -75,6 +75,8 @@ fn the_rows_are_read_as_the_spark_frame_read_them() -> anyhow::Result<()> {
     assert_eq!(plain["designated_date"], "2099-01-02");
     assert_eq!(plain["official_area_sqm"], "1234.50");
     assert_eq!(plain["development_progress_percent"], "100.00");
+    assert_eq!(plain["complex_kind_raw"], "일반산업단지");
+    assert_eq!(plain["status_raw"], "조성완료");
     assert_eq!(plain["sido_code"], Value::Null);
     assert_eq!(plain["valid_to_utc"], Value::Null);
     assert_eq!(plain["valid_from_utc"], "2099-01-01 00:00:00");
@@ -126,11 +128,8 @@ fn the_spark_refusals_hold_before_anything_is_staged() -> anyhow::Result<()> {
         format!("{line}\n")
     };
     let cases: Vec<(String, &str)> = vec![
-        (
-            with(&[("complex_kind", "other".into())]),
-            "complex_kind is outside",
-        ),
-        (with(&[("status", Value::Null)]), "status must not be null"),
+        (with(&[("complex_kind_raw", Value::Null)]), "must be stated"),
+        (with(&[("status_raw", Value::Null)]), "must be stated"),
         (
             with(&[("sido_code", "".into())]),
             "sido_code must not be empty",
@@ -150,14 +149,6 @@ fn the_spark_refusals_hold_before_anything_is_staged() -> anyhow::Result<()> {
         (
             with(&[("development_progress_percent", "100.5".into())]),
             "between 0 and 100",
-        ),
-        (
-            with(&[("lot_sales_status", "sold".into())]),
-            "lot_sales_status is outside",
-        ),
-        (
-            with(&[("development_stage", "dreaming".into())]),
-            "development_stage is outside",
         ),
         (
             with(&[("business_period_start_month", "2099-01".into())]),

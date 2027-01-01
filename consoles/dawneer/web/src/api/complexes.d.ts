@@ -8,12 +8,12 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /**
-         * foundation-platform.industrial_complex_index major 1 revision 4
+         * foundation-platform.industrial_complex_index major 2 revision 1
          * @description Every industrial complex's list fields and the key of its current Gold profile, one document at gold/industrial-complex/index.json on the parcel edge, complex_id order. generation counts the index's changes; each one is also kept create-only at gold/industrial-complex/index-history/<generation>.json. content_sha256 is the hash of the complex's Gold row without its run columns (iceberg_snapshot_id, published_at_utc): a complex whose hash did not change keeps its profile. source is the Gold snapshot the last change was read from. A field that is not required may be absent or null.
          */
         ComplexIndex: {
             /** @enum {string} */
-            schema_version: "foundation-platform.industrial_complex_index.v1";
+            schema_version: "foundation-platform.industrial_complex_index.v2" | "foundation-platform.industrial_complex_index.v1";
             schema_revision?: number;
             generation: number;
             source: {
@@ -24,9 +24,10 @@ export interface components {
                 complex_id: string;
                 official_complex_code: string;
                 name: string;
-                kind: string;
-                status: string;
-                development_stage?: string | null;
+                /** @description The kind of the complex in the words of its source (국가, 일반, 도시첨단, 농공): what a person is shown. */
+                kind_raw?: string | null;
+                /** @description How far its site is made, in the words of its source (조성완료, 조성중): what a person is shown. */
+                status_raw?: string | null;
                 sido_code?: string | null;
                 sido_name?: string | null;
                 sigungu_code?: string | null;
@@ -36,11 +37,8 @@ export interface components {
                 /** @description Latitude of the same point. */
                 lat?: number | null;
                 official_area_sqm?: string | null;
-                /**
-                 * @description Whether its lots are on sale, as the source says it; null when it says nothing.
-                 * @enum {string|null}
-                 */
-                lot_sales_status?: "planned" | "in_progress" | "completed" | null;
+                /** @description Whether its lots are on sale, in the words of its source (분양중); null when it says nothing. */
+                lot_sales_status_raw?: string | null;
                 /** @description ILIS's level of the complex in its tree (sub_dan): 0 a complex, 1 or 2 a part of one. A list counts and sums level 0 or null only, so a complex and its parts are not counted twice. */
                 hierarchy_level?: number | null;
                 /** @description The official code of the complex this one is a part of; null when it is a complex or its parent is not known. */
@@ -57,12 +55,12 @@ export interface components {
             }[];
         };
         /**
-         * foundation-platform.industrial_complex_gold_profile major 1 revision 10
+         * foundation-platform.industrial_complex_gold_profile major 2 revision 1
          * @description One industrial complex's Gold profile (gold.complex_catalog's row, verbatim in attributes), written create-only at gold/industrial-complex/profiles/<artifact_id>.json and served immutable on the parcel edge. Decimals (official_area_sqm, calculated_area_sqm, development_progress_percent) are exact decimal text. A field that is not required may be absent or null.
          */
         ComplexProfile: {
             /** @enum {string} */
-            schema_version: "foundation-platform.industrial_complex_gold_profile.v1";
+            schema_version: "foundation-platform.industrial_complex_gold_profile.v2" | "foundation-platform.industrial_complex_gold_profile.v1";
             schema_revision?: number;
             artifact_id: string;
             complex_id: string;
@@ -76,9 +74,6 @@ export interface components {
                 complex_id: string;
                 official_complex_code: string;
                 name: string;
-                kind: string;
-                status: string;
-                development_stage?: string | null;
                 kind_raw?: string | null;
                 status_raw?: string | null;
                 sido_code?: string | null;
@@ -92,7 +87,6 @@ export interface components {
                 completion_date?: string | null;
                 official_area_sqm?: string | null;
                 development_progress_percent?: string | null;
-                lot_sales_status?: string | null;
                 lot_sales_status_raw?: string | null;
                 business_period_raw?: string | null;
                 business_period_start_month?: string | null;

@@ -6,51 +6,11 @@
 
 use std::collections::BTreeMap;
 
-use catalog_domain::{
-    IndustrialComplexDevelopmentStage, IndustrialComplexKind, IndustrialComplexLotSalesStatus,
-};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::ToSchema;
 use uuid::Uuid;
-
-/// Declares the `OpenAPI` schema of a string field whose values are a domain enum's wire names.
-///
-/// The field stays a `String` on the wire; only the published schema gains an `enum`, listed from
-/// the domain's own `ALL` — so a consumer can generate its value list from the contract instead of
-/// copying it by hand, and the contract cannot list a value the domain does not have.
-macro_rules! wire_values_schema {
-    ($(#[$doc:meta])* $name:ident => $domain:ty) => {
-        $(#[$doc])*
-        pub struct $name;
-
-        impl utoipa::PartialSchema for $name {
-            fn schema() -> utoipa::openapi::RefOr<utoipa::openapi::schema::Schema> {
-                utoipa::openapi::schema::ObjectBuilder::new()
-                    .schema_type(utoipa::openapi::schema::Type::String)
-                    .enum_values(Some(<$domain>::ALL.map(<$domain>::wire_name)))
-                    .into()
-            }
-        }
-
-        impl ToSchema for $name {}
-
-    };
-}
-
-wire_values_schema!(
-    /// Wire values of an industrial complex's kind (`catalog_domain::IndustrialComplexKind`).
-    IndustrialComplexKindValue => IndustrialComplexKind
-);
-wire_values_schema!(
-    /// Wire values of `development_stage` (`catalog_domain::IndustrialComplexDevelopmentStage`).
-    IndustrialComplexDevelopmentStageValue => IndustrialComplexDevelopmentStage
-);
-wire_values_schema!(
-    /// Wire values of `lot_sales_status` (`catalog_domain::IndustrialComplexLotSalesStatus`).
-    IndustrialComplexLotSalesStatusValue => IndustrialComplexLotSalesStatus
-);
 
 /// Canonical parcel response.
 ///
