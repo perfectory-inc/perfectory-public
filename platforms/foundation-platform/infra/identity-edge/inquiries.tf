@@ -32,3 +32,18 @@ resource "cloudflare_dns_record" "inquiries_mx" {
   ttl      = 1
   comment  = "SES receives the inquiry address's mail (contract member_api.inquiry)"
 }
+
+# The domain only receives: no mail is sent in its name, and a receiver refuses any that claims to be (RFC 7208 "-all",
+# RFC 7489 p=reject, which its subdomains inherit). A sender in this name needs these two changed first.
+resource "cloudflare_dns_record" "inquiries_sends_no_mail" {
+  for_each = local.inquiry_zone != "" ? {
+    (local.inquiry_domain)           = "v=spf1 -all"
+    "_dmarc.${local.inquiry_domain}" = "v=DMARC1; p=reject"
+  } : {}
+  zone_id = local.inquiry_zone
+  name    = each.key
+  type    = "TXT"
+  content = "\"${each.value}\""
+  ttl     = 1
+  comment = "No mail is sent in this name (contract member_api.inquiry)"
+}

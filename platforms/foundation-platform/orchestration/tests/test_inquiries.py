@@ -41,6 +41,14 @@ class CustomersMail(unittest.TestCase):
         # An address of a zone we do not hold would show people an inbox that receives nothing.
         self.assertIn(address.split("@")[1], contract["ci"]["cloudflare"]["zones"])
 
+    def test_the_inquiry_domain_sends_no_mail(self) -> None:
+        record = json.dumps(body("cloudflare_dns_record.inquiries_sends_no_mail", EDGE))
+        for value in ('v=spf1 -all', 'v=DMARC1; p=reject', '_dmarc.'):
+            self.assertIn(value, record)
+        contract = json.loads((PLATFORM / "config" / "aws-platform.contract.json").read_text(encoding="utf-8"))
+        receiving = contract["member_api"]["inquiry"]["address"].split("@")[1]
+        self.assertNotEqual(contract["identity"]["smtp"]["sender_address"].split("@")[1], receiving)
+
 
 if __name__ == "__main__":
     unittest.main()
