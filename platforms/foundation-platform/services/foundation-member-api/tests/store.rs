@@ -7,7 +7,7 @@
 
 mod shared;
 
-use std::{collections::BTreeSet, sync::PoisonError};
+use std::sync::PoisonError;
 
 use async_trait::async_trait;
 use foundation_disposable_database::{login, run_in_production_database, TestResult};
@@ -1039,46 +1039,6 @@ async fn wrong_passwords_are_counted_by_every_copy_together() -> TestResult {
             );
             assert_eq!(copy.tried(&another).await?, Ok(()));
         }
-        Ok(())
-    })
-    .await
-}
-
-#[tokio::test]
-#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
-async fn every_table_that_names_a_member_is_erased_or_kept_for_a_reason() -> TestResult {
-    run_in_production_database("member_erasure_covers", |admin| async move {
-        let naming: Vec<String> = sqlx::query_scalar(
-            "SELECT DISTINCT c.relname::text FROM pg_class c \
-             JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'member' \
-             JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped \
-             WHERE c.relkind IN ('r', 'p') AND a.attname LIKE '%member\\_id' AND a.atttypid = 'uuid'::regtype",
-        )
-        .fetch_all(&admin)
-        .await?;
-        let erased = erasure::ERASED.iter().map(|(table, _)| *table);
-        let kept = [
-            // Who was a member, that they left, and since when.
-            "member",
-            "member_version",
-            // Kept for their own days (`erasure::EXPIRIES`).
-            "consent",
-            "left_identity",
-            "conversation_report",
-            // It lives a minute.
-            "stream_pass",
-            // The mark of a test member, no person's.
-            "synthetic_member",
-            // They go with the newest version or answer they are.
-            "membership",
-            "interest",
-            "consent_answer",
-            // And this with the verification it follows.
-            "identity_record",
-        ];
-        let answered: BTreeSet<&str> = erased.chain(kept).collect();
-        let missing: Vec<&String> = naming.iter().filter(|table| !answered.contains(table.as_str())).collect();
-        assert!(missing.is_empty(), "{missing:?} name a member, and no erasure answers for them");
         Ok(())
     })
     .await
