@@ -3688,6 +3688,52 @@
     "cache_reason": "The public GETs that leave AWS are these two services' (coordinator 2026-12-19; by-PNU, tiles, photos and profiles are R2 behind Workers, which AWS never sends): every byte the listing and data APIs send leaves through the NAT at 0.126 USD a GB. The Worker keeps each GET's body in its data centre's cache (Workers Cache API, every plan) under the service URL and asks the service again with the body's ETag on every use; the service answers 304 with no body while the answer is unchanged (crates/technical/foundation-http-validators, RFC 9110 conditional GET), so AWS sends headers, not pages. A publish changes the answer and so its tag: the next request gets the new page, with no purge and no stale window (a purge would need a Cloudflare token with Cache Purge, 5 requests a minute on Free, and a step after every publish). The service still computes each answer to tag it: the saving is bytes, not CPU. Errors are no-store and never kept. A body is kept a day at most, which bounds the cache, not freshness.", "rate_limit_reason": "Per visitor address (CF-Connecting-IP) at the Worker, Cloudflare's Workers Rate Limiting binding as the by-PNU Workers' (r2-connections.contract.json visitor_rate_limit, whose namespaces are 1001-1004). An address is many people: an office's Wi-Fi, a mobile carrier's address (CGNAT). 1,200 in 10 seconds is twenty of the busiest browser measured (334 listing reads in a minute, 2026-12-23, some of them refused at the 120 of before). An address that asks this much all day costs at most about 38 USD (1.20 per million at the front door, 0.40 at the Worker, 2.10 for 5 KB answers leaving AWS and the door). A product's API asks for all its signed-in members from the platform's one outbound address (network.egress.address), so a request from there counts on the member's token it passes on, not on the address: one member's map asks for a screen of tiles at a time. A partner's server carries its key (config/api-keys.contract.json), which has its own allowance. The load test is not counted: a request carrying its token (load_token_binding, checks.load.load_tokens) skips the allowance, as at the by-PNU Workers.",
     "reason": "One Worker is the API platform's public edge, in front of each API service's hostname (its block's hostname, behind Access). apis names each service by its block and the OpenAPI document its routes come from: the Worker serves exactly the paths and methods those documents declare (infra/identity-edge api-edge.tf builds the route table from them; nothing is written in the Worker's code), every other path is 404. It reaches a service's hostname with one Access service token (the policy api-edge on each service's Access application) and limits each visitor (rate_limit). The listing API's and the data API's GET routes are fronted; a partner's key (config/api-keys.contract.json) is checked in the same Worker. infra/identity-edge applies it with the edge apply token (Workers Scripts Edit, Workers Routes Edit on the zone)."
   },
+  "says": {
+    "bucket": "perfectory-platform-said-091109217099",
+    "prefix": "said/",
+    "moves_prefix": "moved/",
+    "keep_days": 1096,
+    "lifts_role": "perfectory-records-lift",
+    "launcher": "perfectory-platform-say",
+    "door": { "role": "perfectory-say", "workflow": ".github/workflows/say.yml", "session_minutes": 60 },
+    "words": {
+      "back": {
+        "does": "Puts the services that answer people back on what they ran under an earlier release, the database as it is.",
+        "takes": { "to": "[0-9a-f]{10,40}" },
+        "minutes": 20
+      },
+      "sign_out": {
+        "does": "Signs everyone of the staff's or the members' organization out at once; passwords and accounts stay, and everyone signs in again.",
+        "takes": { "who": "staff|members" },
+        "minutes": 15
+      },
+      "close": {
+        "does": "Closes one service or one act at the front without a deployment: whoever asks for it is told `told` and when it opens again. It stays closed, past `until` and through any deployment, until `open`. While it is closed the front's error alarm may ring: each such answer is a 503.",
+        "takes": {
+          "what": "data-api|gongzzang|listing-api|member-api|new-listing|sign-up",
+          "told": "[^\\n]{2,150}",
+          "until": "20[0-9]{2}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9][+]09:00"
+        },
+        "minutes": 1
+      },
+      "open": {
+        "does": "Opens again what close closed.",
+        "takes": { "what": "data-api|gongzzang|listing-api|member-api|new-listing|sign-up" },
+        "minutes": 1
+      },
+      "stop": {
+        "does": "Stops Dagster's daemon: no schedule, sensor or queued run starts until `start`, through any deployment. Runs already going go on to their end. The daemon's alarm rings while it is stopped.",
+        "takes": { "what": "daemon" },
+        "minutes": 1
+      },
+      "start": {
+        "does": "Starts again what stop stopped. What came due meanwhile is asked once: each sensor and schedule goes on from where it was.",
+        "takes": { "what": "daemon" },
+        "minutes": 1
+      }
+    },
+    "reason": "What is done once to production is said, not committed: a word is a state machine of its own (infra/say), named launcher-<word>, which writes who and why into the bucket before it does anything and how it ended after. Only a word of words can be said, with what it takes (each a pattern of the whole value) and within its minutes. It stands on Step Functions, S3 and what its steps call alone (ECS, or the front's store), so it is said while GitHub, Dagster or the database is down. What a word leaves behind is no stack's to declare, so the next apply has nothing to put back. The bucket (infra/aws-ci-root said.tf) takes a name once and keeps each object keep_days under Object Lock's governance mode; lifts_role alone may end one sooner, which a person assumes for that and nothing else. door is the private repository's workflow (ci.check.repository), whose role may start the words' machines and read how they went; while GitHub is down a person starts the same machine with their own sign-in. moves_prefix holds which release production was moved to, when, and the digest of what makes its database (scripts/deploy/aws-stack.py): back reads it, since GitHub may be what is down."
+  },
   "trail": {
     "name": "perfectory-platform-management",
     "bucket": "perfectory-platform-cloudtrail-091109217099",
