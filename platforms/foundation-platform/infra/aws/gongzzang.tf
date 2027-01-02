@@ -188,6 +188,7 @@ resource "aws_ecs_task_definition" "gongzzang" {
         # Its bearer on the member API's sign-in routes when its role's token is not taken (member-api.tf member_sign_in_caller).
         { name = "FOUNDATION_PLATFORM_MEMBER_SIGN_IN_CALLER", valueFrom = aws_secretsmanager_secret.member_sign_in_caller.arn },
         { name = "ZITADEL_CLIENT_ID", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:${local.gongzzang.client_result}::" },
+        { name = "ZITADEL_CLIENT_SECRET", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:${trimsuffix(local.gongzzang.client_result, "_id")}_secret::" },
         # The members' organization the sign-in asks for (contract identity.member_login).
         { name = "ZITADEL_ORGANIZATION_ID", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:member_org_id::" },
         { name = "NAVER_MAPS_CLIENT_ID", valueFrom = "${local.gongzzang_placed}:${local.gongzzang.placed.NAVER_MAPS_CLIENT_ID}::" },
@@ -347,11 +348,12 @@ resource "terraform_data" "gongzzang_migrate" {
   }
 }
 
-# A signed-in member's listing list, read once every service it goes through runs its new definition: a load member signs
-# in at the public site and its list must answer with listings, and one member's sign-out must leave nothing its old
-# cookie opens (the load task's gongzzang_smoke, orchestration/load services.js signInMember, signOutMember). On 2026-12-22 the issuer's name moved and every member's list was refused while each service
-# was healthy and the visitor's list answered; nothing before this read it as a member does. A failed read fails the
-# apply and moves nothing back: which of the services is at fault is not known here.
+# A member's sign-in, walked once every service it goes through runs its new definition: a member who has not verified who
+# they are signs in at the public site, the member service and the listing service each answer that verification is asked
+# first, and the sign-out leaves nothing the old cookie opens (the load task's gongzzang_smoke, orchestration/load
+# services.js signInMember, asksToVerify, signOutMember). On 2026-12-22 the issuer's name moved and every member's token
+# was refused while each service was healthy and a visitor's reads answered; nothing before this asked as a member does. A
+# failed read fails the apply and moves nothing back: which of the services is at fault is not known here.
 resource "terraform_data" "gongzzang_sign_in_proof" {
   count = length(aws_ecs_service.gongzzang)
   triggers_replace = [

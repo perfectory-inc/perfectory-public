@@ -3,7 +3,7 @@
 
 use axum::extract::State;
 use serde::{Deserialize, Serialize};
-use service_shell::{Caller, Json, Member, MemberEvenSuspended};
+use service_shell::{commit, Caller, Json, Member, MemberEvenSuspended};
 use sqlx::PgConnection;
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -166,6 +166,6 @@ pub(crate) async fn change(
     let who = Reader::Member(caller.member_id);
     refuse(&mut tx, who, (business, brokerage), new.refused).await?;
     let now = standing(&mut tx, Some(business)).await?.1;
-    tx.commit().await?;
+    commit(tx).await?;
     Ok(Json(now))
 }

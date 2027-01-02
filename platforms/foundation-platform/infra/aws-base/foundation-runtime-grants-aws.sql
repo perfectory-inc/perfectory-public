@@ -41,7 +41,7 @@ GRANT USAGE ON SCHEMA listing TO foundation_operator_requests;
 GRANT EXECUTE ON FUNCTION listing.listing_version_head() TO foundation_operator_requests;
 -- And of the addresses members gave (collect.observed_sources business_claims): their head, no address.
 GRANT USAGE ON SCHEMA member TO foundation_operator_requests;
-GRANT EXECUTE ON FUNCTION member.address_head() TO foundation_operator_requests;
+GRANT EXECUTE ON FUNCTION member.address_head(), member.staff_waiting_counts(jsonb) TO foundation_operator_requests;
 
 -- The listing service connects as its own role: it appends a version and never rewrites one, and keeps the one row that
 -- says what the listing is now. Each write is one audit event of source listing in the write's own transaction (§7),
@@ -68,6 +68,8 @@ GRANT SELECT ON TABLE listing.entrusted, listing.entrusted_by TO foundation_list
 -- Who a caller is and whether they may act, whose place an office or a business is, and which of those are open: asked
 -- at each request, by id. No name, contact or registration number.
 GRANT USAGE ON SCHEMA member TO foundation_listing;
+GRANT SELECT (zitadel_sub, member_id, standing) ON TABLE member.signed_in TO foundation_listing;
+-- Of the row itself, how one member stands for a reviewer; and what the release before this one asks a sign-in by.
 GRANT SELECT (member_id, zitadel_sub, version, left_at, suspended_until) ON TABLE member.member TO foundation_listing;
 GRANT SELECT (member_id) ON TABLE member.acting_member TO foundation_listing;
 GRANT SELECT (organization_id, member_id, kind, role, joined_at) ON TABLE member.membership_current TO foundation_listing;
@@ -141,8 +143,8 @@ GRANT INSERT ON TABLE member.identity_verification, member.identity_record TO fo
 GRANT INSERT ON TABLE member.access_record TO foundation_member;
 -- A pass that opens a member's news once, within a minute: used, it is gone.
 GRANT INSERT, DELETE ON TABLE member.stream_pass TO foundation_member;
--- How many wrong passwords came in the last minute and the last day.
-GRANT INSERT, UPDATE (minute_from, in_minute, day_from, in_day) ON TABLE member.password_try TO foundation_member;
+-- How many wrong passwords came in the last minute and the last day, and when someone last came in by a browser.
+GRANT INSERT, UPDATE (minute_from, in_minute, day_from, in_day, came_in_at) ON TABLE member.password_try TO foundation_member;
 -- When a member last set a password.
 GRANT UPDATE (password_set_at) ON TABLE member.member TO foundation_member;
 -- When a member read a notification.
@@ -190,7 +192,10 @@ GRANT SELECT ON TABLE listing.listing_of TO foundation_member_erase;
 -- Its read audit: one event per answer that returns a person's values, written to the platform's one log through
 -- audit.append (below) as source member, in the read's own transaction. It reads no row there: it asks how many members
 -- a staff member saw, and when it set a member's password.
-GRANT EXECUTE ON FUNCTION member.seen_by_staff(text), member.passwords_set(timestamptz) TO foundation_member;
+GRANT EXECUTE ON FUNCTION member.seen_by_staff(text), member.passwords_set(timestamptz),
+    member.staff_waiting_counts(jsonb) TO foundation_member;
+-- Which mails to the inquiry address staff are done with.
+GRANT INSERT ON TABLE member.inquiry_done TO foundation_member;
 -- The door of the release before this one.
 GRANT EXECUTE ON FUNCTION
     member.audit(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean,
@@ -211,7 +216,7 @@ GRANT SELECT, DELETE ON TABLE member.contact_version, member.interest_version, m
     member.claim, member.document, member.listing_document,
     member.member_suspension, member.gongzzang_import, member.deal_request, member.conversation_message, member.alias,
     member.paper_statement, member.access_record, member.conversation_photo, member.conversation_report,
-    member.conversation_report_memo, member.saved_reply, member.conversation, member.password_try
+    member.conversation_report_memo, member.saved_reply, member.conversation, member.password_try, member.inquiry_done
     TO foundation_member_erase;
 GRANT UPDATE (version, status, end_reason, ended_at) ON TABLE member.deal_request TO foundation_member_erase;
 -- Which reports of a message taken back wait for staff.
@@ -233,6 +238,8 @@ GRANT EXECUTE ON FUNCTION
 -- later run appends what changed or a leaving. It only adds rows, but that a leaving ends the member's requests for help
 -- buying, and a trigger holds it to the members it made (member.import_writes_only_its_members); one audit event of source member_import a member it made or changed.
 GRANT USAGE ON SCHEMA member TO foundation_member_import;
+GRANT SELECT ON TABLE member.contact TO foundation_member_import;
+-- What the release before this one asks.
 GRANT SELECT ON TABLE member.member_current, member.contact_current TO foundation_member_import;
 GRANT SELECT, INSERT ON TABLE member.member, member.member_version, member.contact_version,
     member.identity_verification, member.identity_record, member.gongzzang_import TO foundation_member_import;
@@ -337,4 +344,8 @@ GRANT EXECUTE ON FUNCTION
 -- The importer takes in what the release before this one wrote to its own tables (listing.audit_event,
 -- member.audit_event), and holds no right on them.
 GRANT EXECUTE ON FUNCTION audit.chain_service_events(integer) TO foundation_audit_importer;
+
+-- What a request sent again is told from: the shell of each service writes, reads and lets go of its rows.
+GRANT USAGE ON SCHEMA service TO foundation_listing, foundation_member, foundation_staff;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE service.answered TO foundation_listing, foundation_member, foundation_staff;
 COMMIT;

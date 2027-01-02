@@ -7,8 +7,8 @@
 # Zitadel's port. Once Zitadel is healthy the second container, the release's identity-config image (the module and its
 # lock file in it, infra/identity-zitadel/Dockerfile), checks both against the digests its environment names, applies
 # the module with the setup task's admin token and keeps the output `results`; the third stores that in
-# `identity.secrets.results` (the project id identity-api checks as its audience, the consoles' clients, the
-# provisioner's bindings) and ends the task: its Zitadel is stopped and exits 0 (`server shutdown gracefully`, measured
+# `identity.secrets.results` (the project id foundation-api checks as its audience, the consoles'
+# clients) and ends the task: its Zitadel is stopped and exits 0 (`server shutdown gracefully`, measured
 # 2026-12-09 on v4.21.0). The service starts after it, so it reads results that exist. The state is in the database
 # `identity.zitadel.config_database` on the platform instance (the bootstrap task makes it and its login), encrypted
 # with the passphrase of `identity.secrets.config` (infra/identity-zitadel/main.tf says why there).
@@ -39,8 +39,7 @@ locals {
     { name = "TF_VAR_member_applications", value = file("${local.identity_platform}/config/member-applications.v1.json") },
     { name = "TF_VAR_login_policy", value = file("${local.identity_platform}/config/staff-login-policy.v1.json") },
     { name = "TF_VAR_staff_grants", value = file("${local.identity_platform}/config/staff-grants.v1.json") },
-    { name = "TF_VAR_principal_policy", value = file("${local.identity_platform}/config/workload-principal-policy.v1.json") },
-    { name = "TF_VAR_member_import", value = tostring(local.contract.member_import.active) },
+    { name = "TF_VAR_member_import", value = jsonencode({ active = local.contract.member_import.active, ends = local.contract.secrets.declared[local.identity.secrets.member_import].ends }) },
     { name = "TF_VAR_member_link", value = jsonencode({ username = local.zitadel.member_link_username }) },
     # A new period is a new configuration, which makes the new tokens; the services that hold one redeploy on it.
     { name = "TF_VAR_tokens", value = jsonencode({ period = local.identity_token_period, months = local.zitadel.token_months }) },
@@ -56,6 +55,7 @@ locals {
     { name = "TF_VAR_recoveries", value = jsonencode(local.contract.identity.recoveries) },
     { name = "TF_VAR_sign_outs", value = jsonencode(local.contract.identity.sign_outs) },
     { name = "TF_VAR_synthetic_members", value = jsonencode(local.contract.identity.synthetic_members) },
+    { name = "TF_VAR_hosted_sign_in", value = jsonencode(local.contract.identity.hosted_sign_in) },
   ]
   # The SMTP credentials the fixed layer keeps (infra/aws-ci-root smtp.tf), by name: this stack never makes or reads it.
   identity_smtp_secret   = "arn:aws:secretsmanager:${local.contract.region}:${local.contract.account.id}:secret:${local.contract.identity.smtp.secret}"
@@ -104,7 +104,7 @@ data "aws_secretsmanager_secret_versions" "identity_staff_owner" {
 
 resource "aws_secretsmanager_secret" "identity_results" {
   name        = local.identity.secrets.results
-  description = "The Zitadel configuration's results (project_id, consoles' clients, the workload principals' bindings), written by the identity config task."
+  description = "The Zitadel configuration's results (project_id, consoles' clients), written by the identity config task."
 }
 
 # Cloudflare Access's client (contract staff.access): the config task writes it apart from the results, so the
@@ -322,6 +322,7 @@ resource "aws_ecs_task_definition" "identity_config" {
         # An instance always has these settings: imported, the plan's log shows the values a first apply replaces. Not an
         # import block: OpenTofu's mocked tests do not support one.
         "tofu state list zitadel_default_oidc_settings.instance | grep -q . || tofu import -input=false -no-color zitadel_default_oidc_settings.instance default;",
+        "sh member-secret.sh;",
         # An organization or a project takes its accounts and grants with it, and no apply brings those back: a plan that
         # deletes one is not applied, and one that cannot be read is not either.
         "tofu plan -input=false -no-color -out=/tmp/plan -exclude=terraform_data.console_sign_in_proof;",

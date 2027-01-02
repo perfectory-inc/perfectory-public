@@ -7,7 +7,9 @@ use axum::{
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use service_shell::{Caller, Json, Member, MemberEvenSuspended, Page, PageQuery, Path, Query};
+use service_shell::{
+    commit, Caller, Json, Member, MemberEvenSuspended, Page, PageQuery, Path, Query,
+};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
@@ -18,7 +20,10 @@ use super::{
     Actor, Again, Card, Conditions, DealContract, EndReason, Purpose, Said, Side, Status, Words,
     ACTION, WORDS,
 };
-use crate::{conversation, refusal::Reason, staff::is_member, vault::Vault, Answer, AppState};
+use crate::{
+    consent::unconsented, conversation, refusal::Reason, staff::is_member, tell::News,
+    vault::Vault, Answer, AppState,
+};
 
 /// 새 의뢰.
 // No `Debug`: the note is the member's own words.
@@ -245,14 +250,6 @@ pub(super) fn named(headers: &HeaderMap) -> Result<i32, Reason> {
         .ok_or(Reason::VersionChanged)
 }
 
-/// The id a screen gives a write (`Idempotency-Key`), so that one sent again is done once.
-pub(crate) fn key(headers: &HeaderMap) -> Result<Uuid, Reason> {
-    headers
-        .get("idempotency-key")
-        .and_then(|key| Uuid::try_parse(key.to_str().ok()?).ok())
-        .ok_or(Reason::BadIdempotencyKey)
-}
-
 /// `member_id`'s request `request_id`: another's is none.
 async fn theirs(state: &AppState, member_id: Uuid, request_id: Uuid) -> Answer<DealRequestDetail> {
     let mut reads = state.pool.acquire().await?;
@@ -304,34 +301,15 @@ pub(crate) async fn notice(
     Query(NoticeQuery { listing_id }): Query<NoticeQuery>,
 ) -> Answer<Json<DealNoticeNow>> {
     let mut reads = state.pool.acquire().await?;
-    let notice = if unconsented(&state, &mut reads, None).await?.is_some() {
+    let notice = if unconsented(&state, &mut reads, ACTION, None)
+        .await?
+        .is_some()
+    {
         store::notice(&mut reads, listing_id).await?
     } else {
         None
     };
     Ok(Json(DealNoticeNow { notice }))
-}
-
-/// Whether `member_id` (with none, anyone) has some of the terms a request asks left to consent to; none while those are
-/// not published.
-async fn unconsented(
-    state: &AppState,
-    reads: &mut sqlx::PgConnection,
-    member_id: Option<Uuid>,
-) -> Answer<Option<bool>> {
-    let terms = state
-        .queries
-        .action_terms(reads, ACTION, member_id)
-        .await?
-        .context("x-member.consents has no deal_request")?;
-    if terms["published"] != true {
-        return Ok(None);
-    }
-    Ok(Some(
-        terms["required"]
-            .as_array()
-            .is_none_or(|required| !required.is_empty()),
-    ))
 }
 
 /// The notice in force, whose version `member_id` names and whose terms they agreed to: refused while anything is left.
@@ -342,7 +320,7 @@ async fn agreed(
     notice_version: i32,
 ) -> Answer<DealNotice> {
     let notice = store::notice(tx, None).await?.ok_or(Reason::DealsUnready)?;
-    let left = unconsented(state, tx, Some(member_id))
+    let left = unconsented(state, tx, ACTION, Some(member_id))
         .await?
         .ok_or(Reason::DealsUnready)?;
     if !store::callable(tx, member_id).await? {
@@ -364,7 +342,6 @@ async fn leave(
     row: &store::Row,
     listing_id: Uuid,
     notice: &DealNotice,
-    idempotency_key: Option<Uuid>,
 ) -> Answer<bool> {
     if row.must_agree_again().is_some() {
         store::agree(tx, row.request_id, (notice.version, &notice.terms_id)).await?;
@@ -378,16 +355,11 @@ async fn leave(
         let step = Step {
             listing_id: Some(listing_id),
             detail,
-            idempotency_key,
             ..Step::of("answered", Actor::Member)
         };
         store::record(tx, row.request_id, &step).await?;
     } else if row.asked_at.is_some() {
-        let step = Step {
-            idempotency_key,
-            ..Step::of("confirmed", Actor::Member)
-        };
-        store::record(tx, row.request_id, &step).await?;
+        store::record(tx, row.request_id, &Step::of("confirmed", Actor::Member)).await?;
     }
     Ok(changed)
 }
@@ -419,11 +391,10 @@ async fn made(
     member_id: Uuid,
     asked: &store::Asked<'_>,
     notice: &DealNotice,
-    idempotency_key: Uuid,
 ) -> Answer<Uuid> {
     let agreed = (notice.version, notice.terms_id.as_str());
-    let request_id = store::ask(tx, member_id, asked, agreed, idempotency_key).await?;
-    store::tell_member(tx, "deal_request_received", request_id).await?;
+    let request_id = store::ask(tx, member_id, asked, agreed).await?;
+    store::tell_member(tx, News::DealRequestReceived, request_id).await?;
     Ok(request_id)
 }
 
@@ -452,7 +423,6 @@ async fn begun(
     member_id: Uuid,
     asked: &store::Asked<'_>,
     (notice, listing_id): (&DealNotice, Option<Uuid>),
-    idempotency_key: Uuid,
 ) -> Answer<(StatusCode, Uuid)> {
     let open = if listing_id.is_some() {
         store::newest_looking(tx, member_id).await?
@@ -460,17 +430,17 @@ async fn begun(
         None
     };
     let (status, news, row) = if let Some(row) = open {
-        (StatusCode::OK, "deal_answered", row)
+        (StatusCode::OK, News::DealAnswered, row)
     } else {
-        let request_id = made(tx, member_id, asked, notice, idempotency_key).await?;
+        let request_id = made(tx, member_id, asked, notice).await?;
         let row = store::one(tx, request_id)
             .await?
             .context("a request just made is gone")?;
-        (StatusCode::CREATED, "deal_request_new", row)
+        (StatusCode::CREATED, News::DealRequestNew, row)
     };
     if let Some(listing_id) = listing_id {
         store::find(tx, row.request_id, listing_id).await?;
-        leave(tx, &row, listing_id, notice, Some(idempotency_key)).await?;
+        leave(tx, &row, listing_id, notice).await?;
     }
     store::tell_brokerage(tx, news, row.request_id).await?;
     Ok((status, row.request_id))
@@ -481,12 +451,10 @@ async fn begun(
     post,
     path = "/v1/me/deal-requests",
     operation_id = "newDealRequest",
-    params(("Idempotency-Key" = Uuid, Header, description = "화면이 만든 UUID. 같은 값으로 다시 보내면 처음 만든 의뢰가 온다.")),
     request_body = NewDealRequest,
     responses(
         (status = 201, description = "의뢰가 접수됐다.", body = DealRequestDetail),
-        (status = 200, description = "같은 열쇠로 이미 만든 의뢰, 매물을 더한 열린 의뢰, 또는 그 매물을 이미 맡긴 나의 의뢰.", body = DealRequestDetail),
-        (status = 400, description = "`Idempotency-Key` 에 UUID 가 없다(`bad_idempotency_key`)."),
+        (status = 200, description = "매물을 더한 열린 의뢰, 또는 그 매물을 이미 맡긴 나의 의뢰.", body = DealRequestDetail),
         (status = 403, description = "본인인증을 하지 않았거나 휴대폰 번호가 없다(`not_verified`), 정보를 넘기는 데 동의하지 않았다(`consent_required`: 남은 약관은 `GET /v1/me/consents/actions/deal_request`)."),
         (status = 404, description = "맡기려는 매물이 지금 볼 수 있는 매물이 아니거나, 파는 의뢰인데 내가 맡길 수 있는 매물이 아니다(`no_such_listing`)."),
         (status = 409, description = "파는 의뢰인데 아직 공개되지 않은 매물이거나(`not_published`), 같은 사업자의 다른 분이 이미 맡겼다(`already_entrusted`). 요율이나 문구가 바뀌었거나(`notice_changed`: `GET /v1/deal-notice` 를 다시 읽어 보인다), 나의 매물이거나(`own_listing`), 파는 매물이 아니다(`not_offered`). 아직 의뢰를 받지 않는다(`deals_unready`)."),
@@ -496,11 +464,9 @@ async fn begun(
 pub(crate) async fn ask(
     State(state): State<AppState>,
     caller: Caller<Member>,
-    headers: HeaderMap,
     Json(new): Json<NewDealRequest>,
 ) -> Answer<(StatusCode, Json<DealRequestDetail>)> {
     let member_id = caller.member_id;
-    let idempotency_key = key(&headers)?;
     if !rules::sound(new.purpose, &new.conditions, new.listing_id.is_none()) {
         return Err(Reason::ValuesInvalid.into());
     }
@@ -514,10 +480,10 @@ pub(crate) async fn ask(
         return Err(Reason::NoSuchMember.into());
     }
     let sells = new.purpose.side() == Side::Sell;
-    let mut before = store::asked(&mut tx, member_id, idempotency_key).await?;
-    if let (None, true, Some(listing_id)) = (before, sells, new.listing_id) {
-        before = may_entrust(&mut tx, member_id, listing_id).await?;
-    }
+    let before = match new.listing_id.filter(|_| sells) {
+        Some(listing_id) => may_entrust(&mut tx, member_id, listing_id).await?,
+        None => None,
+    };
     let (status, request_id) = if let Some(request_id) = before {
         (StatusCode::OK, request_id)
     } else {
@@ -533,9 +499,9 @@ pub(crate) async fn ask(
             leaves_one: left.is_some(),
             words: &words,
         };
-        begun(&mut tx, member_id, &asked, (&notice, left), idempotency_key).await?
+        begun(&mut tx, member_id, &asked, (&notice, left)).await?
     };
-    tx.commit().await?;
+    commit(tx).await?;
     Ok((status, Json(theirs(&state, member_id, request_id).await?)))
 }
 
@@ -643,7 +609,7 @@ pub(crate) async fn change(
         words: &words,
     };
     store::change(&mut tx, request_id, &asked).await?;
-    tx.commit().await?;
+    commit(tx).await?;
     Ok(Json(theirs(&state, member_id, request_id).await?))
 }
 
@@ -676,9 +642,9 @@ pub(crate) async fn agree(
     {
         let notice = agreed(&state, &mut tx, member_id, notice_version).await?;
         store::agree(&mut tx, request_id, (notice.version, &notice.terms_id)).await?;
-        store::tell_brokerage(&mut tx, "deal_request_new", request_id).await?;
+        store::tell_brokerage(&mut tx, News::DealRequestNew, request_id).await?;
     }
-    tx.commit().await?;
+    commit(tx).await?;
     Ok(Json(theirs(&state, member_id, request_id).await?))
 }
 
@@ -705,7 +671,7 @@ pub(crate) async fn still_looking(
     if row.asked_at.is_some() {
         store::record(&mut tx, request_id, &Step::of("confirmed", Actor::Member)).await?;
     }
-    tx.commit().await?;
+    commit(tx).await?;
     Ok(Json(theirs(&state, member_id, request_id).await?))
 }
 
@@ -771,8 +737,8 @@ pub(crate) async fn answer(
         let named = new.notice_version.ok_or(Reason::ValuesInvalid)?;
         may_leave(&mut tx, member_id, listing_id).await?;
         let notice = agreed(&state, &mut tx, member_id, named).await?;
-        if leave(&mut tx, &row, listing_id, &notice, None).await? {
-            store::tell_brokerage(&mut tx, "deal_answered", request_id).await?;
+        if leave(&mut tx, &row, listing_id, &notice).await? {
+            store::tell_brokerage(&mut tx, News::DealAnswered, request_id).await?;
         }
     } else if store::answer(&mut tx, request_id, listing_id, new.answer).await? {
         let step = Step {
@@ -781,9 +747,9 @@ pub(crate) async fn answer(
             ..Step::of("answered", Actor::Member)
         };
         store::record(&mut tx, request_id, &step).await?;
-        store::tell_brokerage(&mut tx, "deal_answered", request_id).await?;
+        store::tell_brokerage(&mut tx, News::DealAnswered, request_id).await?;
     }
-    tx.commit().await?;
+    commit(tx).await?;
     Ok(Json(theirs(&state, member_id, request_id).await?))
 }
 
@@ -805,16 +771,15 @@ pub(crate) async fn end(
 ) -> Answer<Json<DealRequestDetail>> {
     let member_id = caller.member_id;
     let mut tx = state.pool.begin().await?;
-    let only = Some((request_id, None));
     store::tell_a_seller_withdraws(&mut tx, member_id, Some(request_id)).await?;
     store::end(
         &mut tx,
         member_id,
-        only,
+        Some(request_id),
         Actor::Member,
         EndReason::Withdrawn,
     )
     .await?;
-    tx.commit().await?;
+    commit(tx).await?;
     Ok(Json(theirs(&state, member_id, request_id).await?))
 }

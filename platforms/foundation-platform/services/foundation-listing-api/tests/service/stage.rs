@@ -200,6 +200,25 @@ impl Stage {
 
     /// A member who signed up and may act.
     pub async fn member(&self) -> TestResult<Uuid> {
+        let member = self.unverified().await?;
+        self.verifies(member).await?;
+        Ok(member)
+    }
+
+    /// `member` verified who they are.
+    pub async fn verifies(&self, member: Uuid) -> TestResult {
+        sqlx::query(
+            "INSERT INTO member.identity_verification (member_id, ci_hmac, verified_at) \
+             VALUES ($1, sha256(uuid_send($1)), now())",
+        )
+        .bind(member)
+        .execute(&self.admin)
+        .await?;
+        Ok(())
+    }
+
+    /// A member brought from the old service, who has yet to verify who they are.
+    pub async fn unverified(&self) -> TestResult<Uuid> {
         let member = Uuid::now_v7();
         for sql in [
             "INSERT INTO member.member (member_id, zitadel_sub) VALUES ($1, $1::text)",
@@ -588,8 +607,8 @@ impl Stage {
         let request = Uuid::now_v7();
         sqlx::query(
             "INSERT INTO member.deal_request (request_id, member_id, version, purpose, conditions, status, notice_version, \
-                 terms_id, idempotency_key, listing_id) \
-             VALUES ($1, $2, 1, $5, '{}', 'received', 1, $3, $1, $4)",
+                 terms_id, listing_id) \
+             VALUES ($1, $2, 1, $5, '{}', 'received', 1, $3, $4)",
         )
         .bind(request)
         .bind(member)
@@ -729,6 +748,11 @@ fn identities(issuer: &str, pool: &PgPool) -> TestResult<Identities> {
         member_tokens: Some(Arc::new(verifier(MEMBERS)?)),
         staff_tokens: Some(Arc::new(verifier(STAFF)?)),
         members: Some(Arc::new(StoredMembers(pool.clone()))),
+        looks: Some(Arc::new(foundation_listing_api::audit::looks(pool.clone()))),
+        answers: Some(service_shell::Answers {
+            store: pool.clone(),
+            seal: None,
+        }),
         ..Identities::default()
     })
 }

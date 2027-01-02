@@ -37,8 +37,6 @@ pub enum Reason {
     BadFields(Vec<Violation>),
     /// What an office must advertise ([`crate::fields::Contract::missing`]) is not said, and where.
     Missing(Vec<Violation>),
-    /// A maker's name for a new listing that is empty or too long.
-    BadIdempotencyKey,
     /// A write that names no version.
     VersionUnnamed,
     /// The version it names is no longer the newest.
@@ -201,11 +199,6 @@ impl Reason {
                 S::UNPROCESSABLE_ENTITY,
                 "missing",
                 "중개 매물에 꼭 적어야 하는 것이 빠졌습니다. 매물에 적으면 할 수 있습니다.",
-            ),
-            Self::BadIdempotencyKey => (
-                S::BAD_REQUEST,
-                "bad_idempotency_key",
-                "Idempotency-Key 는 1자에서 200자까지입니다.",
             ),
             Self::VersionUnnamed => (
                 S::PRECONDITION_REQUIRED,

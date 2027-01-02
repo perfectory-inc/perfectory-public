@@ -6,7 +6,7 @@
 //! or in any backup, opens again (envelope encryption: KMS `GenerateDataKey`, AES-256-GCM here). A service that opened
 //! the key a moment before holds it in memory a little longer ([`KEPT_OPEN`]).
 
-use std::{future::Future, sync::Arc, time::Duration};
+use std::{collections::BTreeSet, future::Future, sync::Arc, time::Duration};
 
 use anyhow::{bail, Context};
 use async_trait::async_trait;
@@ -16,7 +16,9 @@ use aws_sdk_kms::{
     types::{DataKeySpec, MacAlgorithmSpec},
     Client,
 };
+use base64::{engine::general_purpose::STANDARD, Engine as _};
 use moka::future::Cache;
+use service_shell::{once::Seal, request::met};
 use uuid::Uuid;
 
 /// Seals and opens a contact's column values, and makes what an e-mail or a phone is found by.
@@ -31,17 +33,39 @@ pub trait Vault: Send + Sync {
         contact_id: Uuid,
         value: &str,
     ) -> anyhow::Result<Vec<u8>>;
-    /// The value `seal` sealed to `column` of `contact_id` of `member_id`; an error once the member's key is gone.
+    /// The value `seal` sealed to `column` of `contact_id` of `member_id`; an error once the member's key is gone. The
+    /// request being answered shows something of theirs, and it is known by this whom staff saw.
     async fn open(
         &self,
         member_id: Uuid,
         column: &str,
         contact_id: Uuid,
         sealed: &[u8],
-    ) -> anyhow::Result<String>;
+    ) -> anyhow::Result<String> {
+        met(member_id);
+        self.unseal(member_id, column, contact_id, sealed).await
+    }
     /// The values sealed to `column` of `member_id`, each beside the id it was sealed to: all of them in their order, or an
-    /// error when one does not open.
+    /// error when one does not open. As [`open`](Self::open) otherwise.
     async fn open_all(
+        &self,
+        member_id: Uuid,
+        column: &str,
+        sealed: &[(Uuid, Vec<u8>)],
+    ) -> anyhow::Result<Vec<String>> {
+        met(member_id);
+        self.unseal_all(member_id, column, sealed).await
+    }
+    /// What [`open`](Self::open) asks of the vault that holds the keys.
+    async fn unseal(
+        &self,
+        member_id: Uuid,
+        column: &str,
+        contact_id: Uuid,
+        sealed: &[u8],
+    ) -> anyhow::Result<String>;
+    /// What [`open_all`](Self::open_all) asks of it.
+    async fn unseal_all(
         &self,
         member_id: Uuid,
         column: &str,
@@ -49,7 +73,7 @@ pub trait Vault: Send + Sync {
     ) -> anyhow::Result<Vec<String>> {
         let mut opened = Vec::with_capacity(sealed.len());
         for (id, sealed) in sealed {
-            opened.push(self.open(member_id, column, *id, sealed).await?);
+            opened.push(self.unseal(member_id, column, *id, sealed).await?);
         }
         Ok(opened)
     }
@@ -59,6 +83,10 @@ pub trait Vault: Send + Sync {
     async fn identity(&self, ci: &str) -> anyhow::Result<Vec<u8>>;
     /// The word that this service said `said`: its HMAC, letter for letter.
     async fn proof(&self, said: &str) -> anyhow::Result<Vec<u8>>;
+    /// Whether it would seal a new member's values and make a CI's HMAC now: an error when it would not.
+    async fn ready(&self) -> anyhow::Result<()> {
+        self.proof("ready").await.map(drop)
+    }
 }
 
 /// How `contact` is compared: an e-mail (it holds an `@`) in lower case, a phone by its digits. Empty when it is neither.
@@ -161,6 +189,42 @@ fn sealed(
     sealed.extend_from_slice(nonce.as_ref());
     sealed.extend_from_slice(&body);
     Ok(sealed)
+}
+
+/// The column an answer is sealed to.
+const ANSWER: &str = "answer";
+
+/// Seals the answers that show members' values, one key over the other: it opens while every one of them is here.
+pub struct SealedAnswers(pub Arc<dyn Vault>);
+
+#[async_trait]
+impl Seal for SealedAnswers {
+    async fn seal(
+        &self,
+        members: &BTreeSet<Uuid>,
+        id: Uuid,
+        mut answer: String,
+    ) -> anyhow::Result<Vec<u8>> {
+        for member in members {
+            let sealed = self.0.seal(*member, ANSWER, id, &answer).await?;
+            answer = STANDARD.encode(sealed);
+        }
+        Ok(answer.into_bytes())
+    }
+
+    async fn open(
+        &self,
+        members: &BTreeSet<Uuid>,
+        id: Uuid,
+        sealed: Vec<u8>,
+    ) -> anyhow::Result<String> {
+        let mut answer = String::from_utf8(sealed)?;
+        for member in members.iter().rev() {
+            let sealed = STANDARD.decode(answer)?;
+            answer = self.0.open(*member, ANSWER, id, &sealed).await?;
+        }
+        Ok(answer)
+    }
 }
 
 /// `member_id`'s key to open with; never makes one, and an error when it is gone (erased).
@@ -483,7 +547,7 @@ impl Vault for KmsVault {
         self::sealed(&key, member_id, column, contact_id, value)
     }
 
-    async fn open(
+    async fn unseal(
         &self,
         member_id: Uuid,
         column: &str,
@@ -495,7 +559,7 @@ impl Vault for KmsVault {
         opened(&key, member_id, column, contact_id, sealed)
     }
 
-    async fn open_all(
+    async fn unseal_all(
         &self,
         member_id: Uuid,
         column: &str,
@@ -517,6 +581,17 @@ impl Vault for KmsVault {
 
     async fn proof(&self, said: &str) -> anyhow::Result<Vec<u8>> {
         self.mac(format!("proof:{said}")).await
+    }
+
+    // Both keys and the place of the members' own, each as the first value of a new member asks it.
+    async fn ready(&self) -> anyhow::Result<()> {
+        let nobody = Uuid::nil();
+        tokio::try_join!(
+            self.proof("ready"),
+            self.generate(nobody),
+            self.keys.get(nobody)
+        )
+        .map(drop)
     }
 }
 

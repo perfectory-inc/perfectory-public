@@ -4,7 +4,7 @@
 use axum::extract::State;
 use serde::Deserialize;
 use serde_json::json;
-use service_shell::{Caller, Json, Path, Staff};
+use service_shell::{commit_so_far, Caller, Json, Path, Staff};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
@@ -12,7 +12,7 @@ use super::{
     staff::{told, DealContact},
     store, HandledBy, Said,
 };
-use crate::{refusal::Reason, staff::looked, Answer, AppState};
+use crate::{audit, refusal::Reason, Answer, AppState};
 
 /// 회원이 중개를 맡긴 직거래 매물.
 #[derive(Clone, Copy, Debug, Deserialize, ToSchema)]
@@ -86,24 +86,21 @@ pub(crate) async fn contact(
         .await?
         .ok_or(Reason::SellerNotConsented)?;
     let given = store::look(&mut tx, staff_id, (request_id, listing_id), seller_id).await?;
-    tx.commit().await?;
-    let action = if given {
-        "staff.seller_contact"
-    } else {
-        "staff.seller_contact_refused"
-    };
-    let contact = if given {
-        Some(told(state.vault.as_ref(), seller_id, sealed).await?)
-    } else {
-        None
-    };
-    looked(
-        &state.pool,
-        staff_id,
-        action,
-        &request_id.to_string(),
-        &json!({ "listing_id": listing_id, "member_id": seller_id }),
-    )
-    .await?;
-    Ok(Json(contact.ok_or(Reason::TooManySellers)?))
+    if !given {
+        audit(
+            &mut tx,
+            "staff.seller_contact_refused",
+            &format!("staff:{staff_id}"),
+            &request_id.to_string(),
+            &json!({ "listing_id": listing_id, "member_id": seller_id }),
+        )
+        .await?;
+    }
+    // It says that they were looked at; sent again it looks again, if it still may.
+    commit_so_far(tx).await?;
+    if !given {
+        return Err(Reason::TooManySellers.into());
+    }
+    let contact = told(state.vault.as_ref(), seller_id, sealed).await?;
+    Ok(Json(contact))
 }

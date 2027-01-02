@@ -6,6 +6,7 @@
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::Serialize;
 use serde_json::{json, Value};
+use service_shell::commit;
 use sqlx::{types::Json, FromRow, PgConnection, PgPool};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -20,6 +21,7 @@ pub(crate) use crate::erasure::lock;
 use crate::{
     audit, conversation,
     organization::{self, notice::BrokerageNotice},
+    tell::News,
 };
 
 /// How many owners' numbers an agent may be given in a day: past what a person calls.
@@ -93,16 +95,15 @@ pub async fn direct_only(reads: &mut PgConnection, listing_id: Uuid) -> sqlx::Re
         .await
 }
 
-/// Whether an agent could call `member_id`: verified with a phone, or a synthetic member, whom no one calls.
+/// Whether an agent could call `member_id`: they left a phone, or are a synthetic member, whom no one calls.
 ///
 /// # Errors
 /// The store cannot be read.
 pub async fn callable(reads: &mut PgConnection, member_id: Uuid) -> sqlx::Result<bool> {
     sqlx::query_scalar(
-        "SELECT EXISTS (SELECT FROM member.synthetic_member s WHERE s.member_id = $1) OR ( \
-             EXISTS (SELECT FROM member.identity_verification v WHERE v.member_id = $1) \
-             AND EXISTS (SELECT FROM member.member m JOIN member.contact_current c USING (contact_id) \
-                 WHERE m.member_id = $1 AND c.phone IS NOT NULL))",
+        "SELECT EXISTS (SELECT FROM member.synthetic_member s WHERE s.member_id = $1) OR \
+             EXISTS (SELECT FROM member.member m JOIN member.contact c USING (contact_id) \
+                 WHERE m.member_id = $1 AND c.phone IS NOT NULL)",
     )
     .bind(member_id)
     .fetch_one(reads)
@@ -272,25 +273,6 @@ pub async fn of_member(
     .await
 }
 
-/// The request `member_id` made, or left another listing to, with `idempotency_key`.
-///
-/// # Errors
-/// The store cannot be read.
-pub async fn asked(
-    reads: &mut PgConnection,
-    member_id: Uuid,
-    idempotency_key: Uuid,
-) -> sqlx::Result<Option<Uuid>> {
-    sqlx::query_scalar(
-        "SELECT r.request_id FROM member.deal_request r WHERE r.member_id = $1 AND (r.idempotency_key = $2 OR EXISTS ( \
-             SELECT FROM member.deal_request_step s WHERE s.request_id = r.request_id AND s.idempotency_key = $2))",
-    )
-    .bind(member_id)
-    .bind(idempotency_key)
-    .fetch_optional(reads)
-    .await
-}
-
 /// The newest request of `member_id` that still looks for a place to buy.
 ///
 /// # Errors
@@ -379,7 +361,6 @@ pub async fn ask(
     member_id: Uuid,
     asked: &Asked<'_>,
     agreed: (i32, &str),
-    idempotency_key: Uuid,
 ) -> sqlx::Result<Uuid> {
     let agent: Option<String> = sqlx::query_scalar(
         "SELECT assigned_to FROM member.deal_request \
@@ -397,8 +378,8 @@ pub async fn ask(
     }
     sqlx::query(
         "INSERT INTO member.deal_request \
-             (request_id, member_id, version, purpose, conditions, status, notice_version, terms_id, idempotency_key, listing_id) \
-         VALUES ($1, $2, 1, $3, $4, 'received', $5, $6, $7, $8)",
+             (request_id, member_id, version, purpose, conditions, status, notice_version, terms_id, listing_id) \
+         VALUES ($1, $2, 1, $3, $4, 'received', $5, $6, $7)",
     )
     .bind(request_id)
     .bind(member_id)
@@ -406,7 +387,6 @@ pub async fn ask(
     .bind(Json(asked.conditions))
     .bind(agreed.0)
     .bind(agreed.1)
-    .bind(idempotency_key)
     .bind(asked.listing_id)
     .execute(&mut *tx)
     .await?;
@@ -422,7 +402,7 @@ pub async fn ask(
     .await?;
     conversation::store::begin_for_request(tx, member_id, request_id).await?;
     if let Some(agent) = agent {
-        assign(tx, member_id, &agent, Actor::System, None).await?;
+        assign(tx, member_id, &agent, Actor::System).await?;
     }
     Ok(request_id)
 }
@@ -490,8 +470,6 @@ pub struct Step<'a> {
     pub detail: Value,
     /// What was written with it.
     pub words: Option<&'a Words>,
-    /// The key it was asked with, once a request.
-    pub idempotency_key: Option<Uuid>,
 }
 
 impl<'a> Step<'a> {
@@ -504,27 +482,8 @@ impl<'a> Step<'a> {
             listing_id: None,
             detail: json!({}),
             words: None,
-            idempotency_key: None,
         }
     }
-}
-
-/// Whether a step of `request_id` was asked with `idempotency_key` already.
-///
-/// # Errors
-/// The store cannot be read.
-pub async fn taken(
-    reads: &mut PgConnection,
-    request_id: Uuid,
-    idempotency_key: Uuid,
-) -> sqlx::Result<bool> {
-    sqlx::query_scalar(
-        "SELECT EXISTS (SELECT FROM member.deal_request_step WHERE request_id = $1 AND idempotency_key = $2)",
-    )
-    .bind(request_id)
-    .bind(idempotency_key)
-    .fetch_one(reads)
-    .await
 }
 
 /// Adds `step` to `request_id`: what its agent does starts its waiting anew, and what its member does says they still look.
@@ -539,8 +498,8 @@ pub async fn record(tx: &mut PgConnection, request_id: Uuid, step: &Step<'_>) ->
                  asked_at = CASE WHEN $4 <> 'member' THEN asked_at END, lapses_on = CASE WHEN $4 <> 'member' THEN lapses_on END \
              WHERE request_id = $1 RETURNING version) \
          INSERT INTO member.deal_request_step \
-             (request_id, version, step_id, kind, actor, listing_id, detail, words, idempotency_key) \
-         SELECT $1, version, $2, $3, $4, $5, $6, $7, $8 FROM moved",
+             (request_id, version, step_id, kind, actor, listing_id, detail, words) \
+         SELECT $1, version, $2, $3, $4, $5, $6, $7 FROM moved",
     )
     .bind(request_id)
     .bind(step.words.map_or_else(Uuid::now_v7, |words| words.step_id))
@@ -549,14 +508,12 @@ pub async fn record(tx: &mut PgConnection, request_id: Uuid, step: &Step<'_>) ->
     .bind(step.listing_id)
     .bind(&step.detail)
     .bind(step.words.and_then(|words| words.sealed.as_deref()))
-    .bind(step.idempotency_key)
     .execute(tx)
     .await?;
     Ok(())
 }
 
-/// Gives every open request of `member_id` to the staff member `agent`: one person hears from one agent. `asked` is the
-/// request the agent took and the key they took it with.
+/// Gives every open request of `member_id` to the staff member `agent`: one person hears from one agent.
 ///
 /// # Errors
 /// The store cannot be written.
@@ -565,23 +522,18 @@ pub async fn assign(
     member_id: Uuid,
     agent: &str,
     actor: Actor<'_>,
-    asked: Option<(Uuid, Uuid)>,
 ) -> sqlx::Result<()> {
-    let (request_id, idempotency_key) = asked.unzip();
     sqlx::query(
         "WITH moved AS (UPDATE member.deal_request SET version = version + 1, assigned_to = $2, \
                  status = CASE status WHEN 'received' THEN 'working' ELSE status END, \
                  worked_at = CASE WHEN $3 LIKE 'staff:%' THEN now() ELSE worked_at END \
              WHERE member_id = $1 AND status <> 'ended' AND assigned_to IS DISTINCT FROM $2 RETURNING request_id, version) \
-         INSERT INTO member.deal_request_step (request_id, version, step_id, kind, actor, detail, idempotency_key) \
-         SELECT request_id, version, gen_random_uuid(), 'assigned', $3, jsonb_build_object('to', $2::text), \
-                CASE WHEN request_id = $4 THEN $5::uuid END FROM moved",
+         INSERT INTO member.deal_request_step (request_id, version, step_id, kind, actor, detail) \
+         SELECT request_id, version, gen_random_uuid(), 'assigned', $3, jsonb_build_object('to', $2::text) FROM moved",
     )
     .bind(member_id)
     .bind(agent)
     .bind(actor.to_string())
-    .bind(request_id)
-    .bind(idempotency_key)
     .execute(tx)
     .await?;
     Ok(())
@@ -635,38 +587,35 @@ pub async fn release(pool: &PgPool, agent: &str, by: &str) -> sqlx::Result<u64> 
         }
         let what = json!({ "member_id": member_id, "request_ids": moved });
         audit(&mut tx, "staff.deal_requests_release", &by, agent, &what).await?;
-        tx.commit().await?;
+        commit(tx).await?;
         released += moved.len() as u64;
     }
     Ok(released)
 }
 
-/// Ends the open requests of `member_id`, `only` that one when given (with the key its end was asked with): what was sent
-/// for them closes and no one opens the contact any more.
+/// Ends the open requests of `member_id`, `only` that one when given: what was sent for them closes and no one opens the contact any more.
 ///
 /// # Errors
 /// The store cannot be written.
 pub async fn end(
     tx: &mut PgConnection,
     member_id: Uuid,
-    only: Option<(Uuid, Option<Uuid>)>,
+    only: Option<Uuid>,
     actor: Actor<'_>,
     reason: EndReason,
 ) -> sqlx::Result<()> {
     lock(tx, member_id).await?;
-    let (request_id, idempotency_key) = only.unzip();
     sqlx::query(
         "WITH moved AS (UPDATE member.deal_request SET version = version + 1, status = 'ended', end_reason = $3, ended_at = now() \
              WHERE member_id = $1 AND status <> 'ended' AND ($4::uuid IS NULL OR request_id = $4) \
              RETURNING request_id, version) \
-         INSERT INTO member.deal_request_step (request_id, version, step_id, kind, actor, detail, idempotency_key) \
-         SELECT request_id, version, gen_random_uuid(), 'ended', $2, jsonb_build_object('reason', $3::text), $5 FROM moved",
+         INSERT INTO member.deal_request_step (request_id, version, step_id, kind, actor, detail) \
+         SELECT request_id, version, gen_random_uuid(), 'ended', $2, jsonb_build_object('reason', $3::text) FROM moved",
     )
     .bind(member_id)
     .bind(actor.to_string())
     .bind(reason)
-    .bind(request_id)
-    .bind(idempotency_key.flatten())
+    .bind(only)
     .execute(tx)
     .await?;
     Ok(())
@@ -685,13 +634,12 @@ pub async fn tell_a_seller_withdraws(
     only: Option<Uuid>,
 ) -> sqlx::Result<()> {
     lock(tx, member_id).await?;
-    sqlx::query(
-        "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id) \
-         SELECT gen_random_uuid(), m.member_id, 'deal_seller_withdrew', 'deal_request', r.request_id::text \
+    sqlx::query(&News::DealSellerWithdrew.sql(
+        "SELECT NULL, m.member_id, r.request_id, NULL \
            FROM member.deal_request r JOIN listing.entrusted e USING (request_id) \
            JOIN member.membership_current m ON m.organization_id = e.organization_id \
           WHERE NOT e.ended AND r.member_id = $1 AND r.status <> 'ended' AND ($2::uuid IS NULL OR r.request_id = $2)",
-    )
+    ))
     .bind(member_id)
     .bind(only)
     .execute(tx)
@@ -965,7 +913,7 @@ pub async fn wrote_to_owner(
                 ..Step::of("answered", Actor::Member)
             };
             record(tx, request_id, &step).await?;
-            tell_brokerage(tx, "deal_answered", request_id).await?;
+            tell_brokerage(tx, News::DealAnswered, request_id).await?;
         }
     }
     Ok(())
@@ -996,8 +944,8 @@ pub async fn stopped(
             ..Step::of("seller_refused", Actor::System)
         };
         record(tx, request_id, &step).await?;
-        tell_member(tx, "deal_seller_refused", request_id).await?;
-        tell_brokerage(tx, "deal_seller_refused", request_id).await?;
+        tell_member(tx, News::DealSellerRefused, request_id).await?;
+        tell_brokerage(tx, News::DealSellerRefused, request_id).await?;
     }
     Ok(())
 }
@@ -1046,34 +994,32 @@ pub async fn seen(tx: &mut PgConnection, member_id: Uuid, request_id: Uuid) -> s
 /// # Errors
 /// The store cannot be written.
 pub async fn tell_to_agree_again(pool: &PgPool) -> sqlx::Result<u64> {
-    let told = sqlx::query(
-        "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id) \
-         SELECT md5(r.request_id || ':' || b.version || ':' || t.terms_id)::uuid, r.member_id, 'deal_must_agree_again', \
-                'deal_request', r.request_id::text \
+    let told = sqlx::query(&News::DealMustAgreeAgain.sql(
+        "SELECT md5(r.request_id || ':' || b.version || ':' || t.terms_id)::uuid, r.member_id, r.request_id, NULL \
          FROM member.deal_request r JOIN member.deal_again USING (request_id) CROSS JOIN member.deal_brokerage b \
          JOIN member.consent_terms_current t ON t.kind = 'third_party' \
-         WHERE r.status <> 'ended' ON CONFLICT DO NOTHING",
-    )
+         WHERE r.status <> 'ended'",
+    ))
     .execute(pool)
     .await?;
     Ok(told.rows_affected())
 }
 
-/// Tells `request_id`'s member `kind`, once while they have not read it: five listings sent in a row are one piece of news.
+/// Tells `request_id`'s member `news`.
 ///
 /// # Errors
 /// The store cannot be written.
-pub async fn tell_member(tx: &mut PgConnection, kind: &str, request_id: Uuid) -> sqlx::Result<()> {
+pub async fn tell_member(tx: &mut PgConnection, news: News, request_id: Uuid) -> sqlx::Result<()> {
     tell(
         tx,
-        kind,
+        news,
         request_id,
-        "SELECT member_id FROM member.deal_request WHERE request_id = $2",
+        "SELECT NULL, member_id, request_id, NULL FROM member.deal_request WHERE request_id = $1",
     )
     .await
 }
 
-/// Tells everyone in the brokerage that has `request_id` of `kind`, while it is the one that takes requests.
+/// Tells everyone in the brokerage that has `request_id` of `news`, while it is the one that takes requests.
 ///
 /// Staff accounts and members are not joined, so no one is picked out, and an agent who left takes no news with them.
 ///
@@ -1081,31 +1027,25 @@ pub async fn tell_member(tx: &mut PgConnection, kind: &str, request_id: Uuid) ->
 /// The store cannot be written.
 pub async fn tell_brokerage(
     tx: &mut PgConnection,
-    kind: &str,
+    news: News,
     request_id: Uuid,
 ) -> sqlx::Result<()> {
     tell(
         tx,
-        kind,
+        news,
         request_id,
-        "SELECT m.member_id FROM member.deal_request r JOIN member.deal_notice n ON n.version = r.notice_version \
-         JOIN member.deal_brokerage USING (organization_id) JOIN member.membership_current m USING (organization_id) WHERE r.request_id = $2",
+        "SELECT NULL, m.member_id, r.request_id, NULL FROM member.deal_request r JOIN member.deal_notice n ON n.version = r.notice_version \
+         JOIN member.deal_brokerage USING (organization_id) JOIN member.membership_current m USING (organization_id) WHERE r.request_id = $1",
     )
     .await
 }
 
 /// Tells the members `whom` selects.
-async fn tell(tx: &mut PgConnection, kind: &str, request_id: Uuid, whom: &str) -> sqlx::Result<()> {
-    sqlx::query(&format!(
-        "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id) \
-         SELECT gen_random_uuid(), whom.member_id, $1, 'deal_request', $2::text FROM ({whom}) whom \
-         WHERE NOT EXISTS (SELECT FROM member.notification n WHERE n.member_id = whom.member_id AND n.kind = $1 \
-             AND n.target_id = $2::text AND n.read_at IS NULL)"
-    ))
-    .bind(kind)
-    .bind(request_id)
-    .execute(tx)
-    .await?;
+async fn tell(tx: &mut PgConnection, news: News, request_id: Uuid, whom: &str) -> sqlx::Result<()> {
+    sqlx::query(&news.sql(whom))
+        .bind(request_id)
+        .execute(tx)
+        .await?;
     Ok(())
 }
 
@@ -1222,7 +1162,10 @@ pub async fn list(
              AND ($7::text IS NULL OR CASE r.side \
                  WHEN 'sell' THEN ((SELECT left(f.pnu, 5) FROM listing.offer f WHERE f.listing_id = r.listing_id) = $7) IS NOT FALSE \
                  ELSE r.conditions->'regions' = '[]' OR r.conditions->'regions' ? $7 END) \
-             AND ($8::text IS NULL OR r.side = $8) AND (NOT $6 OR r.assigned_to IS NOT DISTINCT FROM $2)) listed \
+             AND ($8::text IS NULL OR r.side = $8) AND (NOT $6 OR CASE \
+                 WHEN $2::text IS NULL AND r.status <> 'ended' \
+                 THEN r.request_id IN (SELECT w.item::uuid FROM member.staff_waiting w WHERE w.queue = 'deal_request') \
+                 ELSE r.assigned_to IS NOT DISTINCT FROM $2 END)) listed \
          WHERE $3::text IS NULL OR (place, request_id) > ($3, $4) ORDER BY place, request_id LIMIT $5"
     ))
     .bind(listed.status)
@@ -1446,7 +1389,7 @@ pub struct Contact {
 /// The store cannot be read.
 pub async fn contact(reads: &mut PgConnection, member_id: Uuid) -> sqlx::Result<Option<Contact>> {
     sqlx::query_as(
-        "SELECT c.contact_id, c.name, c.phone FROM member.member m JOIN member.contact_current c USING (contact_id) \
+        "SELECT c.contact_id, c.name, c.phone FROM member.member m JOIN member.contact c USING (contact_id) \
          WHERE m.member_id = $1 AND m.left_at IS NULL",
     )
     .bind(member_id)

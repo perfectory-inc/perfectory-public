@@ -6,8 +6,9 @@ use foundation_disposable_database::TestResult;
 use foundation_member_api::{
     me,
     membership::Role,
+    openapi_document,
     organization::{store, Kind},
-    schema, tell_listing_news,
+    tell_listing_news,
 };
 use service_shell::Standing;
 use sqlx::{PgExecutor, PgPool};
@@ -16,19 +17,60 @@ use uuid::Uuid;
 /// The district of every synthetic office.
 pub const SIGUNGU: &str = "99999";
 
-/// The member who may act and signs in as `subject`, and whether they are verified.
+/// The member who signs in as `subject`, is not suspended and has not left, and whether they are verified.
 pub async fn acting(pool: &PgPool, subject: &str) -> sqlx::Result<Option<(Uuid, bool)>> {
     let known = me::known(pool, subject).await?;
     Ok(known
-        .filter(|known| known.standing == Standing::Acting)
+        .filter(|known| matches!(known.standing, Standing::Acting | Standing::Unverified))
         .map(|known| (known.member_id, known.verified)))
 }
 
-/// The notifications whose kind or target kind is no word of the member contract: the table takes any.
+/// How many contacts and members are now something else than the newest version of their history says.
+pub async fn not_the_newest(pool: &PgPool) -> sqlx::Result<i64> {
+    const CONTACT: &str = "contact_id, version, member_id, name, email, phone, phone_lookup, email_lookup, by_import, recorded_at";
+    const MEMBER: &str = "member_id, version, kind, contact_id, left_at";
+    let apart = |now: &str, newest: &str| {
+        format!("SELECT count(*) AS n FROM (({now} EXCEPT {newest}) UNION ALL ({newest} EXCEPT {now})) apart")
+    };
+    let contacts = apart(
+        &format!("SELECT {CONTACT} FROM member.contact"),
+        &format!("(SELECT DISTINCT ON (contact_id) {CONTACT} FROM member.contact_version ORDER BY contact_id, version DESC)"),
+    );
+    let members = apart(
+        &format!("SELECT {MEMBER} FROM member.member WHERE version IS NOT NULL"),
+        &format!("(SELECT DISTINCT ON (member_id) {MEMBER} FROM member.member_version ORDER BY member_id, version DESC)"),
+    );
+    let emails =
+        "SELECT count(*) AS n FROM member.member m LEFT JOIN member.contact c USING (contact_id) \
+                  WHERE m.sign_in_email IS DISTINCT FROM c.email_lookup";
+    sqlx::query_scalar(&format!(
+        "SELECT sum(n)::bigint FROM ({contacts} UNION ALL {members} UNION ALL {emails}) counted"
+    ))
+    .fetch_one(pool)
+    .await
+}
+
+/// Takes the newest version of `member_id` back, as a restore of the store to before it does.
+pub async fn forget(pool: &PgPool, member_id: Uuid) -> sqlx::Result<()> {
+    sqlx::query(
+        "WITH newest AS (DELETE FROM member.member_version v WHERE v.member_id = $1 AND v.version = \
+             (SELECT max(version) FROM member.member_version WHERE member_id = $1) RETURNING v.version) \
+         UPDATE member.member m SET version = v.version, kind = v.kind, contact_id = v.contact_id, left_at = v.left_at \
+         FROM member.member_version v, newest \
+         WHERE m.member_id = $1 AND v.member_id = $1 AND v.version = newest.version - 1",
+    )
+    .bind(member_id)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// The notifications whose kind or target kind is no word of the published document: the table takes any.
 pub async fn told_in_other_words(pool: &PgPool) -> TestResult<Vec<(String, String)>> {
-    let schema = schema()?;
+    let document = openapi_document()?;
     let words = |property: &str| -> TestResult<Vec<String>> {
-        let words = &schema["$defs"]["Notification"]["properties"][property]["enum"];
+        let words =
+            &document["components"]["schemas"]["Notification"]["properties"][property]["enum"];
         Ok(serde_json::from_value(words.clone())?)
     };
     Ok(sqlx::query_as(
@@ -37,6 +79,17 @@ pub async fn told_in_other_words(pool: &PgPool) -> TestResult<Vec<(String, Strin
     )
     .bind(words("kind")?)
     .bind(words("target_kind")?)
+    .fetch_all(pool)
+    .await?)
+}
+
+/// What `member_id` was told became of their places, oldest first: the role after what gave them one.
+pub async fn told_of_places(pool: &PgPool, member_id: Uuid) -> TestResult<Vec<String>> {
+    Ok(sqlx::query_scalar(
+        "SELECT concat_ws(' ', target_kind, detail->>'place', detail->>'role') FROM member.notification \
+         WHERE member_id = $1 AND kind = 'membership_changed' ORDER BY notification_id",
+    )
+    .bind(member_id)
     .fetch_all(pool)
     .await?)
 }
@@ -413,4 +466,15 @@ pub async fn told_now(pool: &PgPool) -> TestResult<u64> {
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     Err("a write on this server did not end within a minute".into())
+}
+
+/// What is on record of staff's looks through `route`, the first first, and not whence they asked.
+pub async fn looks(pool: &PgPool, route: &str) -> sqlx::Result<Vec<serde_json::Value>> {
+    sqlx::query_scalar(
+        "SELECT after - 'address' FROM audit.event WHERE source = 'member' AND actor_kind = 'staff' AND after->>'route' = $1 \
+         ORDER BY event_id",
+    )
+    .bind(route)
+    .fetch_all(pool)
+    .await
 }

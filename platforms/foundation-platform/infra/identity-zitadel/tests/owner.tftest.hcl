@@ -27,13 +27,13 @@ variables {
   member_applications   = file("../../../identity-platform/config/member-applications.v1.json")
   login_policy          = file("../../../identity-platform/config/staff-login-policy.v1.json")
   staff_grants          = file("../../../identity-platform/config/staff-grants.v1.json")
-  principal_policy      = file("../../../identity-platform/config/workload-principal-policy.v1.json")
   principal_kind_action = file("../../../identity-platform/infra/zitadel/actions/principal-kind.js")
   access                = jsonencode(jsondecode(file("../../config/aws-platform.contract.json")).staff.access)
   smtp                  = jsonencode(jsondecode(file("../../config/aws-platform.contract.json")).identity.smtp)
   load_test             = jsonencode(jsondecode(file("../../config/aws-platform.contract.json")).identity.load_test)
-  member_import         = jsondecode(file("../../config/aws-platform.contract.json")).member_import.active
+  member_import         = { active = jsondecode(file("../../config/aws-platform.contract.json")).member_import.active, ends = jsondecode(file("../../config/aws-platform.contract.json")).secrets.declared["perfectory-platform/identity-member-import"].ends }
   member_link           = { username = jsondecode(file("../../config/aws-platform.contract.json")).identity.zitadel.member_link_username }
+  hosted_sign_in        = { address = "127.0.0.2", port = 8090, within_seconds = 3 }
   tokens                = { period = 12162, months = 2 }
   administrators        = { org = "Administrators", configuration = "configuration", login_pages = "login-pages" }
   recoveries            = []
@@ -101,6 +101,10 @@ run "the_owner_is_found_at_the_org_domain" {
   assert {
     condition     = length(zitadel_human_user.load_member) == jsondecode(file("../../config/aws-platform.contract.json")).identity.synthetic_members.load.count && alltrue([for user in zitadel_human_user.load_member : user.org_id == zitadel_org.members.id && user.is_email_verified])
     error_message = "the load members are the contract's number, in the members' organization"
+  }
+  assert {
+    condition     = zitadel_human_user.check_member.org_id == zitadel_org.members.id && zitadel_human_user.check_member.user_name == jsondecode(file("../../config/aws-platform.contract.json")).identity.synthetic_members.check
+    error_message = "the member a deploy signs in as is the contract's, in the members' organization"
   }
   assert {
     condition     = length(zitadel_human_user.owner_trial) == 0

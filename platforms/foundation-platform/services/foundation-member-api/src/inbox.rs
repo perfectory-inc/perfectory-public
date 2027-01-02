@@ -5,13 +5,15 @@
 use axum::{extract::State, http::StatusCode};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use service_shell::{Caller, Json, Member, Path, Query};
+use service_shell::{commit, Caller, Json, Member, Path, Query};
 use sqlx::{PgConnection, PgPool};
 use std::time::Duration;
 use utoipa::IntoParams;
 use uuid::Uuid;
 
-use crate::{contract, conversation, deal, place, refusal::Reason, Answer, AppState, Queries};
+use crate::{
+    contract, conversation, deal, place, refusal::Reason, tell::News, Answer, AppState, Queries,
+};
 
 /// An interest of `member.interest i`, in the contract's shape.
 const INTEREST: &str =
@@ -32,6 +34,10 @@ const NOTIFIED_WITHIN: &str = "n.recorded_at > now() - interval '365 days' AND C
                           AND m.organization_id IN (c.seeker_organization_id, c.holder_organization_id)))) \
      WHEN n.target_kind = 'deal_lead' THEN EXISTS (SELECT FROM member.deal_lead d JOIN member.membership_current m USING (organization_id) \
          WHERE d.lead_id = n.target_id::uuid AND m.member_id = n.member_id) ELSE true END";
+
+/// Deletes the notifications [`NOTIFIED_WITHIN`] shows no one any more, read or not (the erasure run, every day).
+pub const PAST: &str =
+    "DELETE FROM member.notification WHERE recorded_at <= now() - interval '365 days'";
 
 /// The badge counts no further: past 99 it reads "99+".
 pub const UNREAD_COUNT_CAP: i64 = 1000;
@@ -62,144 +68,174 @@ macro_rules! who_holds_it {
     };
 }
 
-/// Tells who holds a listing ([`who_holds_it`]) that review just published or rejected its version. One who left or is
-/// synthetic (`identity.synthetic_members`) hears nothing. It says which listing by its category and the end of its address. An approval says who may see the listing, a rejection whether an older
-/// version is shown still and why it was, in the reviewer's own words.
-const TELL_REVIEWED: &str = concat!(
-    "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id, detail) \
-     SELECT md5(e.listing_id || ':' || e.version)::uuid, holder.member_id, \
-         CASE WHEN e.approved THEN 'listing_approved' ELSE 'listing_rejected' END, 'listing', e.listing_id::text, \
-         jsonb_strip_nulls(jsonb_build_object('category', e.category, 'address', e.address, \
-             'visibility', CASE WHEN e.approved THEN e.visibility END, 'told', e.reason, \
-             'still_shown', CASE WHEN NOT e.approved THEN e.still_shown END)) \
+/// The reviews: an approval says who may see the listing, a rejection whether an older version is shown still and why it
+/// was, in the reviewer's own words.
+const APPROVED: &str = concat!(
+    "SELECT md5(e.listing_id || ':' || e.version)::uuid, holder.member_id, e.listing_id, \
+         jsonb_build_object('category', e.category, 'address', e.address, 'visibility', e.visibility) \
      FROM listing.review_news e ",
     who_holds_it!(),
-    "JOIN member.member_current m ON m.member_id = holder.member_id AND m.left_at IS NULL \
-     AND NOT EXISTS (SELECT FROM member.synthetic_member s WHERE s.member_id = m.member_id) \
-     WHERE ",
-    since_the_last_look!(),
-    " ON CONFLICT DO NOTHING"
+    "WHERE e.approved AND ",
+    since_the_last_look!()
+);
+const REJECTED: &str = concat!(
+    "SELECT md5(e.listing_id || ':' || e.version)::uuid, holder.member_id, e.listing_id, \
+         jsonb_build_object('category', e.category, 'address', e.address, 'told', e.reason, 'still_shown', e.still_shown) \
+     FROM listing.review_news e ",
+    who_holds_it!(),
+    "WHERE NOT e.approved AND ",
+    since_the_last_look!()
 );
 
-/// Tells a report's reporter its decision, and who holds the listing ([`who_holds_it`]) what a decision did (nothing for a
-/// dismissal, or a take-down of a listing closed already). Neither names the other (no actor); one who left or is
-/// synthetic hears nothing. A restriction holds the whole organization, so everyone in it hears of it.
-const TELL_DECIDED_REPORTS: &str = concat!(
-    "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id, detail) \
-     SELECT told.notification_id, told.member_id, told.kind, 'listing', e.listing_id::text, \
-         jsonb_strip_nulls(told.detail || jsonb_build_object('category', e.category, 'address', e.address)) \
-     FROM listing.report_news e ",
-    who_holds_it!(),
-    "CROSS JOIN LATERAL ( \
-         SELECT md5(e.report_id || ':reporter')::uuid, e.reporter_member_id, 'listing_report_decided', jsonb_build_object('outcome', \
+/// The decisions on reports: its outcome to who reported, and to who holds the listing what it did (nothing for a
+/// dismissal, or a take-down of a listing closed already). Neither names the other (no actor).
+const DECIDED: &str = concat!(
+    "SELECT md5(e.report_id || ':reporter')::uuid, e.reporter_member_id, e.listing_id, \
+         jsonb_build_object('category', e.category, 'address', e.address, 'outcome', \
              CASE e.decision WHEN 'dismiss' THEN 'no_problem' \
                  WHEN 'take_down' THEN CASE WHEN e.listing_closed THEN 'taken_down' ELSE 'already_down' END ELSE 'acted' END) \
-         UNION ALL SELECT md5(e.report_id || ':owner')::uuid, holder.member_id, \
-             CASE e.decision WHEN 'take_down' THEN CASE WHEN e.listing_closed THEN 'listing_taken_down' END WHEN 'warn' THEN 'listing_warned' \
-                 WHEN 'restrict' THEN 'posting_restricted' END, CASE e.decision WHEN 'restrict' \
-                 THEN jsonb_build_object('reasons', e.reasons, 'told', e.told, 'until', e.restrict_until) ELSE jsonb_build_object('reason', e.reason) END \
-         UNION ALL SELECT md5(e.report_id || ':' || held.member_id)::uuid, held.member_id, 'posting_restricted', \
-             jsonb_build_object('reasons', e.reasons, 'told', e.told, 'until', e.restrict_until) \
-             FROM member.membership_current held \
-             WHERE held.organization_id = e.organization_id AND e.decision = 'restrict' \
-             AND held.member_id IS DISTINCT FROM holder.member_id \
-     ) AS told (notification_id, member_id, kind, detail) \
-     JOIN member.member_current m ON m.member_id = told.member_id AND m.left_at IS NULL \
-     AND NOT EXISTS (SELECT FROM member.synthetic_member s WHERE s.member_id = m.member_id) \
-     WHERE told.kind IS NOT NULL AND ",
-    since_the_last_look!(),
-    " ON CONFLICT DO NOTHING"
+     FROM listing.report_news e WHERE ",
+    since_the_last_look!()
+);
+const TAKEN_DOWN: &str = concat!(
+    "SELECT md5(e.report_id || ':owner')::uuid, holder.member_id, e.listing_id, \
+         jsonb_build_object('category', e.category, 'address', e.address, 'reason', e.reason) \
+     FROM listing.report_news e ",
+    who_holds_it!(),
+    "WHERE e.decision = 'take_down' AND e.listing_closed AND ",
+    since_the_last_look!()
+);
+const WARNED: &str = concat!(
+    "SELECT md5(e.report_id || ':owner')::uuid, holder.member_id, e.listing_id, \
+         jsonb_build_object('category', e.category, 'address', e.address, 'reason', e.reason) \
+     FROM listing.report_news e ",
+    who_holds_it!(),
+    "WHERE e.decision = 'warn' AND ",
+    since_the_last_look!()
+);
+/// A restriction holds the whole organization, so everyone in it hears of it.
+const RESTRICTED: &str = concat!(
+    "SELECT md5(e.report_id || ':' || held.told_as)::uuid, held.member_id, e.listing_id, \
+         jsonb_build_object('category', e.category, 'address', e.address, \
+             'reasons', e.reasons, 'told', e.told, 'until', e.restrict_until) \
+     FROM listing.report_news e ",
+    who_holds_it!(),
+    "CROSS JOIN LATERAL (SELECT holder.member_id, 'owner' AS told_as \
+         UNION ALL SELECT m.member_id, m.member_id::text FROM member.membership_current m \
+             WHERE m.organization_id = e.organization_id AND m.member_id IS DISTINCT FROM holder.member_id) held \
+     WHERE e.decision = 'restrict' AND ",
+    since_the_last_look!()
+);
+/// Staff lifted it: once, however many were lifted together.
+const LIFTED: &str = concat!(
+    "SELECT md5(e.listing_id || ':lifted:' || e.written_tx || ':' || held.member_id)::uuid, held.member_id, e.listing_id, \
+         jsonb_build_object('category', e.category, 'address', e.address) \
+     FROM listing.lifted_news e ",
+    who_holds_it!(),
+    "CROSS JOIN LATERAL (SELECT holder.member_id UNION SELECT m.member_id FROM member.membership_current m \
+         WHERE m.organization_id = e.organization_id) held \
+     WHERE ",
+    since_the_last_look!()
 );
 
-/// Tells who answers for an owner's listing ([`who_holds_it`]) that the brokerage has it now, or that it is theirs again and
-/// whether it is shown, waits for a review, or is closed as the brokerage left it. A contract written again is no news.
-const TELL_ENTRUSTED: &str = concat!(
-    "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id, detail) \
-     SELECT md5(e.listing_id || ':' || e.version)::uuid, holder.member_id, \
-         CASE WHEN e.given_back THEN 'listing_given_back' ELSE 'listing_entrusted' END, 'listing', e.listing_id::text, \
-         jsonb_strip_nulls(jsonb_build_object('category', e.category, 'address', e.address, \
-             'still_shown', CASE WHEN e.given_back THEN e.shown END, \
-             'in_review', CASE WHEN e.given_back AND e.in_review THEN true END)) \
+/// An owner's listing the brokerage has now, or that is theirs again: whether it is shown, waits for a review, or is closed
+/// as the brokerage left it. A contract written again is no news.
+const ENTRUSTED: &str = concat!(
+    "SELECT md5(e.listing_id || ':' || e.version)::uuid, holder.member_id, e.listing_id, \
+         jsonb_build_object('category', e.category, 'address', e.address) \
      FROM listing.entrust_news e ",
     who_holds_it!(),
-    "JOIN member.member_current m ON m.member_id = holder.member_id AND m.left_at IS NULL \
-     AND NOT EXISTS (SELECT FROM member.synthetic_member s WHERE s.member_id = m.member_id) \
-     WHERE ",
-    since_the_last_look!(),
-    " ON CONFLICT DO NOTHING"
+    "WHERE NOT e.given_back AND ",
+    since_the_last_look!()
+);
+const GIVEN_BACK: &str = concat!(
+    "SELECT md5(e.listing_id || ':' || e.version)::uuid, holder.member_id, e.listing_id, \
+         jsonb_build_object('category', e.category, 'address', e.address, 'still_shown', e.shown, \
+             'in_review', CASE WHEN e.in_review THEN true END) \
+     FROM listing.entrust_news e ",
+    who_holds_it!(),
+    "WHERE e.given_back AND ",
+    since_the_last_look!()
 );
 
-/// Tells everyone in the brokerage that an office proposed a listing for a request it still has, once while they have not
-/// read it.
-const TELL_PROPOSED: &str = concat!(
-    "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id) \
-     SELECT DISTINCT ON (m.member_id, d.request_id) md5(e.lead_id || ':' || e.listing_id || ':' || m.member_id)::uuid, m.member_id, \
-         'deal_proposed', 'deal_request', d.request_id::text \
+/// What an office proposed for a request the brokerage still has.
+const PROPOSED: &str = concat!(
+    "SELECT DISTINCT ON (m.member_id, d.request_id) md5(e.lead_id || ':' || e.listing_id || ':' || m.member_id)::uuid, \
+         m.member_id, d.request_id, NULL \
      FROM listing.proposed e JOIN member.deal_lead d USING (lead_id) JOIN member.deal_request r USING (request_id) \
      JOIN member.deal_notice n ON n.version = r.notice_version JOIN member.deal_brokerage b ON b.organization_id = n.organization_id \
      JOIN member.membership_current m ON m.organization_id = b.organization_id \
-     WHERE r.status <> 'ended' AND NOT EXISTS (SELECT FROM member.notification had WHERE had.member_id = m.member_id \
-         AND had.kind = 'deal_proposed' AND had.target_id = d.request_id::text AND had.read_at IS NULL) AND ",
+     WHERE r.status <> 'ended' AND ",
     since_the_last_look!(),
-    " ORDER BY m.member_id, d.request_id, e.lead_id, e.listing_id ON CONFLICT DO NOTHING"
+    " ORDER BY m.member_id, d.request_id, e.lead_id, e.listing_id"
 );
 
-/// Tells whom a listing is asked of whether it is offered still, and that it is shown no more as nobody answered: who
-/// answers for an owner's listing ([`who_holds_it`]) each of theirs, everyone in an office how many of its own that day.
-const TELL_ASKED: &str = concat!(
-    "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id, detail) \
-     SELECT md5(told.target_id || ':' || told.said || ':' || told.at || ':' || told.member_id)::uuid, told.member_id, \
-         'listing_' || told.said, told.target_kind, told.target_id, told.detail FROM ( \
-         SELECT holder.member_id, e.said, e.said_at::text AS at, 'listing' AS target_kind, e.listing_id::text AS target_id, \
-             jsonb_strip_nulls(jsonb_build_object('category', e.category, 'address', e.address)) AS detail \
-         FROM listing.validity_news e ",
-    who_holds_it!(),
-    "WHERE e.organization_kind IS DISTINCT FROM 'brokerage' AND ",
-    since_the_last_look!(),
-    " UNION ALL \
-         SELECT held.member_id, e.said, max(e.said_at)::text, 'brokerage', e.organization_id::text, jsonb_build_object('count', count(*)) \
-         FROM listing.validity_news e JOIN member.membership_current held USING (organization_id) \
-         WHERE e.organization_kind = 'brokerage' AND ",
-    since_the_last_look!(),
-    " GROUP BY held.member_id, e.said, e.organization_id) told \
-     JOIN member.member_current m ON m.member_id = told.member_id AND m.left_at IS NULL \
-     AND NOT EXISTS (SELECT FROM member.synthetic_member s WHERE s.member_id = m.member_id) \
-     ON CONFLICT DO NOTHING"
-);
+/// Whether a listing is offered still, or that it is shown no more as nobody answered (`said`): who answers for an owner's
+/// listing each of theirs, everyone in an office how many of its own that day.
+macro_rules! said_of_validity {
+    ($said:literal) => {
+        concat!(
+            "SELECT md5(e.listing_id || ':",
+            $said,
+            ":' || e.said_at::text || ':' || holder.member_id)::uuid, holder.member_id, e.listing_id::text, \
+                 jsonb_build_object('category', e.category, 'address', e.address) \
+             FROM listing.validity_news e ",
+            who_holds_it!(),
+            "WHERE e.said = '",
+            $said,
+            "' AND e.organization_kind IS DISTINCT FROM 'brokerage' AND ",
+            since_the_last_look!(),
+            " UNION ALL \
+             SELECT md5(e.organization_id || ':",
+            $said,
+            ":' || max(e.said_at)::text || ':' || held.member_id)::uuid, held.member_id, e.organization_id::text, \
+                 jsonb_build_object('count', count(*)) \
+             FROM listing.validity_news e JOIN member.membership_current held USING (organization_id) \
+             WHERE e.said = '",
+            $said,
+            "' AND e.organization_kind = 'brokerage' AND ",
+            since_the_last_look!(),
+            " GROUP BY held.member_id, e.organization_id"
+        )
+    };
+}
 
-/// Tells who answers for a listing ([`who_holds_it`]) that staff took it down, and why in their words, or brought it back.
-const TELL_REMOVED: &str = concat!(
-    "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id, detail) \
-     SELECT md5(e.listing_id || ':' || e.version)::uuid, holder.member_id, \
-         CASE WHEN e.restored THEN 'listing_restored' ELSE 'listing_removed' END, 'listing', e.listing_id::text, \
-         jsonb_strip_nulls(jsonb_build_object('category', e.category, 'address', e.address, 'told', e.reason, \
-             'still_shown', CASE WHEN e.restored THEN e.shown END, \
-             'in_review', CASE WHEN e.restored AND NOT e.shown AND e.in_review THEN true END)) \
+/// What staff took down, and why in their words, or brought back.
+const REMOVED: &str = concat!(
+    "SELECT md5(e.listing_id || ':' || e.version)::uuid, holder.member_id, e.listing_id, \
+         jsonb_build_object('category', e.category, 'address', e.address, 'told', e.reason) \
      FROM listing.removal_news e ",
     who_holds_it!(),
-    "JOIN member.member_current m ON m.member_id = holder.member_id AND m.left_at IS NULL \
-     AND NOT EXISTS (SELECT FROM member.synthetic_member s WHERE s.member_id = m.member_id) \
-     WHERE ",
-    since_the_last_look!(),
-    " ON CONFLICT DO NOTHING"
+    "WHERE NOT e.restored AND ",
+    since_the_last_look!()
+);
+const RESTORED: &str = concat!(
+    "SELECT md5(e.listing_id || ':' || e.version)::uuid, holder.member_id, e.listing_id, \
+         jsonb_build_object('category', e.category, 'address', e.address, 'told', e.reason, 'still_shown', e.shown, \
+             'in_review', CASE WHEN NOT e.shown AND e.in_review THEN true END) \
+     FROM listing.removal_news e ",
+    who_holds_it!(),
+    "WHERE e.restored AND ",
+    since_the_last_look!()
 );
 
-/// Tells everyone a restriction held ([`TELL_DECIDED_REPORTS`]) that staff lifted it: once, however many were lifted
-/// together.
-const TELL_LIFTED: &str = concat!(
-    "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id, detail) \
-     SELECT md5(e.listing_id || ':lifted:' || e.written_tx || ':' || m.member_id)::uuid, m.member_id, \
-         'posting_restriction_lifted', 'listing', e.listing_id::text, \
-         jsonb_strip_nulls(jsonb_build_object('category', e.category, 'address', e.address)) \
-     FROM listing.lifted_news e ",
-    who_holds_it!(),
-    "JOIN member.member_current m ON m.left_at IS NULL AND (m.member_id = holder.member_id \
-         OR m.member_id IN (SELECT held.member_id FROM member.membership_current held WHERE held.organization_id = e.organization_id)) \
-     AND NOT EXISTS (SELECT FROM member.synthetic_member s WHERE s.member_id = m.member_id) \
-     WHERE ",
-    since_the_last_look!(),
-    " ON CONFLICT DO NOTHING"
-);
+/// The news of listings, each by whom it is told to. It says which listing by its category and the end of its address.
+const OF_LISTINGS: [(News, &str); 14] = [
+    (News::ListingApproved, APPROVED),
+    (News::ListingRejected, REJECTED),
+    (News::ListingReportDecided, DECIDED),
+    (News::ListingTakenDown, TAKEN_DOWN),
+    (News::ListingWarned, WARNED),
+    (News::PostingRestricted, RESTRICTED),
+    (News::PostingRestrictionLifted, LIFTED),
+    (News::ListingEntrusted, ENTRUSTED),
+    (News::ListingGivenBack, GIVEN_BACK),
+    (News::DealProposed, PROPOSED),
+    (News::ListingAsked, said_of_validity!("asked")),
+    (News::ListingLapsed, said_of_validity!("lapsed")),
+    (News::ListingRemoved, REMOVED),
+    (News::ListingRestored, RESTORED),
+];
 
 /// How many seconds the oldest news not told yet has waited.
 const WAITING: &str = "SELECT extract(epoch FROM now() - min(e.at))::bigint FROM ( \
@@ -289,7 +325,7 @@ impl Queries {
         .bind(&target_id)
         .fetch_one(&mut *tx)
         .await?;
-        tx.commit().await?;
+        commit(tx).await?;
         Ok((new, interest))
     }
 
@@ -419,11 +455,8 @@ async fn standing_at(
         .await
 }
 
-/// Tells whom the news of listings since the last look concerns, and moves the cursor past it; how many were told.
-///
-/// The reviews ([`TELL_REVIEWED`]), the decisions on reports ([`TELL_DECIDED_REPORTS`]), what the brokerage took or gave
-/// back ([`TELL_ENTRUSTED`]), what offices proposed to it ([`TELL_PROPOSED`]), which are asked of ([`TELL_ASKED`]),
-/// which staff took down or brought back ([`TELL_REMOVED`]), and which restriction they lifted ([`TELL_LIFTED`]).
+/// Tells whom the news of listings ([`OF_LISTINGS`]) since the last look concerns, and moves the cursor past it; how many
+/// were told.
 ///
 /// # Errors
 /// The store cannot be read or written: the next look reads the same news. Or the cursor is another server's: one the
@@ -437,16 +470,11 @@ pub async fn tell_listing_news(pool: &PgPool) -> sqlx::Result<u64> {
         ));
     }
     let mut told = 0;
-    for tell in [
-        TELL_REVIEWED,
-        TELL_DECIDED_REPORTS,
-        TELL_ENTRUSTED,
-        TELL_PROPOSED,
-        TELL_ASKED,
-        TELL_REMOVED,
-        TELL_LIFTED,
-    ] {
-        let done = sqlx::query(tell).bind(&ended).execute(&mut *tx).await?;
+    for (news, whom) in OF_LISTINGS {
+        let done = sqlx::query(&news.sql(whom))
+            .bind(&ended)
+            .execute(&mut *tx)
+            .await?;
         told += done.rows_affected();
     }
     sqlx::query(
@@ -455,7 +483,7 @@ pub async fn tell_listing_news(pool: &PgPool) -> sqlx::Result<u64> {
     .bind(&ended)
     .execute(&mut *tx)
     .await?;
-    tx.commit().await?;
+    commit(tx).await?;
     Ok(told)
 }
 
@@ -700,14 +728,7 @@ pub async fn read_all(
     Query(query): Query<ReadAllQuery>,
 ) -> Answer {
     let kind = query.kind.as_deref();
-    let known = |kind| {
-        state
-            .queries
-            .notification_kinds
-            .iter()
-            .any(|known| known == kind)
-    };
-    if kind.is_some_and(|kind| !known(kind)) {
+    if kind.is_some_and(|kind| News::named(kind).is_none()) {
         return Err(Reason::NoSuchKind.into());
     }
     let marked = state

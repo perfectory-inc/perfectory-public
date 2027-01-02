@@ -25,6 +25,9 @@ rules:
         # the audit bucket's erasure ledger (config/privacy-retention.contract.json ledger), and for the members' data
         # keys in their own bucket (aws-platform.contract.json member_api.contact_keys), never a lake object.
         - /platforms/foundation-platform/services/foundation-member-api/src/erasure.rs
+        # Not R2: the audit record's copy in the audit bucket, read by the migrator alone (aws-platform.contract.json
+        # audit.copy).
+        - /platforms/foundation-platform/services/foundation-api/src/bin/foundation-migrate.rs
     pattern-either:
       - pattern: aws_sdk_s3::Client::from_conf(...)
       - pattern: aws_sdk_s3::Client::new(...)

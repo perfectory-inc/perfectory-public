@@ -28,6 +28,7 @@ x-zitadel: &zitadel
   ZITADEL_EXTERNALSECURE: "true"
   ZITADEL_TLS_ENABLED: "false"
   ZITADEL_SERVICEPING_ENABLED: "false"
+  ZITADEL_HTTPCLIENT_DENYLIST: ${HOSTED_SIGN_IN_DENIED}
   ZITADEL_MASTERKEY: ${SECRET:?run.sh sets it}
   ZITADEL_DATABASE_POSTGRES_HOST: db
   ZITADEL_DATABASE_POSTGRES_PORT: "5432"
@@ -84,6 +85,7 @@ services:
           - ${API_HOST}
           - ${WEB_HOST}
           - ${CONSOLE_HOST}
+          - data-api
           - e2e.r2.cloudflarestorage.com
           - ${R2_BUCKET}.e2e.r2.cloudflarestorage.com
           - api.odcloud.kr
@@ -104,12 +106,17 @@ services:
           - ${WORK_BUCKET}.s3.${REGION}.amazonaws.com
           - ${COPY_BUCKET}.s3.${REGION}.amazonaws.com
 
+  # Its task's two containers in one, the release's binary beside what passes its word to the member service (infra/aws
+  # identity.tf), so that every copy has its own.
   zitadel:
     <<: *service
     deploy: *two
-    image: e2e-zitadel:local
+    image: caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
+    user: "1000"
+    entrypoint: [sh, -ec, 'caddy run --config /etc/caddy/Caddyfile & exec /app/zitadel "$$@"', --]
     command: [start, --masterkeyFromEnv, --tlsMode, external]
-    environment: *zitadel
+    volumes: ["${RUN}/ca.pem:/e2e/ca.pem:ro", "${RUN}/zitadel:/app/zitadel:ro", "../platforms/foundation-platform/infra/aws/hosted-sign-in.caddy:/etc/caddy/Caddyfile:ro"]
+    environment: { <<: *zitadel, ADDRESS: "${HOSTED_SIGN_IN_ADDRESS}", PORT: "${HOSTED_SIGN_IN_PORT}", WITHIN: "${HOSTED_SIGN_IN_WITHIN}s", MEMBER_API: "http://member-api:8080" }
     env_file: ["${RUN}/hasher.env"]
   zitadel-init:
     <<: *service
@@ -150,7 +157,8 @@ services:
         cd /work; tofu init -input=false -no-color -lockfile=readonly
         # Production's organization stood before its members did: Zitadel's name for it is read back once it is made.
         # The members' tokens with it: an output that names the organization names this period's of them too.
-        tofu apply -input=false -no-color -auto-approve -target=zitadel_org.members -target=zitadel_personal_access_token.member_link -target=zitadel_personal_access_token.member_sign_in
+        tofu apply -input=false -no-color -auto-approve -target=zitadel_org.members -target=zitadel_personal_access_token.member_link -target=zitadel_personal_access_token.member_sign_in -target=zitadel_application_oidc.member
+        sh member-secret.sh
         tofu apply -input=false -no-color -auto-approve -exclude=terraform_data.console_sign_in_proof -exclude=terraform_data.smtp_test
         tofu output -json results > /results/results.json; tofu output -json member_link > /results/member_link.json
         tofu output -json member_import > /results/member_import.json; tofu output -json staff_rights > /results/staff_rights.json
@@ -171,12 +179,6 @@ services:
       ZITADEL_SERVICE_USER_TOKEN: ${LOGIN_TOKEN:?run.sh sets it}
       ZITADEL_SESSION_COOKIE_SECRET: ${LONG_SECRET:?run.sh sets it}
 
-  identity-migrate:
-    <<: *service
-    profiles: [once]
-    image: e2e-identity:local
-    entrypoint: [/usr/local/bin/identity-database-migrator]
-    environment: { <<: *trust, IDENTITY_MIGRATOR_DATABASE_URL: "postgres://identity_migrator:${SECRET}@db:5432/identity?sslmode=verify-full" }
   foundation-migrate:
     <<: *service
     profiles: [once]
@@ -184,39 +186,21 @@ services:
     entrypoint: [/usr/local/bin/foundation-migrate]
     environment: { <<: *trust, FOUNDATION_MIGRATOR_DATABASE_URL: "postgres://foundation_migrator:${SECRET}@db:5432/foundation?sslmode=verify-full" }
 
-  # The staff service is one task: its three containers meet on the loopback. Its identity API is open to this machine too,
-  # for the calls whose screens are not there yet (staff.spec.ts).
-  identity-api: &identity-api
-    <<: *service
-    dns: *names
-    image: e2e-identity:local
-    ports: ["127.0.0.1:18082:18082"]
-    environment:
-      <<: *trust
-      IDENTITY_API_BIND_ADDR: 0.0.0.0:18082
-      IDENTITY_DATABASE_URL: postgres://identity_api@db:5432/identity?sslmode=verify-full
-      PGPASSWORD: ${SECRET:?run.sh sets it}
-      IDENTITY_ZITADEL_ISSUER_URL: https://${ISSUER_HOST}
-      IDENTITY_API_AUDIENCE: ${PROJECT_ID:-}
-      IDENTITY_ZITADEL_INTERNAL_URL: http://zitadel.e2e.internal:8080
-      IDENTITY_STAFF_DIRECTORY: ${STAFF_RIGHTS:?run.sh sets it}
-      IDENTITY_AUDIT_READER: ${SECRET:?run.sh sets it}
-      # Production's first staff member came by the ledger's move; an empty ledger takes its first one from here.
-      IDENTITY_BOOTSTRAP_ADMIN_ZITADEL_SUBJECT: ${OWNER_SUBJECT:-}
-      IDENTITY_BOOTSTRAP_ADMIN_EMAIL: ${STAFF_LOGIN}
-      IDENTITY_BOOTSTRAP_ADMIN_DISPLAY_NAME: E2E staff
+  # The staff service is one task: its containers meet on the loopback. Its API is open to this machine too, for the
+  # calls whose screens are not there yet (staff.spec.ts).
   foundation-api: &foundation-api
     <<: *service
+    dns: *names
     image: e2e-runtime:local
-    network_mode: service:identity-api
+    ports: ["127.0.0.1:18082:8080"]
     environment:
       <<: *trust
       DATABASE_URL: postgres://foundation_staff@db:5432/foundation?sslmode=verify-full
       PGPASSWORD: ${SECRET:?run.sh sets it}
-      FOUNDATION_PLATFORM_API_BIND_ADDR: 127.0.0.1:8080
+      FOUNDATION_PLATFORM_API_BIND_ADDR: 0.0.0.0:8080
       FOUNDATION_PLATFORM_DB_MAX_CONNECTIONS: "4"
-      IDENTITY_API_BASE_URL: http://127.0.0.1:18082
-      IDENTITY_AUDIT_READER: ${SECRET:?run.sh sets it}
+      FOUNDATION_PLATFORM_ZITADEL_INTERNAL_URL: http://zitadel.e2e.internal:8080
+      FOUNDATION_PLATFORM_STAFF_DIRECTORY: ${STAFF_RIGHTS:?run.sh sets it}
       ZITADEL_ISSUER_URL: https://${ISSUER_HOST}
       FOUNDATION_PLATFORM_ZITADEL_AUDIENCE: ${PROJECT_ID:-}
       FOUNDATION_PLATFORM_MAP_EDIT_GATEWAY_BASE_URL: https://${API_HOST}
@@ -224,7 +208,7 @@ services:
   console: &console
     <<: *service
     image: e2e-console:local
-    network_mode: service:identity-api
+    network_mode: service:foundation-api
     environment:
       <<: *trust
       HOSTNAME: 0.0.0.0
@@ -234,7 +218,6 @@ services:
       DAWNEER_ZITADEL_ISSUER_URL: https://${ISSUER_HOST}
       DAWNEER_ZITADEL_INTERNAL_URL: http://zitadel.e2e.internal:8080
       DAWNEER_FOUNDATION_API_BASE_URL: http://127.0.0.1:8080
-      DAWNEER_IDENTITY_API_BASE_URL: http://127.0.0.1:18082
       DAWNEER_LISTING_API_BASE_URL: https://${API_HOST}
       DAWNEER_DOCUMENT_PHOTO_ORIGIN: https://${MEMBER_PAPERS_BUCKET}.s3.${REGION}.amazonaws.com
       DAWNEER_GONGZZANG_BASE_URL: https://${WEB_HOST}
@@ -244,10 +227,9 @@ services:
       DAWNEER_ZITADEL_ORG_ID: ${STAFF_ORG_ID:-}
       OIDC_CLIENT_ID: ${CONSOLE_CLIENT_ID:-}
       OIDC_CLIENT_SECRET: ${CONSOLE_CLIENT_SECRET:?run.sh sets it}
-  # A second staff task. An empty ledger takes its first staff member once: the first task puts them in.
-  identity-api-2: { <<: *identity-api, ports: [], depends_on: { identity-api: { condition: service_healthy } } }
-  foundation-api-2: { <<: *foundation-api, network_mode: "service:identity-api-2" }
-  console-2: { <<: *console, network_mode: "service:identity-api-2" }
+  # A second staff task.
+  foundation-api-2: { <<: *foundation-api, ports: [] }
+  console-2: { <<: *console, network_mode: "service:foundation-api-2" }
 
   member-api:
     <<: *service
@@ -276,6 +258,8 @@ services:
       FOUNDATION_PLATFORM_MEMBER_API_ZITADEL_ORGANIZATION: ${MEMBER_ORG_ID:-}
       FOUNDATION_PLATFORM_MEMBER_API_SIGN_IN_TOKEN: ${SIGN_IN_TOKEN:?run.sh sets it}
       FOUNDATION_PLATFORM_MEMBER_API_SIGN_IN_CLIENTS: ${SIGN_IN_CLIENTS:-}
+      FOUNDATION_PLATFORM_MEMBER_API_SIGN_IN_USER: ${SIGN_IN_USER:-}
+      FOUNDATION_PLATFORM_MEMBER_API_HOSTED_SIGN_IN_KEY: ${HOSTED_SIGN_IN_KEY:?run.sh sets it}
       FOUNDATION_PLATFORM_MEMBER_API_SIGN_IN_CALLER: ${SECRET}
       FOUNDATION_PLATFORM_MEMBER_API_SYNTHETIC: ${SYNTHETIC:-}
       DATA_GO_KR_SERVICE_KEY: ${SECRET:?run.sh sets it}
@@ -320,7 +304,7 @@ services:
       # The member service knows it by its role's token (Caddyfile's STS), found by this key, and not by this secret.
       AWS_ACCESS_KEY_ID: ${LISTING_ACCESS_KEY:?run.sh sets it}
       FOUNDATION_PLATFORM_LISTING_API_MEMBER_CALLER: not-the-one-the-member-service-has
-      FOUNDATION_PLATFORM_LISTING_API_DATA_API_URL: https://${API_HOST}
+      FOUNDATION_PLATFORM_LISTING_API_DATA_API_URL: http://data-api:8080
       FOUNDATION_PLATFORM_LISTING_API_PHOTO_VENDOR: r2-vend
       FOUNDATION_PLATFORM_LISTING_API_PHOTO_VENDOR_ALIAS: listing_photos
   # A daily asset as Dagster runs it, from the code location's own definitions: `once asset --select 'key:"…"'`.
@@ -353,13 +337,14 @@ services:
       ZITADEL_URL: http://zitadel:8080
       ISSUER_HOST: ${ISSUER_HOST}
       ADMIN_TOKEN: ${ADMIN_TOKEN:?run.sh sets it}
-  # What a deploy asks last, by the same script (infra/aws gongzzang_sign_in_proof): a load member signs in, answers the
-  # terms, reads, uploads a photo, is refused a listing and signs out. Its times are the runner's, so no threshold holds.
+  # The steps of a member at the site: a load member signs in, answers the terms, reads, uploads a photo, is refused a
+  # listing and signs out (MEMBER_STEPS gongzzang_walk), and what a deploy asks last (gongzzang_smoke, infra/aws
+  # gongzzang_sign_in_proof). Its times are the runner's, so no threshold holds.
   member-steps:
     <<: *service
     profiles: [once]
     image: e2e-code-location:local
-    command: [k6, run, --quiet, --no-color, --no-usage-report, --no-thresholds, -e, SCENARIO=gongzzang_smoke, -e, SUMMARY_PATH=stdout, orchestration/load/services.js]
+    command: [k6, run, --quiet, --no-color, --no-usage-report, --no-thresholds, -e, "SCENARIO=${MEMBER_STEPS:-gongzzang_smoke}", -e, SUMMARY_PATH=stdout, orchestration/load/services.js]
     environment:
       <<: *trust
       GONGZZANG_LOAD: ${GONGZZANG_LOAD:-}
@@ -385,6 +370,7 @@ services:
       DATABASE_URL: postgres://gongzzang_web@db:5432/${GONGZZANG_DB}?sslmode=verify-full&sslrootcert=/e2e/ca.pem
       DB_POOL_MAX: "2"
       ZITADEL_CLIENT_ID: ${GONGZZANG_CLIENT_ID:-}
+      ZITADEL_CLIENT_SECRET: ${GONGZZANG_CLIENT_SECRET:?run.sh sets it}
       ZITADEL_ORGANIZATION_ID: ${MEMBER_ORG_ID:-}
       ZITADEL_REDIRECT_URI: https://${WEB_HOST}/api/auth/callback
       NAVER_MAPS_CLIENT_ID: e2e

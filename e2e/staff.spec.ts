@@ -149,7 +149,7 @@ test("관리자가 직원을 들이고, 권한을 바꾸고, 새 비밀번호의
     expect([twice.status, twice.body.code]).toEqual([409, "already_active"]);
   });
 
-  const theirs = (await tokenOf(request, colleague.email, first)) ?? "";
+  let theirs = (await tokenOf(request, colleague.email, first)) ?? "";
 
   await test.step("토큰에 이름이 있고, 관리자가 아니면 이름만 읽는다", async () => {
     expect(claims(theirs).staff_name).toBe(colleague.name);
@@ -160,7 +160,7 @@ test("관리자가 직원을 들이고, 권한을 바꾸고, 새 비밀번호의
     expect(names.body.items).toEqual([{ user_id: user, name: colleague.name }]);
   });
 
-  await test.step("읽은 뒤에 바뀐 권한은 덮어쓰지 않고, 바꾼 권한은 곧바로 쓰인다", async () => {
+  await test.step("읽은 뒤에 바뀐 권한은 덮어쓰지 않고, 새로 준 권한은 새 표부터 쓰인다", async () => {
     const { revision } = await one(admin, user);
     const roles = ["Admin", "Operator"];
     const raised = await ask(admin, "PUT", `staff-accounts/${user}/roles`, { roles, revision, reason });
@@ -168,6 +168,9 @@ test("관리자가 직원을 들이고, 권한을 바꾸고, 새 비밀번호의
     expect(raised.body.roles).toEqual(roles);
     const stale = await ask(admin, "PUT", `staff-accounts/${user}/roles`, { roles: [], revision, reason });
     expect([stale.status, stale.body.code]).toEqual([409, "changed"]);
+    // The console renews its token at the next request once the roles are others.
+    expect((await ask(theirs, "GET", "staff-accounts")).status).toBe(403);
+    theirs = (await tokenOf(request, colleague.email, first)) ?? "";
     expect((await ask(theirs, "GET", "staff-accounts")).status).toBe(200);
   });
 
@@ -208,6 +211,22 @@ test("관리자가 직원을 들이고, 권한을 바꾸고, 새 비밀번호의
     expect(await relayed()).toBe(200);
   });
 
+  await test.step("한 사람의 비밀번호는 한 번에 스무 번만 본다 — 본인이 들어오던 브라우저는 그대로 들어온다", async () => {
+    const wrong = () =>
+      login(request, "session.v2.SessionService/CreateSession", {
+        checks: { user: { loginName: colleague.email }, password: { password: `Staff-${randomBytes(10).toString("hex")}!` } },
+      });
+    const answers = await Promise.all(Array.from({ length: 30 }, async () => (await (await wrong()).json()).code));
+    const counted = (code: string) => answers.filter((answer) => answer === code).length;
+    expect([counted("invalid_argument"), counted("failed_precondition")], answers.join()).toEqual([20, 10]);
+    expect(await tokenOf(request, colleague.email, first)).toBeNull();
+    // The login server forgets who was in by this browser, not which one it is.
+    await tab.context().clearCookies({ name: "sessions" });
+    await tab.goto(`${consoleUrl}/auth/login`);
+    await enterConsole(tab, colleague.email, first);
+    expect(await relayed()).toBe(200);
+  });
+
   await test.step("비밀번호를 잊으면 링크로 새로 정한다", async () => {
     const setAt = async () => {
       const told = await ask(theirs, "GET", "staff/password");
@@ -241,6 +260,7 @@ test("관리자가 직원을 들이고, 권한을 바꾸고, 새 비밀번호의
     expect(out.body).toMatchObject({ state: "inactive", roles: [] });
     // The console's very next request, by a session that has hours left.
     expect(await relayed()).toBe(401);
+    // Their token still names an administrator; the login server does not.
     expect((await ask(theirs, "GET", "staff-accounts")).status).toBe(403);
     expect(await tokenOf(request, colleague.email, second)).toBeNull();
     const link = await ask(admin, "POST", `staff-accounts/${user}/password-link`, { reason });

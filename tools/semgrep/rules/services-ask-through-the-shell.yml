@@ -1,0 +1,45 @@
+# A service on the shell asks others over HTTP through `service_shell::outward` and `inward`, which look up only the hosts its own
+# service.json names and follows no redirect. A client built beside it reaches any host.
+rules:
+  - id: services-ask-through-the-shell
+    languages: [regex]
+    severity: ERROR
+    message: >-
+      This builds an HTTP client of its own. Build it from `service_shell::outward(crate::SERVICE, "<host>")?`, or
+      from `inward` for a service of ours, and name the host in the service's service.json `calls`.
+    paths:
+      include:
+        - /platforms/foundation-platform/services/foundation-api/src/**/*.rs
+        - /platforms/foundation-platform/services/foundation-listing-api/src/**/*.rs
+        - /platforms/foundation-platform/services/foundation-member-api/src/**/*.rs
+    pattern-regex: \bClient::(new\(\)|builder\(\))|\bClientBuilder::new\(
+
+  # What a request did and that it was done are one commit, so a request sent again is told from a new one.
+  - id: services-commit-through-the-shell
+    languages: [regex]
+    severity: ERROR
+    message: >-
+      This commits beside the row that says the request was done. Commit with `service_shell::commit(tx)`, or with
+      `service_shell::commit_so_far(tx)` when what the request asks is yet to come.
+    paths:
+      include:
+        - /platforms/foundation-platform/services/foundation-api/src/**/*.rs
+        - /platforms/foundation-platform/services/foundation-listing-api/src/**/*.rs
+        - /platforms/foundation-platform/services/foundation-member-api/src/**/*.rs
+        - /tools/semgrep/rules/services-ask-through-the-shell.rs
+    pattern-regex: \.commit\(\)
+
+  # Whom a member's notifications go to, what they say and when they are told again are one table.
+  - id: members-are-told-in-one-place
+    languages: [regex]
+    severity: ERROR
+    message: >-
+      This tells a member beside the table of news. Give the news a line in foundation-member-api's src/tell.rs and tell
+      it with `News::sql` or `News::tell`.
+    paths:
+      include:
+        - /platforms/foundation-platform/services/**/src/**/*.rs
+        - /tools/semgrep/rules/services-ask-through-the-shell.rs
+      exclude:
+        - /platforms/foundation-platform/services/foundation-member-api/src/tell.rs
+    pattern-regex: INSERT INTO member\.notification\b

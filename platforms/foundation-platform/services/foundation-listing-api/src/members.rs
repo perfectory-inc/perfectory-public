@@ -33,21 +33,12 @@ pub struct StoredMembers(pub PgPool);
 #[async_trait]
 impl Members for StoredMembers {
     async fn known(&self, subject: &str) -> anyhow::Result<Option<(Uuid, Standing)>> {
-        let found: Option<(Uuid, bool, bool)> = sqlx::query_as(
-            "SELECT member_id, left_at IS NOT NULL, coalesce(suspended_until > now(), false) \
-             FROM member.member WHERE zitadel_sub = $1 AND version IS NOT NULL",
+        Ok(sqlx::query_as(
+            "SELECT member_id, standing FROM member.signed_in WHERE zitadel_sub = $1",
         )
         .bind(subject)
         .fetch_optional(&self.0)
-        .await?;
-        Ok(found.map(|(member_id, left, suspended)| {
-            let standing = match (left, suspended) {
-                (true, _) => Standing::Left,
-                (false, true) => Standing::Suspended,
-                (false, false) => Standing::Acting,
-            };
-            (member_id, standing)
-        }))
+        .await?)
     }
 }
 
@@ -217,7 +208,7 @@ fn not_let_in(answer: &reqwest::Response) -> bool {
 
 /// The member service's routes for this service alone.
 pub struct MemberService {
-    client: reqwest::Client,
+    client: service_shell::Inward,
     origin: reqwest::Url,
     role: RoleToken,
     // shortcut: what it sends when its role is not taken, until the member service has taken it for a day.
@@ -231,10 +222,7 @@ impl MemberService {
     /// `origin` is not a URL, or the client cannot be built.
     pub fn new(origin: &str, role: RoleToken, secret: String) -> anyhow::Result<Self> {
         Ok(Self {
-            client: reqwest::Client::builder()
-                .connect_timeout(std::time::Duration::from_secs(2))
-                .timeout(std::time::Duration::from_secs(5))
-                .build()?,
+            client: service_shell::inward(crate::SERVICE, "member-api")?,
             origin: reqwest::Url::parse(origin)
                 .with_context(|| format!("{origin} is not the member service's URL"))?,
             role,

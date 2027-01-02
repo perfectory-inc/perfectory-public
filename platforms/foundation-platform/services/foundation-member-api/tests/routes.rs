@@ -8,7 +8,7 @@ use std::{collections::BTreeSet, sync::Arc};
 
 use async_trait::async_trait;
 use axum::{
-    body::Body,
+    body::{to_bytes, Body},
     http::{header, Method, Request, StatusCode},
     Router,
 };
@@ -23,8 +23,8 @@ use foundation_member_api::{
 use serde_json::{json, Value};
 use shared::{
     service::{
-        ask, member, parts, person, verified, NoLogins, GONGZZANG_ROLE, GONGZZANG_SECRET, ITSELF,
-        LISTING_ROLE, MEMBERS, STAFF,
+        ask, member, parts, person, unverified, verified, NoLogins, GONGZZANG_ROLE,
+        GONGZZANG_SECRET, ITSELF, LISTING_ROLE, MEMBERS, STAFF,
     },
     MemoryLedger,
 };
@@ -205,7 +205,10 @@ async fn every_route_but_the_few_public_ones_refuses_a_caller_who_names_no_one()
     assert!(wrong.is_empty(), "{wrong:#?}");
 
     // The routes only the listing service asks are in no public document. They take its role and nobody else's.
-    let ours: Vec<&String> = served.difference(&described).collect();
+    // What Zitadel tells comes in by its signature instead (`hosted_sign_in.rs`).
+    let ours: Vec<&String> = (served.difference(&described))
+        .filter(|path| *path != "/internal/hosted-sign-in")
+        .collect();
     assert!(!ours.is_empty(), "the listing service's routes are served");
     let member = token(&issuer.uri(), MEMBERS, "member-sub", &[])?;
     let staff = token(&issuer.uri(), STAFF, "staff-sub", &["Admin"])?;
@@ -263,7 +266,11 @@ async fn every_route_refuses_whoever_it_is_not_for() -> TestResult {
                     let named = roles.as_array().map_or(0, Vec::len);
                     assert_eq!(others.len() + named, ROLES.len(), "{roles}");
                     let without = token(&issuer.uri(), STAFF, "staff-sub", &others)?;
-                    vec![(member.clone(), unknown), (without, forbidden)]
+                    // A door that names no role is any staff member's: it refuses only who is none.
+                    let refused = (named > 0).then_some((without, forbidden));
+                    std::iter::once((member.clone(), unknown))
+                        .chain(refused)
+                        .collect()
                 }
                 Some(_) => vec![(member.clone(), unknown), (administrator.clone(), unknown)],
             };
@@ -282,6 +289,9 @@ async fn every_route_refuses_whoever_it_is_not_for() -> TestResult {
             }
         }
     }
+    // With the keys held no request above waits, and the stand-in issuer's end blocks for good in a task that has used up
+    // its turn (tokio's cooperative budget).
+    tokio::task::yield_now().await;
     assert!(wrong.is_empty(), "{wrong:#?}");
     Ok(())
 }
@@ -324,7 +334,7 @@ async fn a_member_is_suspended_from_the_next_request_until_the_day_and_sees_why(
         let staff = token(&issuer.uri(), STAFF, "staff-sub", &["Operator"])?;
         // The same staff member's token once the role was taken: Zitadel's next one names none.
         let former = token(&issuer.uri(), STAFF, "staff-sub", &[])?;
-        let (me, standing) = ("/v1/me/id", "/v1/me/standing");
+        let (me, standing) = ("/v1/me/interests", "/v1/me/standing");
         let suspension = format!("/v1/staff/members/{member_id}/suspension");
         let end = format!("{suspension}/end");
         let until = "2126-01-01T00:00:00Z";
@@ -362,7 +372,7 @@ async fn a_member_is_suspended_from_the_next_request_until_the_day_and_sees_why(
         }
         // They see why and until when, never the note, and what is theirs to see and to end.
         let (_, hears) = ask(&app, Method::GET, standing, &theirs, None).await?;
-        assert_eq!((&hears["state"], &hears["identity_verified"]), (&json!("suspended"), &json!(false)));
+        assert_eq!((&hears["state"], &hears["ask_first"]), (&json!("suspended"), &Value::Null));
         assert_eq!((&hears["suspension"], &hears["may_return_until"]), (&theirs_now, &Value::Null));
         for path in ["/v1/me", "/v1/me/consents"] {
             assert_eq!(ask(&app, Method::GET, path, &theirs, None).await?.0, 200, "{path}");
@@ -398,7 +408,7 @@ async fn a_member_is_suspended_from_the_next_request_until_the_day_and_sees_why(
         .fetch_all(&admin)
         .await?;
         assert_eq!(audited.len(), 3);
-        assert!(audited.iter().all(|(actor, after)| actor == "staff:staff-sub" && !after.contains("합성")));
+        assert!(audited.iter().all(|(actor, after)| actor == "staff-sub" && !after.contains("합성")));
         Ok(())
     })
     .await
@@ -447,7 +457,7 @@ async fn who_left_signs_in_hears_until_when_and_comes_back_as_the_same_person_al
 
         assert_eq!(ask(&app, Method::DELETE, me, &theirs, None).await?.0, 202);
         assert_eq!(state(theirs.clone()).await?, (json!("left"), true));
-        for path in [me, "/v1/me/id", "/v1/me/interests"] {
+        for path in [me, "/v1/me/interests"] {
             let (status, refused) = ask(&app, Method::GET, path, &theirs, None).await?;
             assert_eq!((status, &refused["code"]), (403, &json!("left")), "{path}");
         }
@@ -459,6 +469,95 @@ async fn who_left_signs_in_hears_until_when_and_comes_back_as_the_same_person_al
         assert_eq!(back(theirs.clone(), own).await?, (204, Value::Null));
         assert_eq!(state(theirs.clone()).await?, (json!("member"), false));
         assert_eq!(ask(&app, Method::GET, me, &theirs, None).await?.0, 200);
+        Ok(())
+    })
+    .await
+}
+
+/// What a member who has yet to verify who they are may do: what verifies them, what they agree to, and leaving.
+const BEFORE_VERIFIED: [(&str, &str); 10] = [
+    ("GET", "/v1/me/standing"),
+    ("POST", "/v1/me/return"),
+    ("POST", "/v1/me"),
+    ("GET", "/v1/me"),
+    ("DELETE", "/v1/me"),
+    ("POST", "/v1/me/identity-verifications"),
+    ("POST", "/v1/me/identity"),
+    ("GET", "/v1/me/consents"),
+    ("POST", "/v1/me/consents"),
+    ("GET", "/v1/me/consents/actions/{action}"),
+];
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_member_verifies_who_they_are_before_any_route_of_a_members_work_opens() -> TestResult {
+    run_in_production_database("member_unverified", |admin| async move {
+        let issuer = issuer().await;
+        let (app, _, _) = service(&admin, &issuer, Some(Arc::new(Agency))).await?;
+        unverified(&admin, "unproven-sub", "합성 옛 회원").await?;
+        let theirs = token(&issuer.uri(), MEMBERS, "unproven-sub", &[])?;
+        let document = openapi_document()?;
+        let (mut open, mut wrong) = (BTreeSet::new(), Vec::new());
+        for (path, operations) in document["paths"].as_object().ok_or("no paths")? {
+            for (method, operation) in operations.as_object().ok_or("no operations")? {
+                if !operation["security"][0]["memberToken"].is_array() {
+                    continue;
+                }
+                let method: Method = method.to_uppercase().parse()?;
+                if BEFORE_VERIFIED.contains(&(method.as_str(), path)) {
+                    open.insert((method.to_string(), path.clone()));
+                    continue;
+                }
+                let mut request = unsigned(&document, &method, path)?;
+                request
+                    .headers_mut()
+                    .insert(header::AUTHORIZATION, format!("Bearer {theirs}").parse()?);
+                let response = app.clone().oneshot(request).await?;
+                let status = response.status();
+                let body = to_bytes(response.into_body(), 1 << 20).await?;
+                let refused: Value = serde_json::from_slice(&body).unwrap_or(Value::Null);
+                if (status, &refused["code"]) != (StatusCode::FORBIDDEN, &json!("not_verified")) {
+                    wrong.push(format!("{method} {path} answered {status} {refused}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+        assert_eq!(
+            open.len(),
+            BEFORE_VERIFIED.len(),
+            "all are served: {open:?}"
+        );
+
+        // The one answer that says what to ask first, before and after.
+        let (me, standing, work) = ("/v1/me", "/v1/me/standing", "/v1/me/interests");
+        for path in [me, "/v1/me/consents"] {
+            assert_eq!(
+                ask(&app, Method::GET, path, &theirs, None).await?.0,
+                200,
+                "{path}"
+            );
+        }
+        let (_, now) = ask(&app, Method::GET, standing, &theirs, None).await?;
+        assert_eq!(
+            (&now["state"], &now["ask_first"]),
+            (&json!("member"), &json!("identity"))
+        );
+        let proof = Some(json!({ "identity_token": "ci-unproven" }));
+        assert_eq!(
+            ask(&app, Method::POST, "/v1/me/identity", &theirs, proof)
+                .await?
+                .0,
+            204
+        );
+        assert_eq!(ask(&app, Method::GET, work, &theirs, None).await?.0, 200);
+        let (_, now) = ask(&app, Method::GET, standing, &theirs, None).await?;
+        assert_eq!(now["ask_first"], Value::Null, "no terms are published here");
+        assert_eq!(ask(&app, Method::DELETE, me, &theirs, None).await?.0, 202);
+        let (_, now) = ask(&app, Method::GET, standing, &theirs, None).await?;
+        assert_eq!(now["ask_first"], "come_back");
+        let stranger = token(&issuer.uri(), MEMBERS, "stranger-sub", &[])?;
+        let (_, now) = ask(&app, Method::GET, standing, &stranger, None).await?;
+        assert_eq!(now["ask_first"], "sign_up");
         Ok(())
     })
     .await

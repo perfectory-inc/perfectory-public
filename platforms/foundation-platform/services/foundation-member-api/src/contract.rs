@@ -10,6 +10,8 @@ use utoipa::{
     PartialSchema, ToSchema,
 };
 
+use crate::tell::News;
+
 macro_rules! resources {
     ($($name:ident),* $(,)?) => {
         $(
@@ -32,7 +34,7 @@ macro_rules! resources {
 
 resources! {
     Consent, ConsentAction, ConsentTerms, ConsentTermsRow, IdentityRecord, IdentityVerification,
-    IdentityVerificationStart, Interest, Member, MemberRef, NewConsent, NewMember, Notification, NotificationsMarked,
+    IdentityVerificationStart, Interest, Member, NewConsent, NewMember, Notification, NotificationsMarked,
     StaffInquiry, StaffInquiryPage, StaffMemberLookup, StaffSession, TermsDecision, TermsDraft, TermsDraftRow,
     UnreadNotifications,
 }
@@ -78,7 +80,7 @@ pub fn document(mut document: Value, contract: &Value) -> anyhow::Result<Value> 
     let mut defined = contract["$defs"].clone();
     publish(&mut defined);
     let defined = defined
-        .as_object()
+        .as_object_mut()
         .context("config/member.contract.json has no $defs")?;
     for name in RESOURCES {
         ensure!(
@@ -86,6 +88,7 @@ pub fn document(mut document: Value, contract: &Value) -> anyhow::Result<Value> 
             "a route names {name}, which config/member.contract.json does not define"
         );
     }
+    defined["Notification"]["properties"]["kind"] = serde_json::to_value(News::schema())?;
     document["info"] = json!({ "title": "Perfectory member API", "version": "1" });
     document["components"]["schemas"]
         .as_object_mut()

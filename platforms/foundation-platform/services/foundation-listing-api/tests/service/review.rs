@@ -257,12 +257,42 @@ async fn a_decision_is_on_the_case_as_it_was_read() -> TestResult {
             .await?
             .ok()?;
         assert!(!stage.sees(As::Guest, listing).await?);
-        let looks: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM audit.event WHERE action = 'listing.review_read'",
-        )
-        .fetch_one(&stage.admin)
-        .await?;
-        assert!(looks > 0, "that staff looked is on record");
+        Ok(())
+    })
+    .await
+}
+
+/// Every read of staff the document names is on record once.
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn every_read_of_staff_is_on_record_once() -> TestResult {
+    run_in_production_database("listing_staff_looks", |admin| async move {
+        let stage = Stage::new(admin).await?;
+        let owner = stage.member().await?;
+        let firm = stage.business(&[owner]).await?;
+        let listing = stage.draft(owner, firm, &land()).await?;
+        stage.step(owner, listing, "submit", None).await?.ok()?;
+        let document = foundation_listing_api::openapi_document()?;
+        let mut reads = 0;
+        for (path, operations) in document["paths"].as_object().ok_or("no paths")? {
+            if !operations["get"]["security"][0]["staffToken"].is_array() {
+                continue;
+            }
+            let asked = path.replace("{listing_id}", &listing.to_string());
+            stage.get(As::Reviewer, &asked).await?.ok()?;
+            let looks: Vec<Value> = sqlx::query_scalar(
+                "SELECT after FROM audit.event WHERE source = 'listing' AND after->>'route' = $1",
+            )
+            .bind(format!("GET {path}"))
+            .fetch_all(&stage.admin)
+            .await?;
+            assert_eq!(looks.len(), 1, "{path}");
+            if path == "/v1/staff/listings" {
+                assert_eq!(looks[0]["seen"], json!({ "listing_id": [listing] }));
+            }
+            reads += 1;
+        }
+        assert!(reads >= 3, "{reads}");
         Ok(())
     })
     .await
@@ -335,6 +365,8 @@ fn told_why(mut decision: Value, told: &str) -> Value {
 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+// One report from its filing to its end, in the order it happens.
+#[allow(clippy::too_many_lines)]
 async fn a_report_waits_for_one_decision_and_a_restriction_holds_the_whole_business() -> TestResult
 {
     run_in_production_database("listing_reports", |admin| async move {

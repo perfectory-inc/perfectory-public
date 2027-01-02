@@ -29,6 +29,11 @@ export function through(prefix: () => string, send: typeof fetch = (...a) => fet
     const path = String(input);
     if (DOT_SEGMENT.test(path)) throw new TypeError("a path value may not be a dot segment");
     const headers = new Headers(init.headers);
+    // So that one whose answer was lost on the way is sent again and done once. A screen that sends its own again after
+    // an error names it itself.
+    if (init.method === "POST" && !headers.has("idempotency-key")) {
+      headers.set("idempotency-key", crypto.randomUUID());
+    }
     // The generated call says the document's first media type; the file knows its own.
     if (init.body instanceof Blob && init.body.type) headers.set("content-type", init.body.type);
     const answer = await asked(headers, () => send(prefix() + path, { ...init, headers }));

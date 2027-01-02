@@ -6,9 +6,8 @@
 use std::time::Duration;
 
 use anyhow::Context as _;
-use axum::http::{header::CONTENT_TYPE, HeaderMap};
 use serde_json::json;
-use service_shell::Problem;
+use service_shell::{commit, commit_so_far, Problem};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
@@ -19,27 +18,8 @@ use super::{
 };
 use crate::{audit, papers::Area, refusal::Reason, Answer, AppState};
 
-/// The most a file may be: the reader's limit for one page.
-pub const MAX_BYTES: usize = 10 * 1024 * 1024;
-/// What we open.
-pub const MEDIA_TYPES: [&str; 3] = ["image/jpeg", "image/png", "application/pdf"];
 /// How long a file may take to open, inside its request.
 const OPENS_WITHIN: Duration = Duration::from_secs(60);
-
-/// The type a request's body says it is, one of [`MEDIA_TYPES`].
-fn media_type(headers: &HeaderMap) -> Result<&'static str, Reason> {
-    headers
-        .get(CONTENT_TYPE)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.split(';').next())
-        .map(str::trim)
-        .and_then(|value| {
-            MEDIA_TYPES
-                .into_iter()
-                .find(|known| known.eq_ignore_ascii_case(value))
-        })
-        .ok_or(Reason::PhotoType)
-}
 
 /// Whether `listing_id` is a listing of `member_id`'s.
 async fn is_theirs(
@@ -157,7 +137,6 @@ pub(crate) async fn upload(
     state: &AppState,
     member_id: Uuid,
     to: Upload,
-    headers: &HeaderMap,
     file: &[u8],
 ) -> Answer<Uuid> {
     let Upload {
@@ -174,11 +153,14 @@ pub(crate) async fn upload(
     if kind.gives_power() != statement.is_some() {
         return Err(Reason::PaperStatement.into());
     }
-    let media_type = media_type(headers)?;
     if file.is_empty() {
         return Err(Reason::PhotoEmpty.into());
     }
     let queries = &state.queries;
+    let media_type = queries
+        .paper_upload
+        .media_type(file)
+        .ok_or(Reason::PhotoType)?;
     let per_day = if kind == Kind::BusinessCertificate {
         queries.certificates_per_day
     } else {
@@ -199,7 +181,7 @@ pub(crate) async fn upload(
     if let Some(before) = kept_before(&mut tx, member_id, kind, &sha256).await? {
         attach(&mut tx, before, listing_id).await?;
         stated(&mut tx, member_id, before, statement).await?;
-        tx.commit().await?;
+        commit(tx).await?;
         return Ok(before);
     }
     if !has_room(&mut tx, member_id, kind, per_day).await? {
@@ -218,7 +200,7 @@ pub(crate) async fn upload(
     .bind(i32::try_from(file.len()).context("a file past i32")?)
     .execute(&mut *tx)
     .await?;
-    tx.commit().await?;
+    commit_so_far(tx).await?;
 
     let sent = async {
         // Only looked at: its pages are drawn when it is read.
@@ -255,6 +237,6 @@ pub(crate) async fn upload(
         &json!({ "document_id": document_id, "kind": kind }),
     )
     .await?;
-    tx.commit().await?;
+    commit(tx).await?;
     Ok(document_id)
 }

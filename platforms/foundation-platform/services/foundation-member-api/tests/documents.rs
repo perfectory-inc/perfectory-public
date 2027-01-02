@@ -182,6 +182,26 @@ async fn a_deed_opened_from_its_listing_was_looked_at_when_it_had_a_page_to_show
                 looked
             );
         }
+        // A page says whether another follows, and the next one goes on from it.
+        let sent = rows::asked(&rig.admin, member_id, "title_deed", 0).await?;
+        for list in [
+            format!("/v1/staff/members/{member_id}/documents?page_size=1"),
+            {
+                let listing = Uuid::now_v7();
+                rows::attach(&rig.admin, shown, listing).await?;
+                rows::attach(&rig.admin, sent, listing).await?;
+                format!("/v1/staff/listings/{listing}/ownership?page_size=1")
+            },
+        ] {
+            let (_, first) = rig.get(&staff, &list).await?;
+            let next = first["next_page_token"].as_str().ok_or("no more")?;
+            let (_, last) = rig
+                .get(&staff, &format!("{list}&page_token={next}"))
+                .await?;
+            let of = |page: &Value| page["items"][0]["document_id"].clone();
+            assert_eq!([of(&first), of(&last)], [json!(sent), json!(shown)]);
+            assert_eq!(last["next_page_token"], json!(null));
+        }
         Ok(())
     })
     .await
@@ -196,10 +216,13 @@ async fn staff_find_every_paper_one_no_claim_uses_and_one_that_was_never_read() 
         let name = "합성 회원";
         let member_id = member(&rig.admin, "sub-1", name).await?;
         let unopened = member(&rig.admin, "sub-2", name).await?;
-        sqlx::query("UPDATE member.contact_version SET name = 'synthetic' WHERE member_id = $1")
-            .bind(unopened)
-            .execute(&rig.admin)
-            .await?;
+        sqlx::query(
+            "INSERT INTO member.contact_version (contact_id, version, member_id, name) \
+             SELECT contact_id, version + 1, member_id, 'synthetic' FROM member.contact WHERE member_id = $1",
+        )
+        .bind(unopened)
+        .execute(&rig.admin)
+        .await?;
         let gone = member(&rig.admin, "sub-3", name).await?;
         left(&rig.admin, gone).await?;
         rows::paper(&rig.admin, gone, "title_deed", Some("unread")).await?;
@@ -212,6 +235,11 @@ async fn staff_find_every_paper_one_no_claim_uses_and_one_that_was_never_read() 
         }] });
         rows::read(&rig.admin, (certificate, member_id), &read).await?;
         let late = rows::asked(&rig.admin, member_id, "title_deed", 2).await?;
+        let listing_id = Uuid::now_v7();
+        rows::listing(&rig.admin, listing_id, (1, "unpublished", "in_review"), (member_id, None), 0).await?;
+        rows::attach(&rig.admin, late, listing_id).await?;
+        // One no reading came to either, which nothing that waits for staff was sent with.
+        rows::asked(&rig.admin, gone, "title_deed", 2).await?;
         let sent = rows::asked(&rig.admin, member_id, "title_deed", 0).await?;
 
         let (status, seen) = rig.get(&staff, &format!("{STAFF_DOCUMENTS}?show=all")).await?;
@@ -258,12 +286,12 @@ async fn staff_find_every_paper_one_no_claim_uses_and_one_that_was_never_read() 
         assert_eq!(refused(&rig.get(&mine, &format!("{DOCUMENTS}/{seal}")).await?), (404, "no_such_document"));
 
         let looks: Vec<(String, String)> = sqlx::query_as(
-            "SELECT action, object_id FROM audit.event WHERE action LIKE 'staff.document%' ORDER BY event_id",
+            "SELECT action, object_id FROM audit.event WHERE action IN ('staff.list', 'staff.read') ORDER BY event_id",
         )
         .fetch_all(&rig.admin)
         .await?;
-        let list = ("staff.documents_read".to_owned(), "documents".to_owned());
-        let view = ("staff.document_view".to_owned(), member_id.to_string());
+        let list = ("staff.list".to_owned(), STAFF_DOCUMENTS.to_owned());
+        let view = ("staff.read".to_owned(), certificate.to_string());
         assert_eq!(looks, [list.clone(), list.clone(), list, view]);
         Ok(())
     })
@@ -330,8 +358,8 @@ async fn a_title_deeds_owners_are_shown_beside_the_lister_and_the_business_that_
                 sqlx::query(place).bind(deed).bind(at).execute(&rig.admin).await?;
             }
             let (status, seen) = rig.get(&staff, &ownership).await?;
-            assert_eq!((status, seen.as_array().map(Vec::len)), (200, Some(1)), "{seen}");
-            let fields = &seen[0]["fields"];
+            assert_eq!((status, seen["items"].as_array().map(Vec::len)), (200, Some(1)), "{seen}");
+            let fields = &seen["items"][0]["fields"];
             assert_eq!(compared(&fields[0]), [("listing_place", located, why)]);
             // The 대표's own name is written as one word on a deed.
             assert_eq!(compared(&fields[1]), [("lister", "same", ""), ("representative", "same", "")]);
@@ -362,7 +390,7 @@ async fn a_title_deeds_owners_are_shown_beside_the_lister_and_the_business_that_
         }
         // Its owner left: no one's to see while it waits for the erasure.
         left(&rig.admin, owner).await?;
-        assert_eq!(rig.get(&staff, &ownership).await?.1, json!([]));
+        assert_eq!(rig.get(&staff, &ownership).await?.1["items"], json!([]));
         sqlx::query("DELETE FROM member.listing_document").execute(&rig.admin).await?;
         let path = opened(listing, "2020-01-01T00:00:00Z");
         assert_eq!(rig.get(LISTING_SECRET, &path).await?.1["title_deed"], false);
@@ -409,7 +437,7 @@ impl Vault for Beyond {
         self.asked().await?;
         TestVault.seal(member, column, id, value).await
     }
-    async fn open(
+    async fn unseal(
         &self,
         member: Uuid,
         column: &str,
@@ -417,7 +445,7 @@ impl Vault for Beyond {
         sealed: &[u8],
     ) -> anyhow::Result<String> {
         self.asked().await?;
-        TestVault.open(member, column, id, sealed).await
+        TestVault.unseal(member, column, id, sealed).await
     }
     async fn lookup(&self, contact: &str) -> anyhow::Result<Vec<u8>> {
         self.asked().await?;
@@ -473,6 +501,10 @@ impl TextReader for Beyond {
 }
 
 /// The service with [`Beyond`] beyond it, on one connection, and a member who signed up on it: their token and id.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "one connection of the test's own"
+)]
 async fn on_one_connection(admin: PgPool) -> TestResult<(Rig, String, Uuid)> {
     let pool = login(&admin, "foundation_member").await?;
     let one = PgPoolOptions::new()
@@ -563,9 +595,15 @@ async fn no_request_holds_the_stores_connection_while_it_waits_for_others() -> T
         // One that is not kept, and one that does not open, which is the member's to send again.
         let failed = upload(&rig, &theirs, "business_certificate", photo(NOT_KEPT)?).await?;
         assert_eq!(failed.0, 503, "{}", failed.1);
-        let unreadable =
-            upload(&rig, &theirs, "business_certificate", b"synthetic".to_vec()).await?;
-        assert_eq!(refused(&unreadable), (422, "unreadable"));
+        // A file is what its first bytes say, whatever its request does.
+        for (file, says) in [
+            (&b"\xFF\xD8\xFFsynthetic"[..], (422, "unreadable")),
+            (b"GIF89a synthetic", (415, "photo_type")),
+            (b"", (422, "empty")),
+        ] {
+            let sent = upload(&rig, &theirs, "business_certificate", file.to_vec()).await?;
+            assert_eq!(refused(&sent), says);
+        }
         assert_eq!(
             refused(&upload(&rig, &theirs, "other", photo(8)?).await?),
             (422, "kind")
@@ -1039,7 +1077,7 @@ async fn a_token_from_before_opens_no_paper_of_one_suspended_or_gone() -> TestRe
 async fn saw(pool: &PgPool, action: &str, ago: &str, members: usize) -> TestResult {
     let whose: Vec<Uuid> = std::iter::repeat_with(Uuid::now_v7).take(members).collect();
     sqlx::query(
-        "SELECT audit.append($1, now() - $2::interval, 'member', $1::text, $3, 'access', 'unlinked', NULL, 'staff:staff-1', \
+        "SELECT audit.append($1, now() - $2::interval, 'member', $1::text, $3, 'access', 'staff', NULL, 'staff-1', \
          NULL, true, NULL, 'member', 'synthetic', NULL, $4, NULL, NULL, NULL, 'succeeded', NULL, NULL)",
     )
     .bind(Uuid::now_v7())
@@ -1063,9 +1101,9 @@ async fn a_staff_member_who_sees_more_members_than_work_shows_is_told_of_once_an
             papers.push(rows::paper(&rig.admin, whose, "business_certificate", None).await?);
         }
         // 59 opened this hour and 299 seen this day, the names of a list and those of hours ago among them.
-        saw(&rig.state.pool, "staff.claim_view", "1 minute", 59).await?;
+        saw(&rig.state.pool, "staff.read", "1 minute", 59).await?;
         saw(&rig.state.pool, "staff.document_view", "2 hours", 120).await?;
-        saw(&rig.state.pool, "staff.documents_read", "1 minute", 120).await?;
+        saw(&rig.state.pool, "staff.list", "1 minute", 120).await?;
         saw(&rig.state.pool, "staff.document_view", "25 hours", 120).await?;
         let none: [Value; 0] = [];
         let told = [

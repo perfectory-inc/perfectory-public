@@ -85,7 +85,7 @@ async fn paint_in(
     }
     let paper: Option<(Uuid, String, i16)> = sqlx::query_as(
         "SELECT d.member_id, d.object_key, r.pages FROM member.document d \
-         JOIN member.member_current v ON v.member_id = d.member_id AND v.left_at IS NULL \
+         JOIN member.member v ON v.member_id = d.member_id AND v.left_at IS NULL \
          JOIN LATERAL (SELECT pages FROM member.document_reading \
               WHERE document_id = d.document_id AND finished_at IS NOT NULL \
               ORDER BY finished_at DESC, reading_id DESC LIMIT 1) r ON r.pages > 0 \

@@ -38,13 +38,14 @@ use foundation_member_api::{
     import_logins::{OldLogin, Password},
     nts::{Asked, BusinessRegistry, BusinessStatus, Registered},
     organization::Kind,
-    papers::Area,
+    papers::{Area, Takes},
+    schema,
     vault::{found_by, Vault},
 };
 use serde_json::json;
 use shared::{
     claims, papers,
-    rows::{load, organization, publish, roster_office, tax_office_says, third_party},
+    rows::{self, load, organization, publish, roster_office, tax_office_says, third_party},
     service::{person as verified_person, NoLogins, Rig, TaxOffice},
     MemoryLedger, MemoryPapers, Reads, Sheet,
 };
@@ -68,7 +69,7 @@ impl Vault for TestVault {
         Ok(sealed)
     }
 
-    async fn open(
+    async fn unseal(
         &self,
         member_id: Uuid,
         column: &str,
@@ -388,7 +389,7 @@ async fn an_old_member_is_imported_once_and_follows_the_copy() -> TestResult {
         assert_eq!(report, Report { merged: 0, ..counted(0, 0, 3, 1, 3) });
         let report = import::import(&importer, &vault, &directory, &ledger, &members).await?;
         assert_eq!(report, Report { merged: 0, ..counted(0, 0, 3, 0, 3) }, "a leaving is recorded once");
-        let member_id: Uuid = sqlx::query_scalar("SELECT member_id FROM member.member_current WHERE left_at IS NOT NULL")
+        let member_id: Uuid = sqlx::query_scalar("SELECT member_id FROM member.member WHERE left_at IS NOT NULL")
             .fetch_one(&admin)
             .await?;
         assert_eq!(ledger.steps(member_id), [Step::Left], "the ledger first, once");
@@ -422,6 +423,7 @@ async fn an_old_member_is_imported_once_and_follows_the_copy() -> TestResult {
         assert!(come_back(&login(&admin, "foundation_member").await?, &ledger, member_id).await?);
         assert_eq!(import::import(&importer, &vault, &directory, &ledger, &members).await?.left, 0);
         assert_eq!(ledger.steps(member_id), [Step::Left, Step::Returned]);
+        assert_eq!(rows::not_the_newest(&admin).await?, 0);
         Ok(())
     })
     .await
@@ -551,7 +553,8 @@ async fn an_old_members_documents_are_kept_painted_once() -> TestResult {
         ];
         let store = Arc::new(MemoryPapers::default());
         let papers = papers(store.clone(), Arc::new(Reads(vec![certificate, license])));
-        let tools = Tools { papers: &papers, vault: &TestVault, pages: 3 };
+        let takes = Takes::of(&schema()?, "paper_upload")?;
+        let tools = Tools { papers: &papers, vault: &TestVault, pages: 3, takes: &takes };
         let mut report = Report::default();
         import_documents(&importer, &tools, &old, &folders(), &documents, &mut report).await?;
         assert_eq!((report.documents, report.numbers_painted, report.waiting_for_staff), (2, 1, 0));
@@ -716,10 +719,12 @@ async fn an_imported_certificate_raises_its_membership_only_when_the_tax_office_
         }
         let store = Arc::new(MemoryPapers::default());
         let papers = papers(store.clone(), Arc::new(Reads(sheets)));
+        let takes = Takes::of(&schema()?, "paper_upload")?;
         let tools = Tools {
             papers: &papers,
             vault: &TestVault,
             pages: 3,
+            takes: &takes,
         };
         let mut all = Report::default();
         import_documents(
@@ -836,10 +841,12 @@ async fn an_old_corporations_numbers_are_one_business_and_a_branchs_own_manager_
             });
         }
         let papers = papers(Arc::new(MemoryPapers::default()), Arc::new(Reads(sheets)));
+        let takes = Takes::of(&schema()?, "paper_upload")?;
         let tools = Tools {
             papers: &papers,
             vault: &TestVault,
             pages: 3,
+            takes: &takes,
         };
         let files = TestOldFiles(files);
         let mut report = Report::default();
@@ -1318,8 +1325,8 @@ async fn the_import_ends_the_requests_of_its_own_leaving_member_and_no_others() 
             // The request has its member's id.
             sqlx::query(
                 "INSERT INTO member.deal_request \
-                     (request_id, member_id, version, purpose, conditions, status, notice_version, terms_id, idempotency_key) \
-                 VALUES ($1, $1, 1, 'own_use', '{}', 'received', 1, 'third-party-1', $1)",
+                     (request_id, member_id, version, purpose, conditions, status, notice_version, terms_id) \
+                 VALUES ($1, $1, 1, 'own_use', '{}', 'received', 1, 'third-party-1')",
             )
             .bind(member_id)
             .execute(&admin)

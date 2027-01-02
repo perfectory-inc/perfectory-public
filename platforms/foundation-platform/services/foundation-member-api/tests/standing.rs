@@ -262,6 +262,15 @@ async fn the_roster_and_the_tax_office_end_the_memberships_they_no_longer_bear_o
             4
         );
 
+        let told: Vec<(String, i64)> = sqlx::query_as(
+            "SELECT target_kind || ' ' || (detail->>'place'), count(*) FROM member.notification \
+             WHERE kind = 'membership_changed' GROUP BY 1 ORDER BY 1",
+        )
+        .fetch_all(&admin)
+        .await?;
+        let told: Vec<(&str, i64)> = told.iter().map(|(what, count)| (what.as_str(), *count)).collect();
+        assert_eq!(told, [("brokerage closed", 1), ("business broker_office", 1), ("business closed", 2)]);
+
         // An office the roster holds paused keeps its members, and lists nothing.
         let halted = [resting_office, stopped_office, left_out, never_held, suspended];
         let asked = [&halted[..], &[open_office, open][..]].concat();
@@ -445,6 +454,51 @@ async fn a_business_stands_while_one_of_its_workplaces_does() -> TestResult {
         .fetch_all(&admin)
         .await?;
         assert_eq!(told, [rest_paused.to_string()]);
+        Ok(())
+    })
+    .await
+}
+
+/// [`TestTaxOffice`], which does not answer of a batch with `9999800001` in it.
+struct HalfTaxOffice;
+
+#[async_trait]
+impl BusinessStatus for HalfTaxOffice {
+    async fn status(&self, business_no: &str) -> anyhow::Result<Registered> {
+        anyhow::ensure!(
+            business_no != "9999800001",
+            "the tax office asked to slow down"
+        );
+        TestTaxOffice.status(business_no).await
+    }
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_batch_the_tax_office_does_not_answer_holds_back_no_other_and_fails_the_run() -> TestResult
+{
+    run_in_production_database("member_standing_half", |admin| async move {
+        let runner = login(&admin, "foundation_member").await?;
+        roster_office(&admin, load(&admin).await?, "99999-2026-00001", "영업중").await?;
+        let unanswered =
+            business_member(&admin, "9999800001", member(&admin).await?, "nts").await?;
+        sqlx::query(
+            "INSERT INTO member.workplace (registration_number, organization_id) \
+             SELECT (9999800000 + n)::text, $1 FROM generate_series(2, 100) n",
+        )
+        .bind(unanswered)
+        .execute(&admin)
+        .await?;
+        let closed = business_member(&admin, "9999900003", member(&admin).await?, "nts").await?;
+        let queries = Queries::from_contract(&schema()?)?;
+        let failed = check(&runner, &HalfTaxOffice, &queries).await;
+        assert!(failed.is_err_and(|error| error.to_string().contains("slow down")));
+        let held: Vec<Uuid> =
+            sqlx::query_scalar("SELECT organization_id FROM member.membership_current")
+                .fetch_all(&admin)
+                .await?;
+        assert_eq!(held, [unanswered]);
+        assert_eq!(stands(&runner, &[closed]).await?[&closed], "closed");
         Ok(())
     })
     .await

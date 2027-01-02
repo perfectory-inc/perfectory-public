@@ -1,0 +1,27 @@
+# What Zitadel tells of its own sign-in pages goes to the member service's one route for it, and nothing else goes anywhere
+# (contract identity.hosted_sign_in). Run beside each Zitadel, on an address of that task alone.
+{
+	admin off
+	auto_https off
+	persist_config off
+}
+
+http://{$ADDRESS}:{$PORT} {
+	bind {$ADDRESS}
+	handle /internal/hosted-sign-in {
+		reverse_proxy {$MEMBER_API} {
+			# A copy that has just gone is asked at another address.
+			lb_try_duration 2s
+			transport http {
+				dial_timeout 1s
+				response_header_timeout {$WITHIN}
+			}
+		}
+	}
+	handle /healthz {
+		respond 204
+	}
+	handle {
+		respond 404
+	}
+}

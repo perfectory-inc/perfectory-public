@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError, DawneerClient, loadSession, NotSignedIn, type Fetch, type SessionInfo } from "./client";
 
-const SESSION: SessionInfo = { sub: "1", name: "Synthetic", email: "s@example.test", roles: [], csrf: "csrf-value", gongzzang: "https://site.example.test", photos: "https://api.example.test", ends_in_seconds: 1800 };
+const SESSION: SessionInfo = { sub: "1", name: "Synthetic", email: "s@example.test", roles: [], can: [], csrf: "csrf-value", gongzzang: "https://site.example.test", photos: "https://api.example.test", ends_in_seconds: 1800 };
 const ITEM = "00000000-0000-5000-8000-000000000001";
 
 function recording(status = 200, body: unknown = {}) {
@@ -34,6 +34,18 @@ describe("DawneerClient", () => {
       "/api/documents/industrial-complexes/index/current.json",
       "/api/documents/industrial-complexes/profile/x.json",
     ]);
+  });
+
+  it("reads every page of a member's documents", async () => {
+    const asked: string[] = [];
+    const pages = [{ items: ["newest"], next_page_token: ITEM }, { items: ["oldest"], next_page_token: null }];
+    const client = new DawneerClient(SESSION, async (url) => {
+      asked.push(String(url));
+      return Response.json(pages.shift());
+    });
+    expect(await client.staffMemberDocuments(ITEM)).toEqual(["newest", "oldest"]);
+    const list = `/api/member/staff/members/${ITEM}/documents`;
+    expect(asked).toEqual([list, `${list}?page_token=${ITEM}`]);
   });
 
   it("reads the data catalog through its own relay", async () => {
@@ -90,7 +102,7 @@ describe("DawneerClient", () => {
     expect(calls).toHaveLength(3);
   });
 
-  it("a dry run carries no idempotency key and stores nothing", async () => {
+  it("a dry run says it is one", async () => {
     const { calls, fetchImpl } = recording(200, { disposition: "dry_run_passed", requires_approval: true });
     const result = await new DawneerClient(SESSION, fetchImpl).dryRun(ITEM, {
       outcome: "unsure",
@@ -98,7 +110,6 @@ describe("DawneerClient", () => {
       evidence_etag: "e".repeat(64),
     });
     expect(calls[0]?.url.endsWith("/decisions?dry_run=true")).toBe(true);
-    expect(new Headers(calls[0]?.init.headers).get("idempotency-key")).toBeNull();
     expect(result.requires_approval).toBe(true);
   });
 
@@ -110,7 +121,7 @@ describe("DawneerClient", () => {
     await expect(refused).rejects.toMatchObject({ status: 409, message: "the evidence changed since it was read" });
   });
 
-  it("sends a reason written on several lines as the one line the identity service takes", async () => {
+  it("sends a reason written on several lines as the one line the staff service takes", async () => {
     const { fetchImpl, calls } = recording(200, {});
     await new DawneerClient(SESSION, fetchImpl).renameStaff("1", "보기", " 잘못 적음\n다시 확인함 ");
     expect(JSON.parse(String(calls[0]?.init.body))).toEqual({ name: "보기", reason: "잘못 적음 다시 확인함" });

@@ -22,9 +22,12 @@ use chrono::{DateTime, TimeDelta, Utc};
 use foundation_shared_kernel::settings::non_blank;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use service_shell::audit::{record, By, Event};
-use service_shell::{Caller, MemberEvenSuspended, Problem};
-use sqlx::{postgres::PgPoolOptions, PgConnection, PgPool};
+use service_shell::{
+    audit::{record, By, Event},
+    commit, commit_so_far,
+};
+use service_shell::{Caller, Joined, Problem};
+use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::{
@@ -283,7 +286,7 @@ pub(crate) async fn leave_in(
 )]
 pub(crate) async fn leave(
     State(state): State<AppState>,
-    caller: Caller<MemberEvenSuspended>,
+    caller: Caller<Joined>,
 ) -> Answer<StatusCode> {
     left(&state.pool, state.ledger.as_ref(), caller.member_id)
         .await
@@ -313,7 +316,7 @@ pub async fn left(
         )
         .await?;
     }
-    Ok(tx.commit().await?)
+    Ok(commit_so_far(tx).await?)
 }
 
 /// Brings `member_id`, who left, back as they were, with its audit event `member.rejoin`. Whether they are here now:
@@ -359,7 +362,7 @@ pub async fn come_back(
         )
         .await?;
     }
-    tx.commit().await?;
+    commit_so_far(tx).await?;
     Ok(true)
 }
 
@@ -402,34 +405,36 @@ pub struct EraseSettings {
 ///
 /// Each ends once its days (`$1`) are past: the rejoin checks by when the member left, the consents of a member who is
 /// gone once their leaving is that old (one who came back keeps theirs), the sign-ins and sign-outs by their own time,
-/// whoever left, the reports of messages by their decision, or by their filing when none was made, and the papers
+/// whoever left, the reports of messages by their decision, or by their filing when none was made, what staff said of a
+/// mail by when the mail came, for its bucket deletes it then, and the papers
 /// ([`PAPERS`]: what this statement names, each with its file) of listings and business claims once every listing they
 /// are on has been closed that long and every claim naming them was decided that long ago (the claim and its decisions
 /// stay, naming the paper by id).
-pub const EXPIRIES: [(&str, &str); 5] = [
+pub const EXPIRIES: [(&str, &str); 6] = [
     (
         "rejoin_check",
         "DELETE FROM member.left_identity WHERE left_at < now() - make_interval(days => $1)",
     ),
     (
         "consent_record",
-        "DELETE FROM member.consent WHERE member_id IN (SELECT member_id FROM \
-         (SELECT DISTINCT ON (member_id) member_id, left_at FROM member.member_version \
-          ORDER BY member_id, version DESC) newest WHERE left_at < now() - make_interval(days => $1))",
+        "DELETE FROM member.consent WHERE member_id IN \
+         (SELECT member_id FROM member.member WHERE left_at < now() - make_interval(days => $1))",
     ),
     (
         "ownership_document",
-        "SELECT d.document_id, d.member_id, d.object_key FROM member.document d \
-         WHERE (EXISTS (SELECT 1 FROM member.listing_document l WHERE l.document_id = d.document_id) \
-             OR EXISTS (SELECT 1 FROM member.claim c \
-                 WHERE d.document_id IN (c.power_of_attorney_id, c.seal_certificate_id))) \
+        // Each table is read once: a claim's papers are looked for by theirs, never the claims once for each paper.
+        "WITH brought AS (SELECT p.document_id, c.claim_id, c.state FROM member.claim c \
+             CROSS JOIN LATERAL (VALUES (c.power_of_attorney_id), (c.seal_certificate_id)) p (document_id) \
+             WHERE p.document_id IS NOT NULL) \
+         SELECT d.document_id, d.member_id, d.object_key FROM member.document d \
+         WHERE (d.document_id IN (SELECT l.document_id FROM member.listing_document l) \
+             OR d.document_id IN (SELECT b.document_id FROM brought b)) \
          AND NOT EXISTS (SELECT 1 FROM member.listing_document l JOIN listing.listing_of o USING (listing_id) \
              WHERE l.document_id = d.document_id \
              AND (o.closed_at IS NULL OR o.closed_at >= now() - make_interval(days => $1))) \
-         AND NOT EXISTS (SELECT 1 FROM member.claim c \
-             WHERE d.document_id IN (c.power_of_attorney_id, c.seal_certificate_id) \
-             AND (c.state NOT IN ('joined', 'refused') OR EXISTS (SELECT 1 FROM member.claim_decision r \
-                 WHERE r.claim_id = c.claim_id AND r.recorded_at >= now() - make_interval(days => $1))))",
+         AND NOT EXISTS (SELECT 1 FROM brought b WHERE b.document_id = d.document_id \
+             AND (b.state NOT IN ('joined', 'refused') OR EXISTS (SELECT 1 FROM member.claim_decision r \
+                 WHERE r.claim_id = b.claim_id AND r.recorded_at >= now() - make_interval(days => $1))))",
     ),
     (
         "access_record",
@@ -440,6 +445,10 @@ pub const EXPIRIES: [(&str, &str); 5] = [
         "DELETE FROM member.conversation_report r WHERE coalesce((SELECT d.decided_at \
              FROM member.conversation_report_decision d WHERE d.report_id = r.report_id), r.reported_at) \
              < now() - make_interval(days => $1)",
+    ),
+    (
+        "dispute_record",
+        "DELETE FROM member.inquiry_done WHERE received_at < now() - make_interval(days => $1)",
     ),
 ];
 
@@ -511,8 +520,7 @@ const LEFT_WAITING: &str = concat!(
     "SELECT DISTINCT d.member_id FROM member.document d WHERE ",
     waits_for!(),
     " IS NOT NULL \
-     AND (SELECT v.left_at FROM member.member_version v WHERE v.member_id = d.member_id \
-          ORDER BY v.version DESC LIMIT 1) IS NOT NULL"
+     AND EXISTS (SELECT FROM member.member m WHERE m.member_id = d.member_id AND m.left_at IS NOT NULL)"
 );
 
 /// Deletes `object_key` of `member_id`, or with none all their papers, wherever they are.
@@ -553,7 +561,7 @@ async fn end_papers(
                 .execute(&mut *tx)
                 .await?;
         }
-        tx.commit().await?;
+        commit(tx).await?;
         ended += 1;
     }
     Ok(ended)
@@ -792,7 +800,7 @@ async fn settle_one(
             return Ok(json!({ "skipped": "unknown" }));
         }
         let restored = restore(&mut tx, member_id, false).await?;
-        tx.commit().await?;
+        commit(tx).await?;
         return Ok(json!({ "returned": true, "restored": restored }));
     }
     let order = terms
@@ -826,7 +834,7 @@ async fn settle_one(
     } else {
         json!({ "skipped": "unknown" })
     };
-    tx.commit().await?;
+    commit(tx).await?;
     stores.keys.shred(member_id).await?;
     end_paper(stores.papers, member_id, None).await?;
     Ok(line)
@@ -848,7 +856,7 @@ async fn hold(
     .bind(at_once)
     .fetch_all(&mut *tx)
     .await?;
-    tx.commit().await?;
+    commit(tx).await?;
     let ended = end_papers(stores.pool, stores.papers, past).await?;
     Ok(json!({ "waiting": true, "restored": restored, "papers": ended }))
 }
@@ -883,7 +891,8 @@ async fn erase_rows(
     Ok(deleted)
 }
 
-/// Ends each kept kind past its days in `keep` ([`EXPIRIES`]) and the papers nobody needs, whoever left.
+/// Ends each kept kind past its days in `keep` ([`EXPIRIES`]), the papers nobody needs and the notifications no one is
+/// shown, whoever left.
 ///
 /// # Errors
 /// `keep` is not exactly [`EXPIRIES`]' kinds, the store refuses a read or a write, or a paper is not deleted.
@@ -931,6 +940,10 @@ pub async fn end_past(
         .execute(pool)
         .await
         .context("deleting the counts of wrong passwords")?;
+    sqlx::query(crate::inbox::PAST)
+        .execute(pool)
+        .await
+        .context("deleting the notifications of over a year ago")?;
     Ok(())
 }
 
@@ -941,12 +954,8 @@ pub async fn end_past(
 pub async fn run(settings: &EraseSettings) -> anyhow::Result<Vec<Value>> {
     // Refused before anyone is erased.
     expiries(&settings.keep)?;
-    let pool = PgPoolOptions::new()
-        // One member's transaction at a time, inside a run's share of the connection budget.
-        .max_connections(1)
-        .connect(&settings.database_url)
-        .await
-        .context("the member store does not connect")?;
+    // One member's transaction at a time, inside a run's share of the connection budget.
+    let pool = service_shell::store(&settings.database_url, 1).await?;
     let papers = S3Papers::new(&settings.papers).await?;
     let stores = Stores {
         pool: &pool,
@@ -997,6 +1006,7 @@ mod tests {
                 ("consent_record", 1095),
                 ("ownership_document", 30),
                 ("access_record", 730),
+                ("dispute_record", 1095),
                 ("dispute_record", 1095)
             ])
         );

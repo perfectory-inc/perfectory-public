@@ -13,9 +13,8 @@ use axum::{
 };
 use image::{imageops::FilterType, DynamicImage};
 use serde::{Deserialize, Serialize};
-use serde_json::json;
 use service_shell::{
-    Bytes, Caller, Json, Member, MemberEvenSuspended, Path, Problem, Query, Staff,
+    request::met, Bytes, Caller, Json, Member, MemberEvenSuspended, Path, Problem, Query, Staff,
 };
 use sqlx::PgConnection;
 use utoipa::{IntoParams, ToSchema};
@@ -26,7 +25,6 @@ use crate::{
     contract,
     papers::{open, Area},
     refusal::Reason,
-    staff::looked,
     Answer, AppState,
 };
 
@@ -111,7 +109,7 @@ async fn keep(
     if file.is_empty() {
         return Err(Reason::PhotoEmpty.into());
     }
-    if file.starts_with(b"%PDF-") {
+    if state.queries.photo_upload.media_type(file).is_none() {
         return Err(Reason::NotAPhoto.into());
     }
     let opened = state.papers.opener.open(file, 1, OPENS_WITHIN).await;
@@ -215,8 +213,7 @@ pub(super) async fn sent(
     Ok(())
 }
 
-/// The photo `photo_id` of `conversation_id`, once sent, as `reader` sees it. Staff's look at a large one is on record, as
-/// their reading of the messages with the small ones is.
+/// The photo `photo_id` of `conversation_id`, once sent, as `reader` sees it.
 async fn picture(
     state: &AppState,
     reader: Reader<'_>,
@@ -239,18 +236,7 @@ async fn picture(
     .fetch_optional(&mut *reads)
     .await?;
     drop(reads);
-    let picture = file(state, owner, photo_id, size).await?;
-    if let (Reader::Staff(staff), PhotoSize::Large) = (reader, size) {
-        looked(
-            &state.pool,
-            &staff.staff_id,
-            "staff.conversation_read",
-            &conversation_id.to_string(),
-            &json!({ "member_id": owner, "photo_id": photo_id }),
-        )
-        .await?;
-    }
-    Ok(picture)
+    file(state, owner, photo_id, size).await
 }
 
 /// The file of the photo `photo_id`, under `owner`, when there is one for who asks.
@@ -261,6 +247,7 @@ pub(super) async fn file(
     size: PhotoSize,
 ) -> Answer<([(HeaderName, &'static str); 1], Vec<u8>)> {
     let owner = owner.ok_or(Reason::NoSuchPhoto)?;
+    met(owner);
     let picture = state
         .papers
         .store

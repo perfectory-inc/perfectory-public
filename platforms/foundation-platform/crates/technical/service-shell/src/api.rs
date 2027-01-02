@@ -1,32 +1,73 @@
 //! A service's routes: each with its door, and the document they publish.
 
-use std::{convert::Infallible, marker::PhantomData, sync::Arc, time::Duration};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    convert::Infallible,
+    marker::PhantomData,
+    sync::Arc,
+    time::Duration,
+};
 
-use anyhow::bail;
+use anyhow::{bail, ensure, Context as _};
 use axum::{
-    extract::Request,
-    http::StatusCode,
+    body::{to_bytes, Body},
+    extract::{FromRequestParts as _, MatchedPath, RawPathParams, Request},
+    http::{header::CONTENT_TYPE, request::Parts, StatusCode},
     middleware::{from_fn, Next},
     response::{IntoResponse as _, Response},
     routing::MethodRouter,
     Router,
 };
+use foundation_shared_kernel::staff_address;
+use serde_json::{json, Map, Value};
 use utoipa::{
     openapi::{
         path::Operation,
         security::{HttpAuthScheme, HttpBuilder, SecurityRequirement, SecurityScheme},
-        ContentBuilder, OpenApi, Ref, RefOr, ResponseBuilder,
+        server::ServerBuilder,
+        ContentBuilder, OpenApi, Ref, RefOr, ResponseBuilder, Server,
     },
     PartialSchema as _, ToSchema as _,
 };
 use utoipa_axum::router::{OpenApiRouter, UtoipaMethodRouter};
+use uuid::Uuid;
 
 use crate::{
     access::{Caller, Door, Identities},
+    audit::Look,
+    once,
     problem::Problem,
-    request::Who,
+    request::{those_met, Who},
     run::Limits,
 };
+
+/// Where the routes of a document are called. Every document says it.
+#[derive(Clone, Copy, Debug)]
+pub enum At {
+    /// The API platform's one public address.
+    Edge,
+    /// Beside the staff console, which alone calls them and knows the address from its settings.
+    Console,
+}
+
+impl At {
+    /// As a document's `servers` says it.
+    #[must_use]
+    pub fn server(self) -> Server {
+        // The address is the contract's (`api_edge.hostname`); orchestration/tests/test_api_edge_worker.py holds them equal.
+        let (url, says) = match self {
+            Self::Edge => ("https://api.perfectory.io", "공개 주소."),
+            Self::Console => (
+                "/",
+                "공개 주소가 없다. 직원 콘솔만 자기 설정의 주소로 부른다.",
+            ),
+        };
+        ServerBuilder::new()
+            .url(url)
+            .description(Some(says))
+            .build()
+    }
+}
 
 /// The state of a handler behind the door `D`: the service's own state `S`. Its type holds the door, so a handler that
 /// takes another door's caller does not fit the route.
@@ -55,7 +96,14 @@ impl<D, S> Behind<D, S> {
     }
 }
 
-type Bind<S> = Box<dyn FnOnce(&S, &Arc<Identities>, Duration) -> anyhow::Result<MethodRouter>>;
+type Bind<S> = Box<dyn FnOnce(&S, &Arc<Known>, Duration) -> anyhow::Result<MethodRouter>>;
+
+/// What every gate of a service knows.
+struct Known {
+    identities: Identities,
+    /// What the service's addresses name ids of: `member_id`, `claim_id`.
+    things: BTreeSet<String>,
+}
 
 /// A service's routes and their document. Made without the service's state, so the document is written without a
 /// database.
@@ -103,7 +151,12 @@ impl<S: Clone + Send + Sync + 'static> Api<S> {
         door: D,
         (schemas, mut paths, methods): UtoipaMethodRouter<Behind<D, S>>,
     ) -> Self {
+        let mut writes = false;
         for item in paths.paths.values_mut() {
+            if let Some(post) = &mut item.post {
+                writes = true;
+                once::describe(post);
+            }
             for operation in [
                 &mut item.get,
                 &mut item.post,
@@ -126,12 +179,16 @@ impl<S: Clone + Send + Sync + 'static> Api<S> {
                 .routes((schemas, paths, MethodRouter::<(), Infallible>::new()));
         self.routes.push((
             served,
-            Box::new(move |state, identities, usual| {
-                door.ready(identities)?;
-                let identities = identities.clone();
+            Box::new(move |state, known, usual| {
+                door.ready(&known.identities)?;
+                ensure!(
+                    !writes || known.identities.answers.is_some(),
+                    "a service that is asked to do things keeps its answers"
+                );
+                let known = known.clone();
                 let gate = from_fn(move |request: Request, next: Next| {
-                    let (door, identities) = (door.clone(), identities.clone());
-                    async move { admitted(&door, &identities, request, next).await }
+                    let (door, known) = (door.clone(), known.clone());
+                    async move { admitted(&door, &known, request, next).await }
                 });
                 let limit = limit.unwrap_or(usual);
                 let timer = from_fn(move |request: Request, next: Next| async move {
@@ -146,10 +203,20 @@ impl<S: Clone + Send + Sync + 'static> Api<S> {
         self
     }
 
-    /// The document of the routes: their operations with each door's security, and [`Problem`] as every other answer.
+    /// These routes and `other`'s as one service. The document stays that of these: a service that publishes several
+    /// writes each from its own routes.
     #[must_use]
-    pub fn openapi(&self) -> OpenApi {
+    pub fn beside(mut self, other: Self) -> Self {
+        self.routes.extend(other.routes);
+        self
+    }
+
+    /// The document of the routes, called `at`: their operations with each door's security, and [`Problem`] as every
+    /// other answer.
+    #[must_use]
+    pub fn openapi(&self, at: At) -> OpenApi {
         let mut document = self.document.get_openapi().clone();
+        document.servers = Some(vec![at.server()]);
         let components = document.components.get_or_insert_with(Default::default);
         components
             .schemas
@@ -192,20 +259,30 @@ impl<S: Clone + Send + Sync + 'static> Api<S> {
         identities: Identities,
         limits: Limits,
     ) -> anyhow::Result<Router> {
-        let identities = Arc::new(identities);
+        let paths = self.routes.iter().flat_map(|(served, _)| served);
+        let things = paths.flat_map(|path| named(path)).collect();
+        let known = Arc::new(Known { identities, things });
         let mut router = Router::new();
         for (served, bind) in self.routes {
             let [path] = served.as_slice() else {
                 // It would serve every method of both at each.
                 bail!("one `routes!` holds the methods of one path, not of {served:?}");
             };
-            router = router.route(path, bind(state, &identities, limits.answer_within)?);
+            router = router.route(path, bind(state, &known, limits.answer_within)?);
         }
         Ok(crate::run::wrapped(router, limits))
     }
 }
 
-/// `operation` as its door makes it: the security it asks, why it is public, and the shape of its refusals.
+/// What the template `path` names ids of.
+fn named(path: &str) -> impl Iterator<Item = String> + '_ {
+    path.split('/')
+        .filter_map(|part| part.strip_prefix('{')?.strip_suffix('}'))
+        .map(str::to_owned)
+}
+
+/// `operation` as its door makes it: the security it asks, why it is public or keeps no look, and the shape of its
+/// refusals.
 fn describe<D: Door>(operation: &mut Operation, door: &D) {
     let asked = door
         .security()
@@ -213,11 +290,16 @@ fn describe<D: Door>(operation: &mut Operation, door: &D) {
     // The empty requirement is met by a caller who names no one.
     let no_one = (asked.is_none() || door.or_no_one()).then(SecurityRequirement::default);
     operation.security = Some(no_one.into_iter().chain(asked).collect());
-    if let Some(because) = door.because() {
-        operation
-            .extensions
-            .get_or_insert_with(Default::default)
-            .insert("x-public-because".to_owned(), because.into());
+    for (name, because) in [
+        ("x-public-because", door.because()),
+        ("x-unrecorded-because", door.why_unrecorded()),
+    ] {
+        if let Some(because) = because {
+            operation
+                .extensions
+                .get_or_insert_with(Default::default)
+                .insert(name.to_owned(), because.into());
+        }
     }
     let refusal = ResponseBuilder::new()
         .description("거절이나 실패. `code` 로 가른다.")
@@ -236,24 +318,103 @@ fn describe<D: Door>(operation: &mut Operation, door: &D) {
 }
 
 /// The door's answer: the handler's, called with the caller, or the refusal.
-async fn admitted<D: Door>(
-    door: &D,
-    identities: &Identities,
-    request: Request,
-    next: Next,
-) -> Response {
+async fn admitted<D: Door>(door: &D, known: &Known, request: Request, next: Next) -> Response {
     let (mut parts, body) = request.into_parts();
-    let who = match door.admit(&parts, identities).await {
+    let who = match door.admit(&parts, &known.identities).await {
         Ok(who) => who,
         Err(refusal) => return refusal.into_response(),
     };
     let name = D::name(&who);
+    let look = match door.looker(&who) {
+        Some(staff) => match asked(staff, &mut parts).await {
+            Ok(look) => Some(look),
+            Err(error) => return Problem::from(error).into_response(),
+        },
+        None => None,
+    };
     parts.extensions.insert(Caller::<D>::new(who));
-    let mut response = next.run(Request::from_parts(parts, body)).await;
+    let request = Request::from_parts(parts, body);
+    let answers = known.identities.answers.as_ref();
+    let mut response = once::answered(name.as_deref(), answers, request, next).await;
+    if let Some(look) = look {
+        response = kept(look, known, response)
+            .await
+            .unwrap_or_else(|error| Problem::from(error).into_response());
+    }
     if let Some(name) = name {
         response.extensions_mut().insert(Who(name));
     }
     response
+}
+
+/// What `staff` ask for, before they are answered.
+async fn asked(staff: String, parts: &mut Parts) -> anyhow::Result<Look> {
+    let path = RawPathParams::from_request_parts(parts, &())
+        .await
+        .context("the ids of an address")?
+        .iter()
+        .map(|(name, id)| (name.to_owned(), id.to_owned()))
+        .collect::<Vec<_>>();
+    let template = parts.extensions.get::<MatchedPath>();
+    let template = template.context("a request without its route")?.as_str();
+    Ok(Look {
+        route: format!("{} {template}", parts.method),
+        staff,
+        members: path
+            .iter()
+            .filter(|(name, _)| name == "member_id")
+            .filter_map(|(_, id)| Uuid::parse_str(id).ok())
+            .collect(),
+        path,
+        seen: Map::new(),
+    })
+}
+
+/// `response`, once `look` at it is on record. A refusal shows nothing, and an act on record says enough of itself, unless
+/// members' values were opened for it.
+async fn kept(mut look: Look, known: &Known, response: Response) -> anyhow::Result<Response> {
+    let met = those_met();
+    if !response.status().is_success() || (staff_address::wrote() && met.is_empty()) {
+        return Ok(response);
+    }
+    let (head, mut body) = response.into_parts();
+    let kind = head.headers.get(CONTENT_TYPE);
+    if kind.is_some_and(|kind| kind.as_bytes().starts_with(b"application/json")) {
+        // The handler held it whole already.
+        let answer = to_bytes(body, usize::MAX).await?;
+        look.seen = rows(&serde_json::from_slice(&answer)?, &known.things);
+        body = Body::from(answer);
+    }
+    look.members.extend(met);
+    let looks = known.identities.looks.as_ref();
+    looks
+        .context("a look with nowhere to keep it")?
+        .keep(&look)
+        .await?;
+    Ok(Response::from_parts(head, body))
+}
+
+/// The ids that the rows of `answer` carry of `things`: of each row itself (`listing_id`, or in its `listing`), not of
+/// what else is inside it.
+fn rows(answer: &Value, things: &BTreeSet<String>) -> Map<String, Value> {
+    let lists: Vec<&Vec<Value>> = match answer {
+        Value::Array(rows) => vec![rows],
+        Value::Object(answer) => answer.values().filter_map(Value::as_array).collect(),
+        _ => Vec::new(),
+    };
+    let mut seen = BTreeMap::<&String, BTreeSet<&str>>::new();
+    for row in lists.into_iter().flatten().filter_map(Value::as_object) {
+        for name in things {
+            let thing = name.strip_suffix("_id").and_then(|thing| row.get(thing));
+            let id = row.get(name).or_else(|| thing?.get(name));
+            if let Some(id) = id.and_then(Value::as_str) {
+                seen.entry(name).or_default().insert(id);
+            }
+        }
+    }
+    seen.into_iter()
+        .map(|(name, ids)| (name.clone(), json!(ids)))
+        .collect()
 }
 
 /// The answer within `limit`, or `504`. The work is dropped where it waits, its transaction rolled back.

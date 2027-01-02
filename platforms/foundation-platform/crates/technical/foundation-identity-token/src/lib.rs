@@ -1,16 +1,18 @@
 //! The platform's one verifier of the identity platform's JWTs:
-//! local Zitadel JWT verification with a bounded JWKS cache, shared by foundation-api (staff and
+//! local Zitadel JWT verification with the issuer's keys read ahead, shared by foundation-api (staff and
 //! service tokens) and the member API (a member's sign-in token).
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::{DateTime, Utc};
+use foundation_shared_kernel::panics::in_background;
 use jsonwebtoken::errors::ErrorKind;
 use jsonwebtoken::jwk::JwkSet;
 use jsonwebtoken::{decode, decode_header, Algorithm, DecodingKey, Validation};
 use reqwest::{Client, Url};
 use serde::Deserialize;
+use tokio::runtime::Handle;
 use tokio::sync::{Mutex, RwLock};
 use tokio::time::Instant;
 
@@ -22,7 +24,7 @@ const ALLOWED_TOKEN_ALGORITHMS: &[Algorithm] = &[
     Algorithm::ES384,
 ];
 // The same two values in every area's verifier (tools/semgrep/rules/one-jwks-verifier.yml).
-const JWKS_CACHE_MAX_AGE: Duration = Duration::from_secs(300);
+const JWKS_READ_AGAIN_AFTER: Duration = Duration::from_secs(300);
 const UNKNOWN_KID_REFRESH_MIN_INTERVAL: Duration = Duration::from_secs(30);
 /// How long after they were read the keys still stand while the issuer does not answer: far past the few minutes a token
 /// lasts, and an end for a key the issuer took back meanwhile.
@@ -59,6 +61,9 @@ impl std::fmt::Display for IdentityTokenVerificationError {
 impl std::error::Error for IdentityTokenVerificationError {}
 
 /// Verifies one issuer's tokens for one audience or more.
+///
+/// It reads the issuer's keys as it is made, and again behind the requests: one waits for the issuer only when its token
+/// names a key that is not held.
 #[derive(Clone)]
 pub struct IdentityTokenVerifier {
     issuer: String,
@@ -80,7 +85,13 @@ struct RefreshState {
 struct JwksCache {
     jwks: JwkSet,
     read_at: DateTime<Utc>,
-    expires_at: DateTime<Utc>,
+}
+
+impl JwksCache {
+    /// Whether the keys still tell who signed.
+    fn stands(&self) -> bool {
+        self.read_at + JWKS_STAND_AT_MOST > Utc::now()
+    }
 }
 
 #[derive(Deserialize)]
@@ -203,7 +214,7 @@ impl IdentityTokenVerifier {
             .timeout(request_timeout)
             .build()
             .map_err(|_| IdentityTokenVerificationError::Infrastructure)?;
-        Ok(Self {
+        let verifier = Self {
             issuer,
             issuer_url,
             audiences,
@@ -212,7 +223,42 @@ impl IdentityTokenVerifier {
             jwks_cache: Arc::new(RwLock::new(None)),
             refresh_gate: Arc::new(Mutex::new(RefreshState::default())),
             unknown_kid_refresh_cooldown,
-        })
+        };
+        // Outside a runtime nothing is served either; the first token then reads the keys.
+        if Handle::try_current().is_ok() {
+            in_background(verifier.clone().keep_read());
+        }
+        Ok(verifier)
+    }
+
+    async fn keep_read(self) {
+        loop {
+            tokio::time::sleep(self.read_ahead().await).await;
+        }
+    }
+
+    /// Reads the keys if it is time to, and says how long until it is again. The ones held stand meanwhile.
+    async fn read_ahead(&self) -> Duration {
+        let _one_at_a_time = self.refresh_gate.lock().await;
+        let read_at = self
+            .jwks_cache
+            .read()
+            .await
+            .as_ref()
+            .map(|held| held.read_at);
+        if let Some(read_at) = read_at {
+            let left = read_at + JWKS_READ_AGAIN_AFTER - Utc::now();
+            if let Some(left) = left.to_std().ok().filter(|left| !left.is_zero()) {
+                return left;
+            }
+        }
+        if let Ok(read) = self.refresh_jwks_cache().await {
+            *self.jwks_cache.write().await = Some(read);
+            JWKS_READ_AGAIN_AFTER
+        } else {
+            tracing::warn!("the issuer's keys could not be read; the ones held stand");
+            self.unknown_kid_refresh_cooldown
+        }
     }
 
     /// The principal kind of a staff or service token.
@@ -330,31 +376,18 @@ impl IdentityTokenVerifier {
                 .is_some_and(|last| last.elapsed() < self.unknown_kid_refresh_cooldown)
         {
             return existing_cache
-                .filter(|cache| cache.expires_at > Utc::now())
+                .filter(JwksCache::stands)
                 .ok_or(IdentityTokenVerificationError::Infrastructure);
         }
 
-        let cache = match self.refresh_jwks_cache().await {
-            Ok(cache) => cache,
-            Err(error) => {
-                let Some(mut known) = existing_cache.filter(|cache| {
-                    !kid_is_unknown && cache.read_at + JWKS_STAND_AT_MOST > Utc::now()
-                }) else {
-                    if kid_is_unknown {
-                        refresh_state.last_unknown_kid_refresh = Some(Instant::now());
-                    }
-                    return Err(error);
-                };
-                // The keys last read stand while the issuer does not answer, and it is asked again as seldom as for an
-                // unknown one.
-                tracing::warn!("the issuer's keys could not be read again; the last ones stand");
-                known.expires_at = Utc::now() + self.unknown_kid_refresh_cooldown;
-                known
-            }
-        };
-        if cache.jwks.find(kid).is_none() {
+        let read = self.refresh_jwks_cache().await;
+        let found = read
+            .as_ref()
+            .map_or(!kid_is_unknown, |read| read.jwks.find(kid).is_some());
+        if !found {
             refresh_state.last_unknown_kid_refresh = Some(Instant::now());
         }
+        let cache = read?;
         *self.jwks_cache.write().await = Some(cache.clone());
         drop(refresh_state);
         Ok(cache)
@@ -365,7 +398,7 @@ impl IdentityTokenVerifier {
             .read()
             .await
             .as_ref()
-            .filter(|cache| cache.expires_at > Utc::now() && cache.jwks.find(kid).is_some())
+            .filter(|cache| cache.stands() && cache.jwks.find(kid).is_some())
             .cloned()
     }
 
@@ -396,13 +429,10 @@ impl IdentityTokenVerifier {
             .json::<JwkSet>()
             .await
             .map_err(|_| IdentityTokenVerificationError::Infrastructure)?;
-        let read_at = Utc::now();
-        let cache = JwksCache {
+        Ok(JwksCache {
             jwks,
-            read_at,
-            expires_at: read_at + JWKS_CACHE_MAX_AGE,
-        };
-        Ok(cache)
+            read_at: Utc::now(),
+        })
     }
 }
 
@@ -436,52 +466,100 @@ fn same_origin(left: &Url, right: &Url) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use foundation_disposable_database::issuer;
+    use wiremock::{matchers::any, Mock, ResponseTemplate};
+
+    use super::*;
+
     #[test]
     fn an_audience_list_is_split_and_a_blank_one_is_none() {
-        assert_eq!(super::audiences("111, 222"), ["111", "222"]);
-        assert_eq!(super::audiences("111"), ["111"]);
-        assert!(super::audiences(" , ").is_empty());
+        assert_eq!(audiences("111, 222"), ["111", "222"]);
+        assert_eq!(audiences("111"), ["111"]);
+        assert!(audiences(" , ").is_empty());
+    }
+
+    type TestResult = Result<(), Box<dyn std::error::Error + Send + Sync>>;
+
+    const SECOND: Duration = Duration::from_secs(1);
+
+    /// Lets `age` pass since the keys were read.
+    async fn aged(verifier: &IdentityTokenVerifier, age: Duration) {
+        if let Some(held) = verifier.jwks_cache.write().await.as_mut() {
+            held.read_at = Utc::now() - age;
+        }
     }
 
     #[tokio::test]
-    async fn the_keys_last_read_stand_while_the_issuer_does_not_answer(
-    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-        let issuer = foundation_disposable_database::issuer::issuer().await;
-        let token =
-            foundation_disposable_database::issuer::token(&issuer.uri(), "ours", "one", &[])?;
-        let second = std::time::Duration::from_secs(1);
-        let verifier = super::IdentityTokenVerifier::new(issuer.uri(), "ours", second, second)?;
-        assert_eq!(verifier.verify_subject(&token).await?, "one");
+    async fn a_request_does_not_wait_for_keys_that_are_due() -> TestResult {
+        let issuer = issuer::issuer().await;
+        let token = issuer::token(&issuer.uri(), "ours", "one", &[])?;
+        let verifier = IdentityTokenVerifier::new(issuer.uri(), "ours", SECOND, 5 * SECOND)?;
+        // They are read before anyone comes.
+        let read = async {
+            while verifier.jwks_cache.read().await.is_none() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        };
+        tokio::time::timeout(5 * SECOND, read).await?;
+
+        // The issuer now takes three seconds, and they are due.
         issuer.reset().await;
-        if let Some(known) = verifier.jwks_cache.write().await.as_mut() {
-            known.expires_at = chrono::Utc::now();
+        let slow = ResponseTemplate::new(503).set_delay(3 * SECOND);
+        Mock::given(any()).respond_with(slow).mount(&issuer).await;
+        aged(&verifier, 2 * JWKS_READ_AGAIN_AFTER).await;
+        let reading = {
+            let verifier = verifier.clone();
+            tokio::spawn(async move { verifier.read_ahead().await })
+        };
+        // The one behind the requests has asked, and holds the gate.
+        while issuer
+            .received_requests()
+            .await
+            .is_none_or(|asked| asked.is_empty())
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
         }
+        let answered = tokio::time::timeout(SECOND, verifier.verify_subject(&token));
+        assert_eq!(answered.await??, "one");
+        // It got none, tries again soon, and the ones held still stand.
+        assert_eq!(reading.await?, UNKNOWN_KID_REFRESH_MIN_INTERVAL);
         assert_eq!(verifier.verify_subject(&token).await?, "one");
-        assert_eq!(verifier.verify_subject(&token).await?, "one");
-        // It was asked once for the two.
-        assert_eq!(
-            issuer.received_requests().await.map(|asked| asked.len()),
-            Some(1)
-        );
-        // An hour after they were read they stand no more.
-        if let Some(known) = verifier.jwks_cache.write().await.as_mut() {
-            known.read_at = chrono::Utc::now() - super::JWKS_STAND_AT_MOST;
-            known.expires_at = known.read_at;
-        }
-        assert_eq!(
-            verifier.verify_subject(&token).await,
-            Err(super::IdentityTokenVerificationError::Infrastructure)
-        );
-        // A new process, which has read none, lets no one in.
-        let fresh = super::IdentityTokenVerifier::new(issuer.uri(), "ours", second, second)?;
-        assert_eq!(
-            fresh.verify_subject(&token).await,
-            Err(super::IdentityTokenVerificationError::Infrastructure)
-        );
         Ok(())
     }
 
-    use super::VerifiedMember;
+    #[tokio::test]
+    async fn keys_are_read_again_when_they_are_due() -> TestResult {
+        let issuer = issuer::issuer().await;
+        let verifier = IdentityTokenVerifier::new(issuer.uri(), "ours", SECOND, SECOND)?;
+        verifier.read_ahead().await;
+        aged(&verifier, JWKS_READ_AGAIN_AFTER).await;
+        // Either this or the one behind the requests, which has just begun, reads them; then no one does.
+        for _ in 0..2 {
+            let left = verifier.read_ahead().await;
+            assert!(left + 60 * SECOND > JWKS_READ_AGAIN_AFTER, "{left:?}");
+        }
+        let asked = issuer.received_requests().await.map(|asked| asked.len());
+        assert_eq!(asked, Some(4));
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn keys_stand_an_hour_while_the_issuer_does_not_answer() -> TestResult {
+        let issuer = issuer::issuer().await;
+        let token = issuer::token(&issuer.uri(), "ours", "one", &[])?;
+        let verifier = IdentityTokenVerifier::new(issuer.uri(), "ours", SECOND, SECOND)?;
+        assert_eq!(verifier.verify_subject(&token).await?, "one");
+        issuer.reset().await;
+        aged(&verifier, Duration::from_mins(59)).await;
+        assert_eq!(verifier.verify_subject(&token).await?, "one");
+        aged(&verifier, JWKS_STAND_AT_MOST).await;
+        let unread = Err(IdentityTokenVerificationError::Infrastructure);
+        assert_eq!(verifier.verify_subject(&token).await, unread);
+        // A new process, which has read none, lets no one in.
+        let fresh = IdentityTokenVerifier::new(issuer.uri(), "ours", SECOND, SECOND)?;
+        assert_eq!(fresh.verify_subject(&token).await, unread);
+        Ok(())
+    }
 
     #[test]
     fn a_member_holds_the_keys_of_the_role_claim_and_none_without_it() -> serde_json::Result<()> {

@@ -1,6 +1,11 @@
 //! Who may call a route: its door, and the caller it let in.
 
-use std::{collections::BTreeMap, future::Future, ops::Deref, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    future::Future,
+    ops::Deref,
+    sync::Arc,
+};
 
 use anyhow::{ensure, Context as _};
 use async_trait::async_trait;
@@ -14,7 +19,7 @@ use foundation_identity_token::{
 use subtle::ConstantTimeEq as _;
 use uuid::Uuid;
 
-use crate::{Behind, Problem};
+use crate::{audit::Looks, once::Answers, Behind, Problem};
 
 /// Verifies one project's sign-in tokens.
 #[async_trait]
@@ -33,11 +38,14 @@ impl Tokens for IdentityTokenVerifier {
     }
 }
 
-/// Whether a member may act now.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+/// Whether a member may act now, as `member.signed_in` says it in the store.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, sqlx::Type)]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
 pub enum Standing {
     /// They may.
     Acting,
+    /// They have yet to verify who they are.
+    Unverified,
     /// Staff suspended them: they see their own data, and may leave.
     Suspended,
     /// They left, and may come back until their data is erased.
@@ -50,6 +58,7 @@ impl Standing {
     pub fn refusal(self) -> Problem {
         let (code, title) = match self {
             Self::Acting => return Problem::internal("a member who may act was refused"),
+            Self::Unverified => ("not_verified", "본인인증을 먼저 해 주세요."),
             Self::Suspended => ("suspended", "이용이 정지된 회원입니다."),
             Self::Left => ("left", "탈퇴한 회원입니다."),
         };
@@ -91,6 +100,10 @@ pub struct Identities {
     pub passes: Option<Arc<dyn Passes>>,
     /// Knows our own services.
     pub services: Option<Arc<Services>>,
+    /// Keeps what staff were answered.
+    pub looks: Option<Arc<dyn Looks>>,
+    /// The service's store, where a request sent again finds the answer it was given ([`once`](crate::once)).
+    pub answers: Option<Answers>,
 }
 
 /// Our services that call this one, and how each shows it is the one it says.
@@ -136,6 +149,17 @@ pub trait Door: sealed::Sealed + Clone + Send + Sync + 'static {
 
     /// Why the route is anyone's, for a door open to all.
     fn because(&self) -> Option<&'static str> {
+        None
+    }
+
+    /// Which staff member's look the answer is, by their number, when the door keeps looks: before it leaves, it is on
+    /// record.
+    fn looker(&self, _: &Self::Who) -> Option<String> {
+        None
+    }
+
+    /// Why no look is kept, for a door of staff that keeps none.
+    fn why_unrecorded(&self) -> Option<&'static str> {
         None
     }
 
@@ -252,11 +276,11 @@ impl Door for SignedIn {
     }
 }
 
-/// A member who may act now: signed up, not left and not suspended. Asked at every request.
+/// A member who may act now: verified, not left and not suspended. Asked at every request.
 #[derive(Clone, Copy, Debug)]
 pub struct Member;
 
-/// The caller behind [`Member`] and [`MemberEvenSuspended`].
+/// The caller behind [`Member`], [`MemberEvenSuspended`] and [`Joined`].
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ActingMember {
     /// The member.
@@ -315,7 +339,7 @@ async fn member(
     Ok((ActingMember { member_id, subject }, standing))
 }
 
-/// A member who has not left, suspended or not: what is their own to see and to end.
+/// A member who acts or did until they were suspended: what is their own to see and to end.
 #[derive(Clone, Copy, Debug)]
 pub struct MemberEvenSuspended;
 
@@ -330,8 +354,45 @@ impl Door for MemberEvenSuspended {
         identities: &Identities,
     ) -> Result<ActingMember, Problem> {
         match member(request, identities).await? {
-            (_, Standing::Left) => Err(Standing::Left.refusal()),
             (member, Standing::Acting | Standing::Suspended) => Ok(member),
+            (_, standing) => Err(standing.refusal()),
+        }
+    }
+
+    fn ready(&self, identities: &Identities) -> anyhow::Result<()> {
+        Member.ready(identities)
+    }
+
+    fn security(&self) -> Option<(&'static str, Vec<String>)> {
+        SignedIn.security()
+    }
+
+    fn name(who: &ActingMember) -> Option<String> {
+        Member::name(who)
+    }
+}
+
+/// A member who has not left, verified or not: what they need to become one who acts, and to leave.
+#[derive(Clone, Copy, Debug)]
+pub struct Joined {
+    /// Whether a suspended member comes in too.
+    pub even_suspended: bool,
+}
+
+impl sealed::Sealed for Joined {}
+
+impl Door for Joined {
+    type Who = ActingMember;
+
+    async fn admit(
+        &self,
+        request: &Parts,
+        identities: &Identities,
+    ) -> Result<ActingMember, Problem> {
+        match member(request, identities).await? {
+            (member, Standing::Acting | Standing::Unverified) => Ok(member),
+            (member, Standing::Suspended) if self.even_suspended => Ok(member),
+            (_, standing) => Err(standing.refusal()),
         }
     }
 
@@ -436,10 +497,15 @@ impl Door for GuestOrMember {
     }
 }
 
-/// Staff who hold one of the roles a contract names.
+/// Staff who hold one of the roles a contract names, or any of staff.
+///
+/// Whatever they are answered is on record: the event the handler wrote, or else one the door writes of the route and the
+/// ids in it. A route none of whose answers show a person says so ([`Self::unrecorded`]).
 #[derive(Clone, Debug)]
 pub struct Staff {
-    roles: Arc<[String]>,
+    /// None for any of staff.
+    roles: Option<Arc<[String]>>,
+    unrecorded: Option<&'static str>,
 }
 
 impl Staff {
@@ -447,8 +513,25 @@ impl Staff {
     #[must_use]
     pub fn any_of<R: Into<String>>(roles: impl IntoIterator<Item = R>) -> Self {
         Self {
-            roles: roles.into_iter().map(Into::into).collect(),
+            roles: Some(roles.into_iter().map(Into::into).collect()),
+            unrecorded: None,
         }
+    }
+
+    /// Any of staff, whatever roles they hold: for an answer that holds what their roles open.
+    #[must_use]
+    pub const fn any() -> Self {
+        Self {
+            roles: None,
+            unrecorded: None,
+        }
+    }
+
+    /// The same door, whose looks are not kept, and why. It is in the published document.
+    #[must_use]
+    pub const fn unrecorded(mut self, because: &'static str) -> Self {
+        self.unrecorded = Some(because);
+        self
     }
 }
 
@@ -459,6 +542,8 @@ pub struct StaffMember {
     pub staff_id: String,
     /// Their name as an administrator gave it, for what is told to somebody else; none until one did.
     pub staff_name: Option<String>,
+    /// The roles they hold.
+    pub roles: BTreeSet<String>,
 }
 
 impl sealed::Sealed for Staff {}
@@ -471,15 +556,13 @@ impl Door for Staff {
         request: &Parts,
         identities: &Identities,
     ) -> Result<StaffMember, Problem> {
-        let VerifiedMember {
-            subject,
-            roles,
-            staff_name,
-        } = verified(request, identities.staff_tokens.as_deref()).await?;
-        if self.roles.iter().any(|role| roles.contains(role)) {
+        let staff = verified(request, identities.staff_tokens.as_deref()).await?;
+        let holds = |roles: &Arc<[String]>| roles.iter().any(|role| staff.roles.contains(role));
+        if self.roles.as_ref().is_none_or(holds) {
             Ok(StaffMember {
-                staff_id: subject,
-                staff_name,
+                staff_id: staff.subject,
+                staff_name: staff.staff_name,
+                roles: staff.roles,
             })
         } else {
             Err(Problem::new(
@@ -491,16 +574,38 @@ impl Door for Staff {
     }
 
     fn ready(&self, identities: &Identities) -> anyhow::Result<()> {
-        ensure!(!self.roles.is_empty(), "a staff door names a role");
+        ensure!(
+            self.roles.as_ref().is_none_or(|roles| !roles.is_empty()),
+            "a staff door names a role"
+        );
         ensure!(
             identities.staff_tokens.is_some(),
             "a staff door needs staff_tokens"
         );
+        match self.unrecorded {
+            Some(because) => ensure!(
+                !because.trim().is_empty(),
+                "a staff door that keeps no look says why"
+            ),
+            None => ensure!(
+                identities.looks.is_some(),
+                "a staff door needs where looks are kept"
+            ),
+        }
         Ok(())
     }
 
+    fn looker(&self, who: &StaffMember) -> Option<String> {
+        self.unrecorded.is_none().then(|| who.staff_id.clone())
+    }
+
+    fn why_unrecorded(&self) -> Option<&'static str> {
+        self.unrecorded
+    }
+
     fn security(&self) -> Option<(&'static str, Vec<String>)> {
-        Some(("staffToken", self.roles.to_vec()))
+        let roles = self.roles.as_ref().map(|roles| roles.to_vec());
+        Some(("staffToken", roles.unwrap_or_default()))
     }
 
     fn name(who: &StaffMember) -> Option<String> {

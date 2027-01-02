@@ -1,553 +1,74 @@
-//! Shared application state injected into HTTP routes.
+//! What every handler has.
 
 use std::sync::Arc;
-use std::time::Duration;
 
+use axum::extract::FromRef;
 use catalog_application::{
-    ports::MapEditStore, AppendMapEdit, RecordOperatorAction, RuntimeManifestReleases,
+    ports::{AuditEventStore, MapEditStore},
+    AppendMapEdit, RecordOperatorAction, RuntimeManifestReleases,
 };
 use catalog_infrastructure::{PgAuditEventStore, PgCatalogRepository, PgOperatorActionLedger};
-use sqlx::migrate::Migrate;
-use sqlx::postgres::PgPoolOptions;
+use service_shell::Behind;
+use sqlx::PgPool;
 use stewardship_application::LineageStewardshipStore;
 use stewardship_infrastructure::PgLineageStewardshipStore;
 
-use crate::identity_authorization::{HttpIdentityAuthorization, IdentityAuthorization};
-use crate::identity_http_client::HttpIdentityClient;
-use crate::identity_token_verifier::IdentityTokenVerifier;
-use crate::map_edit_http_store::{HttpMapEditStore, MapEditStoreConfig, UnconfiguredMapEditStore};
-use crate::traffic::TrafficConfig;
+use crate::{
+    map_edit_http_store::UnconfiguredMapEditStore, release::Release, staff_accounts::StaffAccounts,
+};
 
-/// What the schema probe found, in the three states a probe can honestly report.
-///
-/// `Unknown` is deliberately not `Ready`: a probe that cannot look must say so, not pass.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SchemaReadiness {
-    /// The database holds every migration this binary shipped with.
-    Ready {
-        /// How many migrations the binary was built with.
-        shipped: usize,
-    },
-    /// The database is missing some of the shipped migrations.
-    Behind {
-        /// How many migrations the binary was built with.
-        shipped: usize,
-        /// How many of them the database does not account for.
-        missing: usize,
-    },
-    /// The question went unanswered — connection or query failure.
-    Unknown,
-}
-
-impl SchemaReadiness {
-    /// `true` only for `Ready`. `Unknown` is not ready: a probe that could not look must not pass.
-    #[must_use]
-    pub const fn is_ready(self) -> bool {
-        matches!(self, Self::Ready { .. })
-    }
-}
-
-/// Compares the running database against the migrations this binary was built with.
-///
-/// A free function over a pool rather than a method, so the proof tests can point it at a
-/// database they deliberately broke without assembling the whole application state.
-///
-/// Asked through `sqlx`'s own `Migrate` machinery rather than by querying its ledger table, so
-/// this cannot drift from how the migrator itself records an application.
-pub async fn probe_schema(pool: &sqlx::PgPool) -> SchemaReadiness {
-    let shipped = crate::MIGRATOR.iter().count();
-    let applied = tokio::time::timeout(Duration::from_millis(500), async {
-        let mut connection = pool.acquire().await?;
-        // A database the migrator has never touched has no ledger at all, and asking it for
-        // applied migrations errors. That is not "unknown" — a reachable database with no
-        // ledger has verifiably applied nothing, and the operator's next step is to run the
-        // migrator, not to debug connectivity. Proven by the empty-database case in
-        // `tests/schema_readiness_probe.rs`, which is the six-week incident in miniature.
-        let ledger_exists: bool =
-            sqlx::query_scalar("SELECT to_regclass('public._sqlx_migrations') IS NOT NULL")
-                .fetch_one(&mut *connection)
-                .await?;
-        if !ledger_exists {
-            return Ok(Vec::new());
-        }
-        connection.list_applied_migrations().await
-    })
-    .await;
-
-    match applied {
-        Ok(Ok(rows)) => {
-            let missing = shipped.saturating_sub(rows.len());
-            if missing == 0 {
-                SchemaReadiness::Ready { shipped }
-            } else {
-                SchemaReadiness::Behind { shipped, missing }
-            }
-        }
-        // Cannot look. Reported as its own state rather than as ready or behind: an
-        // unanswered question recorded as a pass is the exact defect this probe replaces.
-        Ok(Err(_)) | Err(_) => SchemaReadiness::Unknown,
-    }
-}
-
-const IDENTITY_CONNECT_TIMEOUT: Duration = Duration::from_millis(500);
-
-const DEFAULT_IDENTITY_AUTHORIZATION_TIMEOUT_MS: u64 = 2_000;
-// The defaults keep the rule validate_identity_authorization_budget checks for configured values.
-const _: () = assert!(
-    DEFAULT_IDENTITY_AUTHORIZATION_TIMEOUT_MS < TrafficConfig::DEFAULT.request_timeout_ms,
-    "the default identity authorization timeout must be shorter than the default request timeout"
-);
-const IDENTITY_NETWORK_BUDGET_SLICES: u32 = 5;
-
-fn identity_network_request_timeout(authorization_timeout: Duration) -> anyhow::Result<Duration> {
-    let request_timeout = authorization_timeout / IDENTITY_NETWORK_BUDGET_SLICES;
-    if request_timeout.is_zero() {
-        return Err(anyhow::anyhow!(
-            "Identity authorization timeout is too small to allocate bounded network attempts"
-        ));
-    }
-    Ok(request_timeout)
-}
-
-/// The Identity authorization the API runs with. Token metadata fetches get one budget slice each;
-/// the policy decision gets the whole authorization budget, because a staff decision does
-/// database work in Identity, and cutting it at a slice turned a slow answer into a 503
-/// (2026-10-17: every lineage-review 503 took 0.5-1 s, two 400 ms slices).
-pub fn http_identity_authorization(
-    zitadel_issuer_url: String,
-    zitadel_audience: String,
-    identity_api_base_url: String,
-    authorization_timeout: Duration,
-) -> anyhow::Result<HttpIdentityAuthorization> {
-    let network_request_timeout = identity_network_request_timeout(authorization_timeout)?;
-    let connect_timeout = IDENTITY_CONNECT_TIMEOUT.min(network_request_timeout);
-    let verifier = IdentityTokenVerifier::new(
-        zitadel_issuer_url,
-        zitadel_audience,
-        connect_timeout,
-        network_request_timeout,
-    )?;
-    let identity_client = HttpIdentityClient::new(
-        identity_api_base_url,
-        connect_timeout,
-        authorization_timeout,
-    )?;
-    Ok(HttpIdentityAuthorization::new(
-        verifier,
-        identity_client,
-        authorization_timeout,
-    ))
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct AppConfig {
-    pub database_url: String,
-    pub database: DatabaseBudgetConfig,
-    pub identity_api_base_url: String,
-    pub zitadel_issuer_url: String,
-    pub zitadel_audience: String,
-    pub identity_authorization_timeout_ms: u64,
-    /// The edit store for admin polygon edits; `None` answers every edit with 503.
-    pub map_edit_store: Option<MapEditStoreConfig>,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct DatabaseBudgetConfig {
-    pub max_connections: u32,
-    pub min_connections: u32,
-    pub acquire_timeout_ms: u64,
-    /// How long the process waits for its first connection before it gives up.
-    /// `acquire_timeout_ms` is a request's budget; a start is not a request.
-    pub startup_timeout_ms: u64,
-    pub idle_timeout_seconds: u64,
-}
-
-impl Default for DatabaseBudgetConfig {
-    fn default() -> Self {
-        Self {
-            max_connections: 8,
-            min_connections: 1,
-            acquire_timeout_ms: 500,
-            // Measured on ai-server 2026-11-20 10:28Z: the API's first connection did not
-            // reach Postgres within the request budget (500 ms) while the host's disk was saturated
-            // (I/O pressure full 45-48%), the process exited and `up --wait foundation-api` failed
-            // the deploy. Its first connection arrived 36 s after the container's first start. The
-            // container's health check allows 100 s (interval 10 s x 10 retries) before compose
-            // calls it unhealthy: 90 s waits out the measured 36 s with room and ends inside it.
-            startup_timeout_ms: 90_000,
-            idle_timeout_seconds: 300,
-        }
-    }
-}
-
-impl AppConfig {
-    pub fn from_env() -> anyhow::Result<Self> {
-        Self::from_vars(crate::environment::lookup)
-    }
-
-    fn from_vars(lookup: impl Fn(&str) -> Option<String>) -> anyhow::Result<Self> {
-        let database = DatabaseBudgetConfig::from_vars(&lookup)?;
-        Ok(Self {
-            database_url: required_var(&lookup, "DATABASE_URL")?,
-            database,
-            identity_api_base_url: required_var(&lookup, "IDENTITY_API_BASE_URL")?,
-            zitadel_issuer_url: required_var(&lookup, "ZITADEL_ISSUER_URL")?,
-            zitadel_audience: required_var(
-                &lookup,
-                foundation_shared_kernel::settings::names::ZITADEL_AUDIENCE,
-            )?,
-            identity_authorization_timeout_ms: optional_positive_u64_var(
-                &lookup,
-                foundation_shared_kernel::settings::names::IDENTITY_AUTHORIZATION_TIMEOUT_MS,
-                DEFAULT_IDENTITY_AUTHORIZATION_TIMEOUT_MS,
-            )?,
-            map_edit_store: MapEditStoreConfig::from_vars(&lookup)?,
-        })
-    }
-
-    pub fn validate_identity_authorization_budget(
-        &self,
-        traffic: TrafficConfig,
-    ) -> anyhow::Result<()> {
-        identity_network_request_timeout(Duration::from_millis(
-            self.identity_authorization_timeout_ms,
-        ))?;
-        if self.identity_authorization_timeout_ms >= traffic.request_timeout_ms {
-            return Err(anyhow::anyhow!(
-                "FOUNDATION_PLATFORM_IDENTITY_AUTHORIZATION_TIMEOUT_MS must be strictly smaller than FOUNDATION_PLATFORM_HTTP_REQUEST_TIMEOUT_MS"
-            ));
-        }
-        Ok(())
-    }
-}
-
-impl DatabaseBudgetConfig {
-    fn from_vars(lookup: &impl Fn(&str) -> Option<String>) -> anyhow::Result<Self> {
-        let config = Self {
-            max_connections: optional_positive_u32_var(
-                lookup,
-                foundation_shared_kernel::settings::names::DB_MAX_CONNECTIONS,
-                Self::default().max_connections,
-            )?,
-            min_connections: optional_positive_u32_var(
-                lookup,
-                foundation_shared_kernel::settings::names::DB_MIN_CONNECTIONS,
-                Self::default().min_connections,
-            )?,
-            acquire_timeout_ms: optional_positive_u64_var(
-                lookup,
-                foundation_shared_kernel::settings::names::DB_ACQUIRE_TIMEOUT_MS,
-                Self::default().acquire_timeout_ms,
-            )?,
-            startup_timeout_ms: optional_positive_u64_var(
-                lookup,
-                foundation_shared_kernel::settings::names::DB_STARTUP_TIMEOUT_MS,
-                Self::default().startup_timeout_ms,
-            )?,
-            idle_timeout_seconds: optional_positive_u64_var(
-                lookup,
-                foundation_shared_kernel::settings::names::DB_IDLE_TIMEOUT_SECONDS,
-                Self::default().idle_timeout_seconds,
-            )?,
-        };
-
-        if config.min_connections > config.max_connections {
-            return Err(anyhow::anyhow!(
-                "FOUNDATION_PLATFORM_DB_MIN_CONNECTIONS must be less than or equal to FOUNDATION_PLATFORM_DB_MAX_CONNECTIONS"
-            ));
-        }
-
-        Ok(config)
-    }
-}
-
-/// The first connection, within the start's own budget: a connection that times
-/// out or cannot be opened is asked again until `budget` is spent, anything else (a refused
-/// password, an unknown database) ends the start at once.
-async fn wait_for_first_connection(pool: &sqlx::PgPool, budget: Duration) -> anyhow::Result<()> {
-    let deadline = tokio::time::Instant::now() + budget;
-    let mut attempts = 0_u32;
-    loop {
-        attempts += 1;
-        match pool.acquire().await {
-            Ok(_) => {
-                if attempts > 1 {
-                    tracing::info!(attempts, "the first database connection is open");
-                }
-                return Ok(());
-            }
-            Err(error @ (sqlx::Error::PoolTimedOut | sqlx::Error::Io(_))) => {
-                if tokio::time::Instant::now() >= deadline {
-                    return Err(anyhow::Error::new(error).context(format!(
-                        "no database connection within the start's {} ms (FOUNDATION_PLATFORM_DB_STARTUP_TIMEOUT_MS)",
-                        budget.as_millis()
-                    )));
-                }
-                tracing::warn!(attempts, %error, "the first database connection is not open yet; asking again");
-                tokio::time::sleep(Duration::from_millis(250)).await;
-            }
-            Err(error) => return Err(error.into()),
-        }
-    }
-}
-
+/// What every handler has.
+#[derive(Clone)]
 pub struct AppState {
-    database_pool: sqlx::PgPool,
+    /// The database.
+    pub pool: PgPool,
+    /// What the release ships.
+    pub release: Arc<Release>,
+    /// The map edits.
     pub append_map_edit: AppendMapEdit,
     /// Review items, claims, decisions and approvals of parcel lineage.
     pub lineage_stewardship: Arc<dyn LineageStewardshipStore>,
-    /// Run-now requests of the AWS lanes, into the append-only ledger.
+    /// Run-now requests of the AWS lanes, into the append-only ledger: the AWS Dagster's sensor `operator_run_now`
+    /// starts what its row asks.
     pub record_operator_action: RecordOperatorAction,
     /// The audit chain of every change to the platform.
-    pub audit_events: Arc<dyn catalog_application::ports::AuditEventStore>,
-    pub identity_authorization: Arc<dyn IdentityAuthorization>,
+    pub audit_events: Arc<dyn AuditEventStore>,
+    /// Who works here and what each may do.
+    pub staff_accounts: Arc<StaffAccounts>,
 }
 
-/// The audit record route tests write to: appends are kept, reads answer nothing.
-#[cfg(test)]
-#[derive(Default)]
-pub struct MemoryAuditStore {
-    pub appended: std::sync::Mutex<Vec<catalog_application::ports::AuditAppend>>,
-}
-
-#[cfg(test)]
-#[async_trait::async_trait]
-impl catalog_application::ports::AuditEventStore for MemoryAuditStore {
-    async fn page(
-        &self,
-        _filter: &catalog_application::ports::AuditEventFilter,
-    ) -> Result<
-        Vec<catalog_application::ports::AuditEvent>,
-        catalog_application::ports::AuditStoreError,
-    > {
-        Ok(Vec::new())
-    }
-
-    async fn append(
-        &self,
-        event: &catalog_application::ports::AuditAppend,
-    ) -> Result<Option<i64>, catalog_application::ports::AuditStoreError> {
-        let mut appended = self.appended.lock().map_err(|_| {
-            catalog_application::ports::AuditStoreError::Unavailable("poisoned".to_owned())
-        })?;
-        appended.push(event.clone());
-        Ok(i64::try_from(appended.len()).ok())
-    }
-
-    async fn import_status(
-        &self,
-    ) -> Result<
-        Vec<catalog_application::ports::AuditImportStatus>,
-        catalog_application::ports::AuditStoreError,
-    > {
-        Ok(Vec::new())
-    }
-
-    async fn export(
-        &self,
-        _filter: &catalog_application::ports::AuditEventFilter,
-        _max: u32,
-    ) -> Result<catalog_application::ports::AuditExport, catalog_application::ports::AuditStoreError>
-    {
-        Ok(catalog_application::ports::AuditExport {
-            events: Vec::new(),
-            cursor: "1:1:".to_owned(),
-            digests: Vec::new(),
-            uncovered: 0,
-        })
-    }
-
-    async fn latest_digest(
-        &self,
-    ) -> Result<
-        Option<catalog_application::ports::AuditDigest>,
-        catalog_application::ports::AuditStoreError,
-    > {
-        Ok(None)
-    }
-}
-
-#[cfg(test)]
-struct RejectingIdentityAuthorization;
-
-#[cfg(test)]
-#[async_trait::async_trait]
-impl IdentityAuthorization for RejectingIdentityAuthorization {
-    async fn authorize(
-        &self,
-        _bearer: &str,
-        _resource: &str,
-        _action: &str,
-        _resource_id: Option<&str>,
-        _trace_id: &str,
-    ) -> Result<
-        crate::identity_authorization::AuthorizedPrincipal,
-        crate::identity_authorization::IdentityAuthorizationError,
-    > {
-        Err(crate::identity_authorization::IdentityAuthorizationError::Unauthorized)
+impl<D> FromRef<Behind<D, Self>> for AppState {
+    fn from_ref(behind: &Behind<D, Self>) -> Self {
+        behind.state.clone()
     }
 }
 
 impl AppState {
-    pub async fn bootstrap(traffic: TrafficConfig) -> anyhow::Result<Self> {
-        let config = AppConfig::from_env()?;
-        config.validate_identity_authorization_budget(traffic)?;
-        Self::bootstrap_with_config(config).await
+    /// The state over `pool`. It refuses every map edit until [`Self::with_map_edit_store`] names where they go; an edit
+    /// is pinned to the release the runtime manifest names for its unit.
+    pub fn new(pool: PgPool, release: Release, staff_accounts: Arc<StaffAccounts>) -> Self {
+        let catalog_repo = Arc::new(PgCatalogRepository::new(pool.clone()));
+        Self {
+            release: Arc::new(release),
+            append_map_edit: AppendMapEdit::new(
+                Arc::new(UnconfiguredMapEditStore),
+                Arc::new(RuntimeManifestReleases::new(catalog_repo)),
+            ),
+            lineage_stewardship: Arc::new(PgLineageStewardshipStore::new(pool.clone())),
+            record_operator_action: RecordOperatorAction::new(Arc::new(
+                PgOperatorActionLedger::new(pool.clone()),
+            )),
+            audit_events: Arc::new(PgAuditEventStore::new(pool.clone())),
+            staff_accounts,
+            pool,
+        }
     }
 
-    #[cfg(test)]
-    pub fn bootstrap_for_test() -> anyhow::Result<Self> {
-        let pool = sqlx::PgPool::connect_lazy(&test_database_url())?;
-        Ok(
-            Self::from_pool(pool, Arc::new(RejectingIdentityAuthorization))
-                .with_audit_event_store(Arc::new(MemoryAuditStore::default())),
-        )
-    }
-
-    #[cfg(test)]
-    pub fn bootstrap_for_test_with_identity_authorization(
-        identity_authorization: Arc<dyn IdentityAuthorization>,
-    ) -> anyhow::Result<Self> {
-        let pool = sqlx::PgPool::connect_lazy(&test_database_url())?;
-        Ok(Self::from_pool(pool, identity_authorization)
-            .with_audit_event_store(Arc::new(MemoryAuditStore::default())))
-    }
-
-    async fn bootstrap_with_config(config: AppConfig) -> anyhow::Result<Self> {
-        let pool = PgPoolOptions::new()
-            .max_connections(config.database.max_connections)
-            .min_connections(config.database.min_connections)
-            .acquire_timeout(Duration::from_millis(config.database.acquire_timeout_ms))
-            .idle_timeout(Duration::from_secs(config.database.idle_timeout_seconds))
-            .connect_lazy(&config.database_url)?;
-        wait_for_first_connection(
-            &pool,
-            Duration::from_millis(config.database.startup_timeout_ms),
-        )
-        .await?;
-
-        let identity_authorization = Arc::new(http_identity_authorization(
-            config.zitadel_issuer_url,
-            config.zitadel_audience,
-            config.identity_api_base_url,
-            Duration::from_millis(config.identity_authorization_timeout_ms),
-        )?);
-
-        let state = Self::from_pool(pool, identity_authorization);
-        let state = match config.map_edit_store {
-            Some(store) => state.with_map_edit_store(Arc::new(HttpMapEditStore::new(store)?)),
-            None => state,
-        };
-        Ok(state)
-    }
-
-    /// Uses this steward store instead of the database one (route tests).
-    #[cfg(test)]
-    #[must_use]
-    pub fn with_lineage_stewardship_store(
-        mut self,
-        store: Arc<dyn LineageStewardshipStore>,
-    ) -> Self {
-        self.lineage_stewardship = store;
-        self
-    }
-
-    /// Records operator requests in this ledger instead of the database one (route tests).
-    #[cfg(test)]
-    #[must_use]
-    pub fn with_operator_action_ledger(
-        mut self,
-        ledger: Arc<dyn catalog_application::ports::OperatorActionLedger>,
-    ) -> Self {
-        self.record_operator_action = RecordOperatorAction::new(ledger);
-        self
-    }
-
-    /// Reads and appends this audit chain instead of the database one (route tests).
-    #[cfg(test)]
-    #[must_use]
-    pub fn with_audit_event_store(
-        mut self,
-        store: Arc<dyn catalog_application::ports::AuditEventStore>,
-    ) -> Self {
-        self.audit_events = store;
-        self
-    }
-
-    /// Sends admin polygon edits to this store instead of refusing them.
+    /// Sends map edits to `store`.
     #[must_use]
     pub fn with_map_edit_store(mut self, store: Arc<dyn MapEditStore>) -> Self {
         self.append_map_edit = self.append_map_edit.with_store(store);
         self
-    }
-
-    /// Pins admin polygon edits to the releases this names instead of the catalog's runtime
-    /// manifest. Tests only: a deployment reads the catalog.
-    #[cfg(test)]
-    #[must_use]
-    pub fn with_served_releases(
-        mut self,
-        releases: Arc<dyn catalog_application::ports::ServedReleases>,
-    ) -> Self {
-        self.append_map_edit = self.append_map_edit.with_releases(releases);
-        self
-    }
-
-    fn from_pool(
-        pool: sqlx::PgPool,
-        identity_authorization: Arc<dyn IdentityAuthorization>,
-    ) -> Self {
-        let catalog_repo = Arc::new(PgCatalogRepository::new(pool.clone()));
-        // Fail closed: without a configured store an edit is refused,
-        // never silently dropped. An edit is pinned to the release the runtime manifest names
-        // for its unit.
-        let append_map_edit = AppendMapEdit::new(
-            Arc::new(UnconfiguredMapEditStore),
-            Arc::new(RuntimeManifestReleases::new(catalog_repo)),
-        );
-        let lineage_stewardship = Arc::new(PgLineageStewardshipStore::new(pool.clone()));
-        // The ledger row is the request: the AWS Dagster's sensor `operator_run_now` starts it.
-        let record_operator_action =
-            RecordOperatorAction::new(Arc::new(PgOperatorActionLedger::new(pool.clone())));
-        let audit_events = Arc::new(PgAuditEventStore::new(pool.clone()));
-
-        Self {
-            database_pool: pool,
-            append_map_edit,
-            lineage_stewardship,
-            record_operator_action,
-            audit_events,
-            identity_authorization,
-        }
-    }
-
-    pub async fn database_ready(&self) -> bool {
-        tokio::time::timeout(
-            Duration::from_millis(500),
-            sqlx::query_scalar::<_, i32>("SELECT 1::int4").fetch_one(&self.database_pool),
-        )
-        .await
-        .is_ok_and(|result| result.is_ok())
-    }
-
-    /// Whether the running database holds every migration this binary shipped with.
-    ///
-    /// `database_ready` asks "can I reach you", and for six weeks that was the only question
-    /// anyone asked: the deployment host sat at 4 of 33 migrations, every `catalog.*` table was
-    /// absent, and `SELECT 1` succeeded the whole time — so `/readyz` said ready, the container
-    /// healthcheck passed, and the `FoundationPlatformApiDatabaseUnavailable` alert never fired
-    /// while the API answered 500. This is the question that would have caught it
-    /// on day one: applied < shipped is not ready.
-    ///
-    /// Asked through `sqlx`'s own `Migrate` machinery rather than by querying its ledger table,
-    /// so this cannot drift from how the migrator itself records an application.
-    pub async fn schema_ready(&self) -> SchemaReadiness {
-        probe_schema(&self.database_pool).await
-    }
-
-    /// The service's pool, for the staff data status (`routes/data_catalog/data_status.rs`).
-    pub fn database_pool(&self) -> sqlx::PgPool {
-        self.database_pool.clone()
     }
 }
 
@@ -556,311 +77,102 @@ impl AppState {
 pub const DATA_STATUS_SQL: &str = "SELECT judged_at, document FROM catalog.data_status";
 
 #[cfg(test)]
-fn test_database_url() -> String {
-    crate::environment::lookup("DATABASE_URL")
-        .map(|value| value.trim().to_owned())
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| "postgres://localhost/foundation_platform_dev".to_owned())
-}
-
-fn required_var(
-    lookup: &impl Fn(&str) -> Option<String>,
-    key: &'static str,
-) -> anyhow::Result<String> {
-    let raw = lookup(key).ok_or_else(|| anyhow::anyhow!("{key} must be set"))?;
-    let value = raw.trim();
-    if value.is_empty() {
-        Err(anyhow::anyhow!("{key} must not be empty"))
-    } else {
-        Ok(value.to_owned())
-    }
-}
-
-fn optional_positive_u32_var(
-    lookup: &impl Fn(&str) -> Option<String>,
-    key: &'static str,
-    default: u32,
-) -> anyhow::Result<u32> {
-    let Some(raw) = lookup(key) else {
-        return Ok(default);
-    };
-    let value = raw.trim();
-    if value.is_empty() {
-        return Err(anyhow::anyhow!("{key} must not be empty"));
-    }
-    let parsed = value
-        .parse::<u32>()
-        .map_err(|_| anyhow::anyhow!("{key} must be a positive integer"))?;
-    if parsed == 0 {
-        return Err(anyhow::anyhow!("{key} must be positive"));
-    }
-    Ok(parsed)
-}
-
-fn optional_positive_u64_var(
-    lookup: &impl Fn(&str) -> Option<String>,
-    key: &'static str,
-    default: u64,
-) -> anyhow::Result<u64> {
-    let Some(raw) = lookup(key) else {
-        return Ok(default);
-    };
-    let value = raw.trim();
-    if value.is_empty() {
-        return Err(anyhow::anyhow!("{key} must not be empty"));
-    }
-    let parsed = value
-        .parse::<u64>()
-        .map_err(|_| anyhow::anyhow!("{key} must be a positive integer"))?;
-    if parsed == 0 {
-        return Err(anyhow::anyhow!("{key} must be positive"));
-    }
-    Ok(parsed)
-}
+pub use testing::MemoryAuditStore;
 
 #[cfg(test)]
-mod tests {
-    use std::collections::BTreeMap;
-    use std::time::Duration;
+mod testing {
+    use catalog_application::ports::{
+        AuditAppend, AuditDigest, AuditEvent, AuditEventFilter, AuditExport, AuditImportStatus,
+        AuditStoreError, OperatorActionLedger, ServedReleases,
+    };
 
-    use super::{identity_network_request_timeout, AppConfig};
-    use crate::traffic::TrafficConfig;
+    use super::{
+        AppState, Arc, AuditEventStore, LineageStewardshipStore, PgPool, RecordOperatorAction,
+        Release, StaffAccounts,
+    };
 
-    fn vars(entries: &[(&str, &str)]) -> BTreeMap<String, String> {
-        entries
-            .iter()
-            .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
-            .collect()
+    /// The audit record route tests write to: appends are kept, reads answer nothing.
+    #[derive(Default)]
+    pub struct MemoryAuditStore {
+        pub appended: std::sync::Mutex<Vec<AuditAppend>>,
     }
 
-    #[test]
-    fn identity_network_calls_leave_budget_for_two_policy_attempts() -> anyhow::Result<()> {
-        let authorization_timeout = Duration::from_secs(2);
-        let request_timeout = identity_network_request_timeout(authorization_timeout)?;
+    #[async_trait::async_trait]
+    impl AuditEventStore for MemoryAuditStore {
+        async fn page(&self, _: &AuditEventFilter) -> Result<Vec<AuditEvent>, AuditStoreError> {
+            Ok(Vec::new())
+        }
 
-        assert_eq!(request_timeout, Duration::from_millis(400));
-        assert!(request_timeout * 4 < authorization_timeout);
-        Ok(())
-    }
+        async fn append(&self, event: &AuditAppend) -> Result<Option<i64>, AuditStoreError> {
+            let mut appended = self
+                .appended
+                .lock()
+                .map_err(|_| AuditStoreError::Unavailable("poisoned".to_owned()))?;
+            appended.push(event.clone());
+            Ok(i64::try_from(appended.len()).ok())
+        }
 
-    #[test]
-    fn app_config_requires_database_url() -> anyhow::Result<()> {
-        let vars = vars(&[("ZITADEL_ISSUER_URL", "https://issuer.example.test")]);
+        async fn import_status(&self) -> Result<Vec<AuditImportStatus>, AuditStoreError> {
+            Ok(Vec::new())
+        }
 
-        let Err(error) = AppConfig::from_vars(|key| vars.get(key).cloned()) else {
-            return Err(anyhow::anyhow!("DATABASE_URL should be required"));
-        };
-
-        assert!(error.to_string().contains("DATABASE_URL"));
-        Ok(())
-    }
-
-    #[test]
-    fn app_config_requires_zitadel_issuer_url() -> anyhow::Result<()> {
-        let vars = vars(&[
-            (
-                "DATABASE_URL",
-                "postgres://foundation_platform:secret@localhost:15434/foundation_platform",
-            ),
-            ("IDENTITY_API_BASE_URL", "https://identity.example.test"),
-        ]);
-
-        let Err(error) = AppConfig::from_vars(|key| vars.get(key).cloned()) else {
-            return Err(anyhow::anyhow!("ZITADEL_ISSUER_URL should be required"));
-        };
-
-        assert!(error.to_string().contains("ZITADEL_ISSUER_URL"));
-        Ok(())
-    }
-
-    #[test]
-    fn app_config_requires_zitadel_audience() -> anyhow::Result<()> {
-        let vars = vars(&[
-            (
-                "DATABASE_URL",
-                "postgres://foundation_platform:secret@localhost:15434/foundation_platform",
-            ),
-            ("IDENTITY_API_BASE_URL", "https://identity.example.test"),
-            ("ZITADEL_ISSUER_URL", "https://issuer.example.test"),
-        ]);
-
-        let Err(error) = AppConfig::from_vars(|key| vars.get(key).cloned()) else {
-            return Err(anyhow::anyhow!(
-                "FOUNDATION_PLATFORM_ZITADEL_AUDIENCE should be required"
-            ));
-        };
-
-        assert!(error
-            .to_string()
-            .contains(foundation_shared_kernel::settings::names::ZITADEL_AUDIENCE));
-        Ok(())
-    }
-
-    #[test]
-    fn app_config_trims_required_values() -> anyhow::Result<()> {
-        let vars = vars(&[
-            (
-                "DATABASE_URL",
-                " postgres://foundation_platform:secret@localhost:15434/foundation_platform ",
-            ),
-            ("IDENTITY_API_BASE_URL", " https://identity.example.test "),
-            ("ZITADEL_ISSUER_URL", " https://issuer.example.test "),
-            (
-                foundation_shared_kernel::settings::names::ZITADEL_AUDIENCE,
-                " foundation-api ",
-            ),
-        ]);
-
-        let config = AppConfig::from_vars(|key| vars.get(key).cloned())?;
-
-        assert_eq!(
-            config.database_url,
-            "postgres://foundation_platform:secret@localhost:15434/foundation_platform"
-        );
-        assert_eq!(config.zitadel_issuer_url, "https://issuer.example.test");
-        assert_eq!(
-            config.identity_api_base_url,
-            "https://identity.example.test"
-        );
-        assert_eq!(config.zitadel_audience, "foundation-api");
-        Ok(())
-    }
-
-    #[test]
-    fn app_config_parses_database_budget_defaults() -> anyhow::Result<()> {
-        let vars = vars(&[
-            (
-                "DATABASE_URL",
-                "postgres://foundation_platform:secret@localhost:15434/foundation_platform",
-            ),
-            ("IDENTITY_API_BASE_URL", "https://identity.example.test"),
-            ("ZITADEL_ISSUER_URL", "https://issuer.example.test"),
-            (
-                foundation_shared_kernel::settings::names::ZITADEL_AUDIENCE,
-                "foundation-api",
-            ),
-        ]);
-
-        let config = AppConfig::from_vars(|key| vars.get(key).cloned())?;
-
-        assert_eq!(config.database.max_connections, 8);
-        assert_eq!(config.database.min_connections, 1);
-        assert_eq!(config.database.acquire_timeout_ms, 500);
-        assert_eq!(config.database.startup_timeout_ms, 90_000);
-        assert_eq!(config.database.idle_timeout_seconds, 300);
-        Ok(())
-    }
-
-    #[test]
-    fn identity_dependency_budget_must_be_strictly_smaller_than_http_budget() -> anyhow::Result<()>
-    {
-        let vars = vars(&[
-            (
-                "DATABASE_URL",
-                "postgres://foundation_api:secret@localhost:15434/foundation",
-            ),
-            ("IDENTITY_API_BASE_URL", "https://identity.example.test"),
-            ("ZITADEL_ISSUER_URL", "https://issuer.example.test"),
-            (
-                foundation_shared_kernel::settings::names::ZITADEL_AUDIENCE,
-                "foundation-api",
-            ),
-            (
-                foundation_shared_kernel::settings::names::IDENTITY_AUTHORIZATION_TIMEOUT_MS,
-                "1000",
-            ),
-        ]);
-        let config = AppConfig::from_vars(|key| vars.get(key).cloned())?;
-
-        assert!(config
-            .validate_identity_authorization_budget(TrafficConfig {
-                request_timeout_ms: 1001,
-                ..TrafficConfig::default()
+        async fn export(
+            &self,
+            _: &AuditEventFilter,
+            _: u32,
+        ) -> Result<AuditExport, AuditStoreError> {
+            Ok(AuditExport {
+                events: Vec::new(),
+                cursor: "1:1:".to_owned(),
+                digests: Vec::new(),
+                uncovered: 0,
             })
-            .is_ok());
-        let error = match config.validate_identity_authorization_budget(TrafficConfig {
-            request_timeout_ms: 1000,
-            ..TrafficConfig::default()
-        }) {
-            Ok(()) => anyhow::bail!("equal Identity and HTTP budgets must fail validation"),
-            Err(error) => error,
-        };
-        assert!(error.to_string().contains(
-            foundation_shared_kernel::settings::names::IDENTITY_AUTHORIZATION_TIMEOUT_MS
-        ));
-        Ok(())
+        }
+
+        async fn latest_digest(&self) -> Result<Option<AuditDigest>, AuditStoreError> {
+            Ok(None)
+        }
     }
 
-    #[test]
-    fn app_config_parses_database_budget_overrides() -> anyhow::Result<()> {
-        let vars = vars(&[
-            (
-                "DATABASE_URL",
-                "postgres://foundation_platform:secret@localhost:15434/foundation_platform",
-            ),
-            ("IDENTITY_API_BASE_URL", "https://identity.example.test"),
-            ("ZITADEL_ISSUER_URL", "https://issuer.example.test"),
-            (
-                foundation_shared_kernel::settings::names::ZITADEL_AUDIENCE,
-                "foundation-api",
-            ),
-            (
-                foundation_shared_kernel::settings::names::DB_MAX_CONNECTIONS,
-                "12",
-            ),
-            (
-                foundation_shared_kernel::settings::names::DB_MIN_CONNECTIONS,
-                "2",
-            ),
-            (
-                foundation_shared_kernel::settings::names::DB_ACQUIRE_TIMEOUT_MS,
-                "750",
-            ),
-            (
-                foundation_shared_kernel::settings::names::DB_STARTUP_TIMEOUT_MS,
-                "30000",
-            ),
-            (
-                foundation_shared_kernel::settings::names::DB_IDLE_TIMEOUT_SECONDS,
-                "120",
-            ),
-        ]);
+    impl AppState {
+        /// The state over a database nobody connects to, its audit events kept in memory.
+        pub fn for_test() -> anyhow::Result<Self> {
+            let pool = PgPool::connect_lazy("postgres://localhost/synthetic")?;
+            let staff_accounts = StaffAccounts::for_test("http://127.0.0.1:1")?;
+            let mut state = Self::new(pool, Release::read(None, None)?, Arc::new(staff_accounts));
+            state.audit_events = Arc::new(MemoryAuditStore::default());
+            Ok(state)
+        }
 
-        let config = AppConfig::from_vars(|key| vars.get(key).cloned())?;
+        #[must_use]
+        pub fn with_lineage_stewardship_store(
+            mut self,
+            store: Arc<dyn LineageStewardshipStore>,
+        ) -> Self {
+            self.lineage_stewardship = store;
+            self
+        }
 
-        assert_eq!(config.database.max_connections, 12);
-        assert_eq!(config.database.min_connections, 2);
-        assert_eq!(config.database.acquire_timeout_ms, 750);
-        assert_eq!(config.database.startup_timeout_ms, 30_000);
-        assert_eq!(config.database.idle_timeout_seconds, 120);
-        Ok(())
-    }
+        #[must_use]
+        pub fn with_operator_action_ledger(
+            mut self,
+            ledger: Arc<dyn OperatorActionLedger>,
+        ) -> Self {
+            self.record_operator_action = RecordOperatorAction::new(ledger);
+            self
+        }
 
-    #[test]
-    fn app_config_rejects_invalid_database_budget() -> anyhow::Result<()> {
-        let vars = vars(&[
-            (
-                "DATABASE_URL",
-                "postgres://foundation_platform:secret@localhost:15434/foundation_platform",
-            ),
-            ("ZITADEL_ISSUER_URL", "https://issuer.example.test"),
-            (
-                foundation_shared_kernel::settings::names::DB_MAX_CONNECTIONS,
-                "2",
-            ),
-            (
-                foundation_shared_kernel::settings::names::DB_MIN_CONNECTIONS,
-                "3",
-            ),
-        ]);
+        #[must_use]
+        pub fn with_audit_event_store(mut self, store: Arc<dyn AuditEventStore>) -> Self {
+            self.audit_events = store;
+            self
+        }
 
-        let Err(error) = AppConfig::from_vars(|key| vars.get(key).cloned()) else {
-            return Err(anyhow::anyhow!("min > max should be rejected"));
-        };
-
-        assert!(error
-            .to_string()
-            .contains(foundation_shared_kernel::settings::names::DB_MIN_CONNECTIONS));
-        Ok(())
+        /// Pins edits to the releases this names instead of the catalog's runtime manifest.
+        #[must_use]
+        pub fn with_served_releases(mut self, releases: Arc<dyn ServedReleases>) -> Self {
+            self.append_map_edit = self.append_map_edit.with_releases(releases);
+            self
+        }
     }
 }

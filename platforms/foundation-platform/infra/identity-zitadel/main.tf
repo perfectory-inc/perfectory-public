@@ -1,6 +1,6 @@
 # Zitadel's own configuration on AWS (W130, owner D2 2026-12-08: a fresh Zitadel v4 configured with the Terraform
 # zitadel provider). What configure-zitadel.sh does to the data host's Zitadel, as resources: the project, the
-# principal_kind claim action on the access token, one machine user per workload principal, the staff consoles'
+# principal_kind claim action on the access token, the staff consoles'
 # OIDC applications and the organization's login policy.
 #
 # It does not run from a laptop or a GitHub runner: Zitadel's management API is not on the edge (infra/identity-edge
@@ -14,8 +14,7 @@
 # encrypts the state with a passphrase of the identity config secret: it holds a console's client secret.
 #
 # What the identity runtime and the consoles need from it is the output `results`; the task's last container stores
-# it in its secret: the project id (identity-api's audience), each console's client, the workload principals'
-# subjects (the provisioner's bindings, as configure-zitadel.sh --emit-bindings writes them) and the owner's subject.
+# it in its secret: the project id (foundation-api's audience), each console's client and the owner's subject.
 
 terraform {
   required_version = "1.13.13"
@@ -137,11 +136,6 @@ variable "member_idps" {
   sensitive   = true
 }
 
-variable "principal_policy" {
-  description = "platforms/identity-platform/config/workload-principal-policy.v1.json, as read."
-  type        = string
-}
-
 variable "access" {
   description = "The contract's staff.access (aws-platform.contract.json), as JSON: Cloudflare Access's project, role, application and callback."
   type        = string
@@ -171,13 +165,18 @@ variable "load_test" {
 }
 
 variable "member_import" {
-  description = "The contract's member_import.active (aws-platform.contract.json): whether the old members' import's machine user and token exist."
-  type        = bool
+  description = "The old members' import's machine user and token (aws-platform.contract.json): whether they exist (member_import.active) and the token's last day (its secret's ends)."
+  type        = object({ active = bool, ends = string })
 }
 
 variable "member_link" {
   description = "The member-link machine user (aws-platform.contract.json identity.zitadel): its user name."
   type        = object({ username = string })
+}
+
+variable "hosted_sign_in" {
+  description = "Where Zitadel tells of what is typed on its own sign-in pages, and how long it waits (aws-platform.contract.json identity.hosted_sign_in)."
+  type        = object({ address = string, port = number, within_seconds = number })
 }
 
 variable "tokens" {
@@ -191,7 +190,7 @@ variable "administrators" {
 }
 
 variable "synthetic_members" {
-  description = "The contract's identity.synthetic_members (aws-platform.contract.json), as JSON: the load members' number and user name prefix, and the number of the owner's temporary members."
+  description = "The contract's identity.synthetic_members (aws-platform.contract.json), as JSON: the load members' number and user name prefix, the number of the owner's temporary members, and the user name of the member a deploy signs in as."
   type        = string
 }
 
@@ -240,12 +239,11 @@ provider "zitadel" {
 
 locals {
   # Only the consoles served at an https origin: a loopback one (dev_mode) is a data host's SSH-tunnel console.
-  consoles   = { for app in jsondecode(var.console_applications).applications : app.name => app if !app.dev_mode }
-  members    = { for app in jsondecode(var.member_applications).applications : app.name => app }
-  audiences  = { for service, kinds in jsondecode(var.audiences) : service => kinds if service != "reason" }
-  roles      = { for role in jsondecode(var.member_applications).roles : role.key => role }
-  login      = jsondecode(var.login_policy)
-  principals = { for principal in jsondecode(var.principal_policy).principals : principal.service_slug => principal }
+  consoles  = { for app in jsondecode(var.console_applications).applications : app.name => app if !app.dev_mode }
+  members   = { for app in jsondecode(var.member_applications).applications : app.name => app }
+  audiences = { for service, kinds in jsondecode(var.audiences) : service => kinds if service != "reason" }
+  roles     = { for role in jsondecode(var.member_applications).roles : role.key => role }
+  login     = jsondecode(var.login_policy)
   # The issuer's own Login V2, which staff sign in on. Named outright: the provider sends no login version for an
   # empty login_v2 block, and an app without one would fall to Login V1 once the instance no longer forces V2.
   login_v2_page = "https://${var.issuer_host}/ui/v2/login"
@@ -363,11 +361,12 @@ resource "zitadel_trigger_actions" "principal_kind" {
   action_ids   = [zitadel_action.principal_kind.id]
 }
 
+# The release before signs in with it. Nothing of this one does.
 resource "zitadel_machine_user" "principal" {
-  for_each          = local.principals
+  for_each          = { dawneer-web = "DawneerWeb" }
   org_id            = local.org_id
   user_name         = each.key
-  name              = replace(each.value.display_name, " ", "")
+  name              = each.value
   access_token_type = "ACCESS_TOKEN_TYPE_JWT"
 }
 
@@ -395,7 +394,7 @@ resource "zitadel_application_oidc" "console" {
 }
 
 # The first administrator (staff-grants.v1.json): let into the console and given its roles, so that somebody can give the
-# others theirs there. Made once: what a staff member may do is changed at the console (identity-api staff_accounts),
+# others theirs there. Made once: what a staff member may do is changed at the console (foundation-api staff_accounts),
 # and a run of this changes no role back.
 locals {
   first_staff = { for grant in jsondecode(var.staff_grants).grants : grant.who => grant.role... }
@@ -430,9 +429,9 @@ moved {
   to   = zitadel_user_grant.staff["owner/access"]
 }
 
-# The console's staff accounts screen (identity-api staff_accounts): it lets people in and out and gives them their roles.
+# The console's staff accounts screen (foundation-api staff_accounts): it lets people in and out and gives them their roles.
 # ORG_USER_MANAGER of the staff organization alone, the narrowest role that may; it cannot raise itself. It could set a
-# colleague's password, which identity-api never does and looks for every day (staff_accounts/daily.rs). Its tokens are
+# colleague's password, which foundation-api never does and looks for every day (staff_accounts/daily.rs). Its tokens are
 # token_expires'; the configuration writes the current one to the parameter only the staff task reads.
 resource "zitadel_machine_user" "staff_rights" {
   org_id            = local.org_id
@@ -475,6 +474,7 @@ resource "zitadel_hosted_login_translation" "staff" {
   language = "en"
   translations = jsonencode({
     password = {
+      errors = { failedToAuthenticateNoLimit = "Could not sign in. After several wrong tries, try again in a minute or set a new password. 여러 번 틀렸으면 1분 뒤에 다시 하거나 비밀번호를 새로 정하세요." }
       verify = { info = { passwordResetSent = "Please check your email. If no mail comes, ask an administrator for a link. 메일이 오지 않으면 관리자에게 링크를 받으세요." } }
       set    = { codeSent = "A new code has been sent to your email address. If no mail comes, ask an administrator for a link. 메일이 오지 않으면 관리자에게 링크를 받으세요." }
     }
@@ -997,21 +997,14 @@ output "results" {
       client_id     = app.client_id
       client_secret = app.client_secret
     } }
-    # The provisioner's bindings document, as configure-zitadel.sh --emit-bindings writes it.
-    bindings = {
-      schema_version = "identity.workload-principal-bindings.v1"
-      bindings = [for slug in sort(keys(zitadel_machine_user.principal)) : {
-        service_slug    = slug
-        zitadel_subject = zitadel_machine_user.principal[slug].id
-      }]
-    }
     },
     # Each console's client again at the top level, <name>_client_id and <name>_client_secret: an ECS task takes a
     # secret's key by its top-level name only (valueFrom json-key), as the staff plane's console does (infra/aws staff.tf).
     { for name, app in zitadel_application_oidc.console : "${name}_client_id" => app.client_id },
     { for name, app in zitadel_application_oidc.console : "${name}_client_secret" => app.client_secret },
-    # A member app's client, likewise: an id only, a public client has no secret.
+    # A member app's client, likewise.
     { for name, app in zitadel_application_oidc.member : "${name}_client_id" => app.client_id },
+    { for name, app in zitadel_application_oidc.member : "${name}_client_secret" => app.client_secret },
     # Each member-token service's audiences, <service>_audience (contract identity.audiences).
     { for service, kinds in local.audiences : "${service}_audience" => join(",", [for kind in kinds : kind == "members" ? zitadel_project.members.id : zitadel_project.platform.id]) },
   )
@@ -1130,7 +1123,7 @@ resource "zitadel_machine_user" "member_import" {
   name              = "MemberImport"
   access_token_type = "ACCESS_TOKEN_TYPE_BEARER"
   lifecycle {
-    enabled = var.member_import
+    enabled = var.member_import.active
   }
 }
 
@@ -1139,16 +1132,16 @@ resource "zitadel_org_member" "member_import" {
   user_id = zitadel_machine_user.member_import.id
   roles   = ["ORG_USER_MANAGER"]
   lifecycle {
-    enabled = var.member_import
+    enabled = var.member_import.active
   }
 }
 
 resource "zitadel_personal_access_token" "member_import" {
   org_id          = zitadel_org.members.id
   user_id         = zitadel_machine_user.member_import.id
-  expiration_date = "2027-03-31T00:00:00Z"
+  expiration_date = "${var.member_import.ends}T00:00:00Z"
   lifecycle {
-    enabled = var.member_import
+    enabled = var.member_import.active
   }
 }
 
@@ -1202,9 +1195,33 @@ resource "zitadel_personal_access_token" "member_sign_in" {
   expiration_date = each.value
 }
 
+# The member service, which counts what is typed on Zitadel's own sign-in pages (services/foundation-member-api
+# hosted_sign_in.rs). Zitadel makes the key it signs its word by, which goes to that service alone (member_link below).
+resource "zitadel_action_target" "hosted_sign_in" {
+  name               = "hosted-sign-in"
+  endpoint           = "http://${var.hosted_sign_in.address}:${var.hosted_sign_in.port}/internal/hosted-sign-in"
+  target_type        = "REST_WEBHOOK"
+  timeout            = "${var.hosted_sign_in.within_seconds}s"
+  interrupt_on_error = true
+  payload_type       = "PAYLOAD_TYPE_JSON"
+}
+
+# Asked before a password or a code is looked at, and told when it was right and when a sign-in is whole.
+resource "zitadel_action_execution_request" "hosted_sign_in" {
+  for_each   = toset(["CreateSession", "SetSession"])
+  method     = "/zitadel.session.v2.SessionService/${each.value}"
+  target_ids = [zitadel_action_target.hosted_sign_in.id]
+}
+
+resource "zitadel_action_execution_response" "hosted_sign_in" {
+  for_each   = toset(["session.v2.SessionService/CreateSession", "session.v2.SessionService/SetSession", "oidc.v2.OIDCService/CreateCallback"])
+  method     = "/zitadel.${each.value}"
+  target_ids = [zitadel_action_target.hosted_sign_in.id]
+}
+
 # Synthetic members (contract identity.synthetic_members): human users of the members' organization, made here alone,
 # never by hand. The load members sign in with one password; the owner's temporary members, made while the staff
-# owner slot names an address, with another, each by its name. Their passwords are set as they are made (write-only: in no state). The member
+# owner slot names an address, with another, each by its name; the member a deploy's last look signs in as, with the load members'. Their passwords are set as they are made (write-only: in no state). The member
 # link output names each one's id and kind, and the member service marks the member it makes of such a sign-in.
 locals {
   synthetic_members = jsondecode(var.synthetic_members)
@@ -1236,6 +1253,17 @@ resource "zitadel_human_user" "owner_trial" {
   initial_skip_password_change = true
 }
 
+resource "zitadel_human_user" "check_member" {
+  org_id                       = zitadel_org.members.id
+  user_name                    = local.synthetic_members.check
+  first_name                   = "Deploy"
+  last_name                    = "Check"
+  email                        = "${local.synthetic_members.check}@${zitadel_org.members.primary_domain}"
+  is_email_verified            = true
+  initial_password             = jsondecode(var.load_members_credentials).password
+  initial_skip_password_change = true
+}
+
 # Written to the member link secret alone (infra/aws identity-internal.tf), which only the member API's task reads.
 output "member_link" {
   sensitive = true
@@ -1245,9 +1273,13 @@ output "member_link" {
     # The sign-in routes' login client and the member apps whose requests they finish, as one comma list.
     sign_in_token   = zitadel_personal_access_token.member_sign_in[local.token_current].token
     sign_in_clients = join(",", [for app in zitadel_application_oidc.member : app.client_id])
-    # One string, as the member task's secret takes a key's value: {"<user id>": "load" | "temporary"}. zipmap, as the
+    # That client's own user, and the key of what Zitadel tells of its own pages.
+    sign_in_user       = zitadel_machine_user.member_sign_in.id
+    hosted_sign_in_key = zitadel_action_target.hosted_sign_in.signing_key
+    # One string, as the member task's secret takes a key's value: {"<user id>": "load" | "temporary" | "check"}. zipmap, as the
     # mocked provider of tests/ gives every user one id.
     synthetic = jsonencode(merge(
+      { (zitadel_human_user.check_member.id) = "check" },
       zipmap(zitadel_human_user.load_member[*].id, [for _ in zitadel_human_user.load_member : "load"]),
     zipmap(zitadel_human_user.owner_trial[*].id, [for _ in zitadel_human_user.owner_trial : "temporary"])))
   }

@@ -13,6 +13,7 @@ use super::{
     ConversationAuthor, ConversationListing, ConversationRequest, ConversationWith, Reader, Side,
     State, UNSEND_HOURS,
 };
+use crate::tell::News;
 
 /// A conversation as one of its sides has it.
 #[derive(FromRow)]
@@ -22,8 +23,6 @@ pub struct Row {
     pub conversation_id: Uuid,
     /// Whose key what staff write is sealed with.
     pub seeker_member_id: Uuid,
-    /// Whom staff who read it see: who began it and, when it is staff's side that did, who lists the listing.
-    pub members: Vec<Uuid>,
     /// The side of who reads.
     pub side: Side,
     /// Whether they read alone: an assistant of the office on that side.
@@ -128,7 +127,6 @@ const OPEN_TO_SEEKER: &str = "member.opens_to_seeker(c.conversation_id, l.listin
 fn row(reader: Reader<'_>) -> String {
     format!(
         "SELECT c.conversation_id, c.seeker_member_id, \
-            array_remove(ARRAY[c.seeker_member_id, CASE s.side WHEN 'seeker' THEN coalesce(o.member_id, o.answers) END], NULL) AS members, \
             s.side, s.read_only, \
             (SELECT CASE WHEN s.side = 'holder' OR c.for_request_id IS NOT NULL OR {OPEN_TO_SEEKER} THEN to_jsonb(l) \
                          ELSE to_jsonb(l) || jsonb_build_object('address', NULL) END \
@@ -608,29 +606,6 @@ pub struct Said<'a> {
     pub idempotency_key: Uuid,
 }
 
-/// The number of the message `writer` wrote with `idempotency_key`, if they did.
-///
-/// # Errors
-/// The store cannot be read.
-pub async fn written(
-    reads: &mut PgConnection,
-    conversation_id: Uuid,
-    writer: Reader<'_>,
-    idempotency_key: Uuid,
-) -> sqlx::Result<Option<i32>> {
-    let (member_id, staff_id) = apart(writer);
-    sqlx::query_scalar(
-        "SELECT number FROM member.conversation_message WHERE conversation_id = $1 AND idempotency_key = $2 \
-         AND member_id IS NOT DISTINCT FROM $3 AND staff_id IS NOT DISTINCT FROM $4",
-    )
-    .bind(conversation_id)
-    .bind(idempotency_key)
-    .bind(member_id)
-    .bind(staff_id)
-    .fetch_optional(reads)
-    .await
-}
-
 /// Who wrote, as the two columns that say it.
 pub(super) const fn apart(writer: Reader<'_>) -> (Option<Uuid>, Option<&str>) {
     match writer {
@@ -758,14 +733,11 @@ pub(super) fn across(side: &str) -> String {
 /// # Errors
 /// The store cannot be written.
 pub async fn tell_other_side(tx: &mut PgConnection, row: &Row) -> sqlx::Result<()> {
-    sqlx::query(&format!(
-        "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id) \
-         SELECT gen_random_uuid(), whom.member_id, 'conversation_message', 'conversation', $1::text \
-         FROM member.conversation c {across} \
-         WHERE c.conversation_id = $1 AND NOT EXISTS (SELECT FROM member.notification n WHERE n.member_id = whom.member_id \
-             AND n.kind = 'conversation_message' AND n.target_id = $1::text AND n.read_at IS NULL)",
+    sqlx::query(&News::ConversationMessage.sql(&format!(
+        "SELECT NULL, whom.member_id, c.conversation_id, NULL \
+         FROM member.conversation c {across} WHERE c.conversation_id = $1",
         across = across("$2")
-    ))
+    )))
     .bind(row.conversation_id)
     .bind(row.side)
     .execute(tx)

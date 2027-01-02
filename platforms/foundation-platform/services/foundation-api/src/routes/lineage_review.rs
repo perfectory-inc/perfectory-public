@@ -1,21 +1,15 @@
 //! Staff routes for deciding review items: parcel lineage, and the pairs of
 //! abolished 법정동 codes as a second item kind on the same routes.
 //!
-//! Every route is staff-only and authorized by the Identity Platform: reading, claiming and deciding
-//! need `foundation.lineage:review`; ruling on a decision that needs a second person needs
-//! `foundation.lineage:adjudicate`. The rules themselves live in `stewardship-domain`; this module
-//! only translates HTTP to the store and back.
+//! The rules themselves live in `stewardship-domain`; this module only translates HTTP to the store and back.
 
-use std::sync::Arc;
+use std::borrow::Cow;
 
 use axum::{
-    extract::{Path, Query, State},
-    http::HeaderMap,
-    routing::{get, post},
-    Extension, Json, Router,
+    extract::State,
+    http::{HeaderMap, StatusCode},
 };
 use chrono::Utc;
-use foundation_contracts::error::{ApiErrorResponse, InternalApiErrorResponse};
 use foundation_contracts::lineage_review::{
     LineageApprovalRequest, LineageApprovalVerdict, LineageDecisionDisposition,
     LineageDecisionOutcome, LineageDecisionRequest, LineageDecisionResponse,
@@ -24,6 +18,7 @@ use foundation_contracts::lineage_review::{
     LineageReviewItemPage, LineageReviewKind, LineageReviewStatus, LineageStewardDecision,
 };
 use serde::Deserialize;
+use service_shell::{routes, Api, At, Caller, Json, Path, Problem, Query, Staff};
 use stewardship_application::{
     DecideCommand, DecideOutcome, DecisionRecord, ReviewItemFilter, ReviewItemView,
 };
@@ -31,106 +26,34 @@ use stewardship_domain::{
     Candidate, DecisionDraft, ItemKind, LegalDongEvidence, Outcome, ReasonCode, ReviewStatus,
     StewardshipError,
 };
-use utoipa::{
-    openapi::security::{HttpAuthScheme, HttpBuilder, SecurityScheme},
-    IntoParams, Modify, OpenApi,
-};
+use utoipa::{IntoParams, OpenApi};
 use uuid::Uuid;
 
-use super::api_error::ApiError;
-use crate::identity_authorization::AuthorizedPrincipal;
+use super::{bad_query, door, Answer};
 use crate::state::AppState;
 
 const PAGE_LIMIT_MAX: u32 = 200;
 const PAGE_LIMIT_DEFAULT: u32 = 50;
 
+pub(super) fn api() -> Api<AppState> {
+    Api::new()
+        .route(door::lineage(), routes!(list_items))
+        .route(door::lineage(), routes!(get_item))
+        .route(door::lineage(), routes!(claim_item))
+        .route(door::lineage(), routes!(release_item))
+        .route(door::lineage(), routes!(decide_item))
+        .route(door::adjudicate(), routes!(rule_on_decision))
+}
+
 #[derive(OpenApi)]
-#[openapi(
-    paths(list_items, get_item, claim_item, release_item, decide_item, rule_on_decision),
-    components(schemas(
-        LineageReviewItemPage,
-        LineageReviewItem,
-        LineageReviewKind,
-        LineageReviewCandidate,
-        LineageLegalDongEvidence,
-        LineagePlaceReferenceEvidence,
-        LineageLegalDongCandidate,
-        LineageReviewClaim,
-        LineageReviewStatus,
-        LineageStewardDecision,
-        LineageDecisionOutcome,
-        LineageReasonCode,
-        LineageDecisionRequest,
-        LineageDecisionResponse,
-        LineageDecisionDisposition,
-        LineageApprovalRequest,
-        LineageApprovalVerdict,
-        ApiErrorResponse,
-        InternalApiErrorResponse
-    )),
-    modifiers(&LineageReviewSecurity),
-    tags((name = "lineage-review", description = "Staff decisions on parcel lineage and 법정동 code pairs the evidence could not settle"))
-)]
-pub(super) struct LineageReviewApiDoc;
+#[openapi()]
+struct Document;
 
 /// Returns the deterministic `OpenAPI` model of the steward API; the staff console generates its
 /// types from the committed copy (`generated/openapi/lineage-review.v1.json`).
 #[must_use]
 pub fn lineage_review_openapi_document() -> utoipa::openapi::OpenApi {
-    LineageReviewApiDoc::openapi()
-}
-
-struct LineageReviewSecurity;
-
-impl Modify for LineageReviewSecurity {
-    fn modify(&self, openapi: &mut utoipa::openapi::OpenApi) {
-        openapi
-            .components
-            .get_or_insert_default()
-            .add_security_scheme(
-                "lineage_staff_bearer",
-                SecurityScheme::Http(
-                    HttpBuilder::new()
-                        .scheme(HttpAuthScheme::Bearer)
-                        .description(Some("Authorized Foundation Platform staff identity"))
-                        .build(),
-                ),
-            );
-    }
-}
-
-pub(super) fn routes(state: &Arc<AppState>) -> Router<Arc<AppState>> {
-    let review = super::STAFF_LINEAGE_REVIEW;
-    Router::new()
-        .route(
-            "/catalog/v1/lineage-review/items",
-            super::protected_route(get(list_items), state, review, None),
-        )
-        .route(
-            "/catalog/v1/lineage-review/items/{id}",
-            super::protected_route(get(get_item), state, review, Some("id")),
-        )
-        .route(
-            "/catalog/v1/lineage-review/items/{id}/claim",
-            super::protected_route(post(claim_item), state, review, Some("id")),
-        )
-        .route(
-            "/catalog/v1/lineage-review/items/{id}/release",
-            super::protected_route(post(release_item), state, review, Some("id")),
-        )
-        .route(
-            "/catalog/v1/lineage-review/items/{id}/decisions",
-            super::protected_route(post(decide_item), state, review, Some("id")),
-        )
-        .route(
-            "/catalog/v1/lineage-review/decisions/{id}/approval",
-            super::protected_route(
-                post(rule_on_decision),
-                state,
-                super::STAFF_LINEAGE_ADJUDICATE,
-                Some("id"),
-            ),
-        )
+    Document::openapi().merge_from(api().openapi(At::Console))
 }
 
 /// Which review items to list.
@@ -170,30 +93,23 @@ struct DecideQuery {
     params(ListQuery),
     responses(
         (status = 200, description = "Review items in subject-code order", body = LineageReviewItemPage),
-        (status = 400, description = "A filter is malformed", body = ApiErrorResponse),
-        (status = 401, description = "Staff identity credential is missing or invalid"),
-        (status = 403, description = "Principal may not review lineage"),
-        (status = 500, description = "Internal persistence failure", body = InternalApiErrorResponse),
-        (status = 503, description = "Identity authorization is unavailable")
-    ),
-    security(("lineage_staff_bearer" = [])),
-    tag = "lineage-review"
+    )
 )]
 async fn list_items(
-    State(state): State<Arc<AppState>>,
+    State(state): State<AppState>,
     Query(query): Query<ListQuery>,
-) -> Result<Json<LineageReviewItemPage>, ApiError> {
+) -> Answer<Json<LineageReviewItemPage>> {
     if let Some(prefix) = query.prefix.as_deref() {
         if prefix.is_empty() || prefix.len() > 19 || !prefix.bytes().all(|b| b.is_ascii_digit()) {
-            return Err(ApiError::BadRequest("prefix is 1-19 digits".to_owned()));
+            return Err(bad_query("prefix", "숫자 1자리에서 19자리까지입니다."));
         }
     }
-    if let Some(after) = query.after.as_deref() {
-        check_code(after, "after")?;
+    if query.after.as_deref().is_some_and(|after| !is_code(after)) {
+        return Err(bad_query("after", "앞 쪽의 마지막 코드가 아닙니다."));
     }
     let limit = query.limit.unwrap_or(PAGE_LIMIT_DEFAULT);
     if limit == 0 || limit > PAGE_LIMIT_MAX {
-        return Err(ApiError::BadRequest(format!("limit is 1-{PAGE_LIMIT_MAX}")));
+        return Err(bad_query("limit", "1에서 200까지입니다."));
     }
     let views = state
         .lineage_stewardship
@@ -210,7 +126,7 @@ async fn list_items(
             Utc::now(),
         )
         .await
-        .map_err(stewardship_api_error)?;
+        .map_err(refusal)?;
     let full_page = views.len() == limit as usize;
     let items = views
         .into_iter()
@@ -230,24 +146,17 @@ async fn list_items(
     params(("id" = Uuid, Path, description = "Review item id")),
     responses(
         (status = 200, description = "The item with its candidates, claim and decisions", body = LineageReviewItem),
-        (status = 401, description = "Staff identity credential is missing or invalid"),
-        (status = 403, description = "Principal may not review lineage"),
-        (status = 404, description = "No such review item", body = ApiErrorResponse),
-        (status = 500, description = "Internal persistence failure", body = InternalApiErrorResponse),
-        (status = 503, description = "Identity authorization is unavailable")
-    ),
-    security(("lineage_staff_bearer" = [])),
-    tag = "lineage-review"
+    )
 )]
 async fn get_item(
-    State(state): State<Arc<AppState>>,
+    State(state): State<AppState>,
     Path(item_id): Path<Uuid>,
-) -> Result<Json<LineageReviewItem>, ApiError> {
+) -> Answer<Json<LineageReviewItem>> {
     let view = state
         .lineage_stewardship
         .get_item(item_id, Utc::now())
         .await
-        .map_err(stewardship_api_error)?;
+        .map_err(refusal)?;
     Ok(Json(item_response(view)?))
 }
 
@@ -257,28 +166,20 @@ async fn get_item(
     params(("id" = Uuid, Path, description = "Review item id")),
     responses(
         (status = 200, description = "Claimed or renewed for 30 minutes", body = LineageReviewClaim),
-        (status = 401, description = "Staff identity credential is missing or invalid"),
-        (status = 403, description = "Principal may not review lineage"),
-        (status = 404, description = "No such review item", body = ApiErrorResponse),
-        (status = 409, description = "Another steward holds the item", body = ApiErrorResponse),
-        (status = 500, description = "Internal persistence failure", body = InternalApiErrorResponse),
-        (status = 503, description = "Identity authorization is unavailable")
-    ),
-    security(("lineage_staff_bearer" = [])),
-    tag = "lineage-review"
+    )
 )]
 async fn claim_item(
-    State(state): State<Arc<AppState>>,
+    State(state): State<AppState>,
     Path(item_id): Path<Uuid>,
-    Extension(principal): Extension<AuthorizedPrincipal>,
-) -> Result<Json<LineageReviewClaim>, ApiError> {
+    caller: Caller<Staff>,
+) -> Answer<Json<LineageReviewClaim>> {
     let claim = state
         .lineage_stewardship
-        .claim(item_id, principal.principal_id, Utc::now())
+        .claim(item_id, &caller.staff_id, Utc::now())
         .await
-        .map_err(stewardship_api_error)?;
+        .map_err(refusal)?;
     Ok(Json(LineageReviewClaim {
-        claimed_by: claim.claimed_by.to_string(),
+        claimed_by: claim.claimed_by,
         expires_at: claim.expires_at,
     }))
 }
@@ -289,25 +190,19 @@ async fn claim_item(
     params(("id" = Uuid, Path, description = "Review item id")),
     responses(
         (status = 204, description = "The caller's claim, if any, is released"),
-        (status = 401, description = "Staff identity credential is missing or invalid"),
-        (status = 403, description = "Principal may not review lineage"),
-        (status = 500, description = "Internal persistence failure", body = InternalApiErrorResponse),
-        (status = 503, description = "Identity authorization is unavailable")
-    ),
-    security(("lineage_staff_bearer" = [])),
-    tag = "lineage-review"
+    )
 )]
 async fn release_item(
-    State(state): State<Arc<AppState>>,
+    State(state): State<AppState>,
     Path(item_id): Path<Uuid>,
-    Extension(principal): Extension<AuthorizedPrincipal>,
-) -> Result<axum::http::StatusCode, ApiError> {
+    caller: Caller<Staff>,
+) -> Answer<StatusCode> {
     state
         .lineage_stewardship
-        .release(item_id, principal.principal_id)
+        .release(item_id, &caller.staff_id)
         .await
-        .map_err(stewardship_api_error)?;
-    Ok(axum::http::StatusCode::NO_CONTENT)
+        .map_err(refusal)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[utoipa::path(
@@ -316,49 +211,38 @@ async fn release_item(
     request_body = LineageDecisionRequest,
     params(
         ("id" = Uuid, Path, description = "Review item id"),
-        ("Idempotency-Key" = Option<String>, Header, description = "Required unless dry_run: 8-200 printable ASCII characters"),
         DecideQuery
     ),
     responses(
         (status = 200, description = "Recorded, replayed, or dry run passed", body = LineageDecisionResponse),
-        (status = 400, description = "The decision is malformed, names no candidate, or cites `other` without a note", body = ApiErrorResponse),
-        (status = 401, description = "Staff identity credential is missing or invalid"),
-        (status = 403, description = "Principal may not review lineage"),
-        (status = 404, description = "No such review item", body = ApiErrorResponse),
-        (status = 409, description = "Evidence changed, another steward holds the item, the key was reused with another body, the predecessor is taken, or the 법정동 item is the data's to decide (split, awaiting data)", body = ApiErrorResponse),
-        (status = 500, description = "Internal persistence failure", body = InternalApiErrorResponse),
-        (status = 503, description = "Identity authorization is unavailable")
-    ),
-    security(("lineage_staff_bearer" = [])),
-    tag = "lineage-review"
+    )
 )]
 async fn decide_item(
-    State(state): State<Arc<AppState>>,
+    State(state): State<AppState>,
     Path(item_id): Path<Uuid>,
     Query(query): Query<DecideQuery>,
     headers: HeaderMap,
-    Extension(principal): Extension<AuthorizedPrincipal>,
+    caller: Caller<Staff>,
     Json(body): Json<LineageDecisionRequest>,
-) -> Result<Json<LineageDecisionResponse>, ApiError> {
+) -> Answer<Json<LineageDecisionResponse>> {
+    // The door tells a decision sent again; the ledger names each by its key.
     let idempotency_key = headers
         .get("idempotency-key")
         .and_then(|value| value.to_str().ok())
-        .unwrap_or_default()
-        .to_owned();
-    if idempotency_key.is_empty() && !query.dry_run {
-        return Err(ApiError::BadRequest(
-            "Idempotency-Key header is required".to_owned(),
-        ));
-    }
-    if let Some(code) = body.candidate_code.as_deref() {
-        check_code(code, "candidate_code")?;
+        .map_or_else(|| Uuid::now_v7().to_string(), str::to_owned);
+    if body
+        .candidate_code
+        .as_deref()
+        .is_some_and(|code| !is_code(code))
+    {
+        return Err(bad_decision("고른 후보의 코드를 읽지 못했습니다."));
     }
     let supersedes_decision_id = body
         .supersedes_decision_id
         .as_deref()
         .map(Uuid::parse_str)
         .transpose()
-        .map_err(|_| ApiError::BadRequest("supersedes_decision_id is not a UUID".to_owned()))?;
+        .map_err(|_| bad_decision("supersedes_decision_id 가 UUID 가 아닙니다."))?;
     let outcome = state
         .lineage_stewardship
         .decide(DecideCommand {
@@ -371,13 +255,13 @@ async fn decide_item(
                 evidence_etag: body.evidence_etag,
                 supersedes_decision_id,
             },
-            decider: principal.principal_id,
+            decider: caller.staff_id.clone(),
             idempotency_key,
             dry_run: query.dry_run,
             now: Utc::now(),
         })
         .await
-        .map_err(stewardship_api_error)?;
+        .map_err(refusal)?;
     Ok(Json(match outcome {
         DecideOutcome::Recorded(record) => {
             decision_response(LineageDecisionDisposition::Recorded, record)
@@ -400,60 +284,46 @@ async fn decide_item(
     params(("id" = Uuid, Path, description = "Decision id")),
     responses(
         (status = 200, description = "The ruling is recorded", body = LineageStewardDecision),
-        (status = 400, description = "The decision needs no ruling or already has one", body = ApiErrorResponse),
-        (status = 401, description = "Staff identity credential is missing or invalid"),
-        (status = 403, description = "Principal may not adjudicate, or is the decider", body = ApiErrorResponse),
-        (status = 500, description = "Internal persistence failure", body = InternalApiErrorResponse),
-        (status = 503, description = "Identity authorization is unavailable")
-    ),
-    security(("lineage_staff_bearer" = [])),
-    tag = "lineage-review"
+    )
 )]
 async fn rule_on_decision(
-    State(state): State<Arc<AppState>>,
+    State(state): State<AppState>,
     Path(decision_id): Path<Uuid>,
-    Extension(principal): Extension<AuthorizedPrincipal>,
+    caller: Caller<Staff>,
     Json(body): Json<LineageApprovalRequest>,
-) -> Result<Json<LineageStewardDecision>, ApiError> {
+) -> Answer<Json<LineageStewardDecision>> {
     let record = state
         .lineage_stewardship
         .approve(
             decision_id,
-            principal.principal_id,
+            &caller.staff_id,
             body.verdict == LineageApprovalVerdict::Approved,
             body.note,
         )
         .await
-        .map_err(stewardship_api_error)?;
+        .map_err(refusal)?;
     Ok(Json(decision_view(record)))
 }
 
-/// A subject or candidate code of any kind: a 19-digit PNU, a 10-digit 법정동 code or a place
-/// reference. The store checks the item's own kind.
-fn check_code(value: &str, field: &str) -> Result<(), ApiError> {
-    if [
+/// Whether it is a subject or candidate code of any kind: a 19-digit PNU, a 10-digit 법정동 code or a
+/// place reference. The store checks the item's own kind.
+fn is_code(value: &str) -> bool {
+    [
         ItemKind::Parcel,
         ItemKind::LegalDong,
         ItemKind::PlaceReference,
     ]
     .iter()
     .any(|kind| kind.is_code(value))
-    {
-        Ok(())
-    } else {
-        Err(ApiError::BadRequest(format!(
-            "{field} is a 19-digit PNU, a 10-digit 법정동 code or a place reference"
-        )))
-    }
 }
 
-fn item_response(view: ReviewItemView) -> Result<LineageReviewItem, ApiError> {
-    let candidates = view.item.candidates().map_err(stewardship_api_error)?;
-    let legal_dong = legal_dong_response(&view.item).map_err(stewardship_api_error)?;
+fn item_response(view: ReviewItemView) -> Answer<LineageReviewItem> {
+    let candidates = view.item.candidates().map_err(refusal)?;
+    let legal_dong = legal_dong_response(&view.item).map_err(refusal)?;
     let place_reference = view
         .item
         .place_reference()
-        .map_err(stewardship_api_error)?
+        .map_err(refusal)?
         .map(|evidence| LineagePlaceReferenceEvidence {
             source: evidence.source,
             reason: evidence.reason,
@@ -471,7 +341,7 @@ fn item_response(view: ReviewItemView) -> Result<LineageReviewItem, ApiError> {
         legal_dong,
         place_reference,
         claim: view.claim.map(|claim| LineageReviewClaim {
-            claimed_by: claim.claimed_by.to_string(),
+            claimed_by: claim.claimed_by,
             expires_at: claim.expires_at,
         }),
         decisions: view.decisions.into_iter().map(decision_view).collect(),
@@ -537,7 +407,7 @@ fn decision_view(record: DecisionRecord) -> LineageStewardDecision {
         candidate_code: record.candidate_code,
         reason_code: record.reason_code.map(contract_reason),
         note: record.note,
-        decided_by: record.decided_by.to_string(),
+        decided_by: record.decided_by,
         decided_at: record.decided_at,
         requires_approval: record.requires_approval,
         approval: record.approval,
@@ -623,21 +493,58 @@ const fn contract_reason(reason: ReasonCode) -> LineageReasonCode {
     }
 }
 
-fn stewardship_api_error(error: StewardshipError) -> ApiError {
-    match error {
-        StewardshipError::InvalidInput(message) | StewardshipError::InvalidState(message) => {
-            ApiError::BadRequest(message)
+fn bad_decision(says: impl Into<Cow<'static, str>>) -> Problem {
+    Problem::new(StatusCode::BAD_REQUEST, "bad_decision", says)
+}
+
+fn refusal(error: StewardshipError) -> Problem {
+    let (status, code, says) = match error {
+        StewardshipError::InvalidInput(says) | StewardshipError::InvalidState(says) => {
+            return bad_decision(says)
         }
-        StewardshipError::NotACandidate(_) => ApiError::BadRequest(error.to_string()),
-        StewardshipError::ItemNotFound => ApiError::NotFound(error.to_string()),
-        StewardshipError::StaleEvidence { .. }
-        | StewardshipError::ClaimedByAnother { .. }
-        | StewardshipError::IdempotencyConflict
-        | StewardshipError::PredecessorTaken { .. }
-        | StewardshipError::DataDecides { .. } => ApiError::Conflict(error.to_string()),
-        StewardshipError::SelfApproval => ApiError::Forbidden(error.to_string()),
-        StewardshipError::InvalidItem(detail) | StewardshipError::Persistence(detail) => {
-            ApiError::Internal(detail)
+        StewardshipError::InvalidItem(cause) | StewardshipError::Persistence(cause) => {
+            return Problem::internal(cause)
         }
-    }
+        StewardshipError::NotACandidate(_) => (
+            StatusCode::BAD_REQUEST,
+            "not_a_candidate",
+            "고른 것은 이 항목의 후보가 아닙니다.",
+        ),
+        StewardshipError::ItemNotFound => (
+            StatusCode::NOT_FOUND,
+            "no_such_item",
+            "그런 검토 항목이 없습니다.",
+        ),
+        StewardshipError::StaleEvidence { .. } => (
+            StatusCode::CONFLICT,
+            "stale_evidence",
+            "읽은 뒤에 근거가 바뀌었습니다. 다시 읽고 정해 주세요.",
+        ),
+        StewardshipError::ClaimedByAnother { .. } => (
+            StatusCode::CONFLICT,
+            "claimed_by_another",
+            "다른 직원이 보고 있는 항목입니다.",
+        ),
+        StewardshipError::IdempotencyConflict => (
+            StatusCode::CONFLICT,
+            "key_reused",
+            "같은 번호로 다른 결정을 이미 보냈습니다.",
+        ),
+        StewardshipError::PredecessorTaken { .. } => (
+            StatusCode::CONFLICT,
+            "predecessor_taken",
+            "고른 옛 필지는 이미 다른 필지와 같은 땅으로 정해졌습니다.",
+        ),
+        StewardshipError::DataDecides { .. } => (
+            StatusCode::CONFLICT,
+            "data_decides",
+            "자료가 정하는 항목이라 사람이 정하지 않습니다.",
+        ),
+        StewardshipError::SelfApproval => (
+            StatusCode::FORBIDDEN,
+            "own_decision",
+            "자기가 한 결정은 다른 사람이 승인합니다.",
+        ),
+    };
+    Problem::new(status, code, says)
 }

@@ -9,9 +9,6 @@
 /// Catalog context DTOs for industrial complex, file, spatial, and vector-tile APIs.
 pub mod catalog;
 
-/// Shared Foundation Platform HTTP error envelopes.
-pub mod error;
-
 /// The industrial complexes.
 pub mod complexes;
 

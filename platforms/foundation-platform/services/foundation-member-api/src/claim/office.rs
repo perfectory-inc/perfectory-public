@@ -4,7 +4,7 @@
 use anyhow::{anyhow, Context as _};
 use catalog_application::verify_real_estate_broker::VerifyRealEstateBroker;
 use catalog_domain::real_estate_broker::{BrokerMatch, BrokerVerifyQuery};
-use service_shell::Problem;
+use service_shell::{commit, Problem};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
@@ -100,7 +100,7 @@ pub(super) async fn claim(
         NameIs::Another => {
             return refused(state, member_id, to, RefusalReason::NameDiffers, &[]).await
         }
-        NameIs::Unknown | NameIs::Unverified => return Err(Reason::NotVerified.into()),
+        NameIs::Unknown => return Err(Reason::NotVerified.into()),
     }
     let said = listed(&state.pool, &state.queries, &state.broker, &query, number)
         .await
@@ -124,7 +124,7 @@ pub(super) async fn claim(
                 store::decide(&mut tx, before, over, &Basis::default(), by).await?;
             }
             store::await_roster(&mut tx, claim_id, member_id, number, &name).await?;
-            tx.commit().await?;
+            commit(tx).await?;
             return Ok(claim_id);
         }
     };
@@ -144,7 +144,7 @@ pub(super) async fn claim(
         tx.rollback().await?;
         return refused(state, member_id, to, refusal.reason(), &[]).await;
     }
-    tx.commit().await?;
+    commit(tx).await?;
     Ok(claim_id)
 }
 
@@ -214,7 +214,7 @@ impl Decider {
             return Ok(false);
         }
         store::tell_decided(&mut tx, (claim_id, member_id), to, "roster").await?;
-        tx.commit().await?;
+        commit(tx).await?;
         Ok(true)
     }
 

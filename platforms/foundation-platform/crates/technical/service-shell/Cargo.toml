@@ -15,18 +15,20 @@ workspace = true
 anyhow = { workspace = true }
 async-trait = { workspace = true }
 aws-config = { workspace = true }
+aws-lc-rs = { workspace = true }
 aws-sdk-sts = { workspace = true }
 axum = { workspace = true }
 foundation-identity-token = { workspace = true }
 foundation-shared-kernel = { workspace = true }
 foundation-workspace-hack.workspace = true
+reqwest = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 serde_path_to_error = { workspace = true }
 sqlx = { workspace = true }
 subtle = { workspace = true }
 tokio = { workspace = true, features = ["net", "rt", "sync", "time"] }
-tower-http = { workspace = true }
+tower-http = { workspace = true, features = ["compression-gzip", "compression-zstd"] }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 utoipa = { workspace = true }
@@ -34,7 +36,9 @@ utoipa-axum = { workspace = true }
 uuid = { workspace = true, features = ["v7"] }
 
 [dev-dependencies]
+flate2 = { workspace = true }
 foundation-disposable-database = { workspace = true }
+futures-util = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 tower = { workspace = true }
 wiremock = { workspace = true }

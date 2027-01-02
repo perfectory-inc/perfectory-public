@@ -4,7 +4,7 @@ use axum::{extract::State, http::StatusCode};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use service_shell::{Caller, Json, Member, Path, Problem, Query, Refused, Staff};
+use service_shell::{commit, Caller, Json, Member, Path, Problem, Query, Refused, Staff};
 use sqlx::{FromRow, PgConnection};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -21,7 +21,7 @@ use crate::{
     identity,
     organization::{self, Kind, Organization, Standing},
     refusal::Reason,
-    staff::{evidence, is_member, looked, names},
+    staff::{evidence, is_member, names},
     standing,
     suspension::{self, Suspension},
     Answer, AppState,
@@ -346,7 +346,7 @@ async fn shown(
         &json!({ "attributes": ["name", "contact_hint"], "member_ids": ids }),
     )
     .await?;
-    tx.commit().await?;
+    commit(tx).await?;
     Ok(shown)
 }
 
@@ -447,7 +447,7 @@ pub(crate) async fn set_role(
     }
     let to = Change::Role(change.role);
     store::change(&mut tx, organization_id, member_id, to, By::Member(me)).await?;
-    tx.commit().await?;
+    commit(tx).await?;
     let person = shown(&state, me, organization_id, Some(member_id)).await?;
     Ok(Json(
         person.into_iter().next().ok_or(Reason::NoSuchMembership)?,
@@ -488,7 +488,7 @@ pub(crate) async fn end(
         .ok_or(Reason::NoSuchMembership)?;
     let end = Change::End(reason);
     store::change(&mut tx, organization_id, member_id, end, By::Member(me)).await?;
-    tx.commit().await?;
+    commit(tx).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -505,7 +505,7 @@ async fn code(
         .queries
         .invite(&mut tx, organization_id, member_id, remake)
         .await?;
-    tx.commit().await?;
+    commit(tx).await?;
     Ok(Json(invite))
 }
 
@@ -550,7 +550,7 @@ async fn refused<T>(state: &AppState, member_id: Uuid, reason: Reason) -> Answer
     let problem = Problem::from(reason);
     let mut tx = state.pool.begin().await?;
     attempt::count(&mut tx, member_id, Refused::code(&reason)).await?;
-    tx.commit().await?;
+    commit(tx).await?;
     Err(problem)
 }
 
@@ -616,7 +616,7 @@ pub(crate) async fn join(
     };
     let name = identity::verified_name(&state.pool, state.vault.as_ref(), member_id).await?;
     let (number, sigungu_code) = (&office.registration_number, office.sigungu_code.as_deref());
-    let found = match name.flatten() {
+    let found = match name {
         Some(name) => at_office(&state.broker, &name, number, sigungu_code)
             .await
             .map_err(Problem::unavailable)?,
@@ -645,7 +645,7 @@ pub(crate) async fn join(
         return refused(&state, member_id, refusal.into()).await;
     }
     let place = one(&mut tx, member_id, organization_id).await?;
-    tx.commit().await?;
+    commit(tx).await?;
     Ok(Json(place.into()))
 }
 
@@ -705,7 +705,7 @@ pub(crate) async fn for_listing(
 )]
 pub(crate) async fn staff_list(
     State(state): State<AppState>,
-    caller: Caller<Staff>,
+    _: Caller<Staff>,
     Path(member_id): Path<Uuid>,
 ) -> Answer<Json<StaffMemberships>> {
     let mut reads = state.pool.acquire().await?;
@@ -715,14 +715,6 @@ pub(crate) async fn staff_list(
     let places = store::of_member(&mut reads, member_id, None, true).await?;
     let suspension = suspension::now(&mut reads, member_id).await?;
     drop(reads);
-    looked(
-        &state.pool,
-        &caller.staff_id,
-        "staff.member_read",
-        &member_id.to_string(),
-        &json!({ "seen": "memberships", "member_id": member_id }),
-    )
-    .await?;
     let vault = state.vault.as_ref();
     let mut names = names(&state.pool, vault, [member_id].into()).await?;
     Ok(Json(StaffMemberships {
@@ -818,7 +810,7 @@ pub(crate) async fn staff_place(
     };
     store::join(&mut tx, &place).await?.map_err(Reason::from)?;
     let place = one(&mut tx, member_id, organization_id).await?;
-    tx.commit().await?;
+    commit(tx).await?;
     Ok(Json(place.into()))
 }
 
@@ -850,7 +842,7 @@ pub(crate) async fn staff_end(
     if !store::change(&mut tx, organization_id, member_id, end, by).await? {
         return Err(Reason::NoSuchMembership.into());
     }
-    tx.commit().await?;
+    commit(tx).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

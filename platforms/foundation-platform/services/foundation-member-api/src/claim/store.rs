@@ -15,6 +15,7 @@ use crate::{
     membership::store::By,
     organization::{is_corporation, Kind},
     place,
+    tell::News,
 };
 
 /// The column a claim's 대표's name is sealed to.
@@ -555,7 +556,7 @@ const ROW: &str = "c.claim_id, c.member_id, c.kind, c.registration_number, c.rec
 pub async fn one(reads: &mut PgConnection, claim_id: Uuid) -> sqlx::Result<Option<Row>> {
     sqlx::query_as(&format!(
         "SELECT {ROW} FROM member.claim c \
-         JOIN member.member_current v ON v.member_id = c.member_id AND v.left_at IS NULL WHERE c.claim_id = $1"
+         JOIN member.member v ON v.member_id = c.member_id AND v.left_at IS NULL WHERE c.claim_id = $1"
     ))
     .bind(claim_id)
     .fetch_optional(&mut *reads)
@@ -572,7 +573,7 @@ pub async fn to_ask(conn: &mut PgConnection) -> sqlx::Result<Option<Row>> {
         "UPDATE member.claim c SET ask_again_at = now() \
                 + least(greatest((now() - c.recorded_at) / 2, interval '30 seconds'), interval '10 minutes') \
          WHERE c.claim_id = (SELECT d.claim_id FROM member.claim d \
-              JOIN member.member_current v ON v.member_id = d.member_id AND v.left_at IS NULL \
+              JOIN member.member v ON v.member_id = d.member_id AND v.left_at IS NULL \
               WHERE d.ask_again_at <= now() AND d.state IN ('checking', 'waiting') ORDER BY d.ask_again_at LIMIT 1 FOR UPDATE OF d SKIP LOCKED) \
          RETURNING {ROW}"
     ))
@@ -602,10 +603,23 @@ pub async fn still_asked(tx: &mut PgConnection, claim: &Row) -> sqlx::Result<boo
 pub async fn unanswered_for_a_day(reads: &mut PgConnection) -> sqlx::Result<Vec<(Uuid, Uuid)>> {
     sqlx::query_as(
         "SELECT c.claim_id, c.member_id FROM member.claim c \
-         JOIN member.member_current v ON v.member_id = c.member_id AND v.left_at IS NULL \
+         JOIN member.member v ON v.member_id = c.member_id AND v.left_at IS NULL \
          WHERE c.state = 'checking' AND c.ask_again_at IS NOT NULL AND c.recorded_at < now() - interval '1 day' \
          ORDER BY c.recorded_at LIMIT 100",
     )
+    .fetch_all(&mut *reads)
+    .await
+}
+
+/// Those of `claims` that are not decided and that the lane has not placed.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn not_placed(reads: &mut PgConnection, claims: &[Uuid]) -> sqlx::Result<Vec<Uuid>> {
+    sqlx::query_scalar(
+        "SELECT claim_id FROM member.claim WHERE claim_id = ANY ($1) AND state = 'checking' AND placed_at IS NULL",
+    )
+    .bind(claims)
     .fetch_all(&mut *reads)
     .await
 }
@@ -639,7 +653,7 @@ pub async fn undecided(reads: &mut PgConnection, for_the_lane: &[Uuid]) -> sqlx:
 pub async fn late(reads: &mut PgConnection, minutes: i32) -> sqlx::Result<BTreeSet<(Uuid, bool)>> {
     let late: Vec<(Uuid, bool)> = sqlx::query_as(
         "SELECT c.claim_id, c.placed_at IS NOT NULL FROM member.claim c \
-         JOIN member.member_current v ON v.member_id = c.member_id AND v.left_at IS NULL \
+         JOIN member.member v ON v.member_id = c.member_id AND v.left_at IS NULL \
          WHERE c.state = 'checking' AND c.kind = 'business' \
            AND c.recorded_at < now() - make_interval(mins => $1)",
     )
@@ -657,7 +671,7 @@ pub async fn late(reads: &mut PgConnection, minutes: i32) -> sqlx::Result<BTreeS
 pub async fn listed(reads: &mut PgConnection, days: i32) -> sqlx::Result<Vec<Row>> {
     sqlx::query_as(&format!(
         "SELECT {ROW} FROM member.claim c \
-         JOIN member.member_current v ON v.member_id = c.member_id AND v.left_at IS NULL \
+         JOIN member.member v ON v.member_id = c.member_id AND v.left_at IS NULL \
          WHERE c.state = 'checking' AND c.kind = 'brokerage' \
            AND (c.recorded_at < now() - make_interval(days => $1) OR EXISTS ( \
                SELECT FROM member.real_estate_broker_office o WHERE o.retired_by_load_id IS NULL \
@@ -1011,37 +1025,11 @@ pub async fn tell_decided(
     to: Move,
     verified_by: &str,
 ) -> sqlx::Result<()> {
-    let kind = match to {
-        Move::Join(_) => "business_claim_approved",
-        Move::Refuse(_) => "business_claim_refused",
+    let news = match to {
+        Move::Join(_) => News::BusinessClaimApproved,
+        Move::Refuse(_) => News::BusinessClaimRefused,
         Move::Wait(_) | Move::Review(_) => return Ok(()),
     };
     let detail = Some(json!({ "verified_by": verified_by }));
-    tell(tx, member_id, kind, ("business_claim", claim_id), detail).await
-}
-
-/// Tells `member_id` of a claim of theirs or of a business they were in.
-///
-/// # Errors
-/// The store cannot be written.
-pub async fn tell(
-    tx: &mut PgConnection,
-    member_id: Uuid,
-    kind: &str,
-    (target_kind, target_id): (&str, Uuid),
-    detail: Option<serde_json::Value>,
-) -> sqlx::Result<()> {
-    sqlx::query(
-        "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id, detail) \
-         VALUES ($1, $2, $3, $4, $5, $6)",
-    )
-    .bind(Uuid::now_v7())
-    .bind(member_id)
-    .bind(kind)
-    .bind(target_kind)
-    .bind(target_id.to_string())
-    .bind(detail)
-    .execute(&mut *tx)
-    .await
-    .map(|_| ())
+    news.tell(tx, member_id, claim_id, detail).await
 }

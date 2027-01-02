@@ -19,13 +19,13 @@
       "on_leave": "erase",
       "days": null,
       "basis": "개인정보 보호법 제21조: destroyed without delay once its purpose ends.",
-      "stores": ["member.contact_version", "zitadel.user"]
+      "stores": ["member.contact_version", "member.contact", "zitadel.user"]
     },
     {
       "kind": "member_activity",
       "on_leave": "erase",
       "days": null,
-      "basis": "개인정보 보호법 제21조. A message its writer took back is shut to both sides at once and kept 30 days for the one who received it to report (until staff decide a report of it, when that is later); then the erasure run deletes it with its photos. A leaving deletes it with the rest, and a conversation with the last word in it: what the other side wrote stays theirs.",
+      "basis": "개인정보 보호법 제21조. A message its writer took back is shut to both sides at once and kept 30 days for the one who received it to report (until staff decide a report of it, when that is later); then the erasure run deletes it with its photos. A notification is shown for 365 days, and then the erasure run deletes it, read or not. A leaving deletes them with the rest, and a conversation with the last word in it: what the other side wrote stays theirs.",
       "stores": ["member.interest_version", "member.interest", "member.notification", "member.membership_version", "member.membership", "member.claim", "member.claim_decision", "member.document", "member.document_reading", "member.refused_attempt", "member.paper_statement", "member.member_suspension", "member.deal_request", "member.deal_request_step", "member.deal_offer", "member.deal_lead", "listing.proposal", "member.seller_look", "member.conversation", "member.conversation_message", "member.conversation_photo", "member.conversation_visit", "member.conversation_report_memo", "member.alias", "member.saved_reply", "listing.photo_upload", "listing.photo_leaving", "gongzzang.session"]
     },
     {
@@ -76,14 +76,14 @@
       "kind": "dispute_record",
       "on_leave": "keep",
       "days": 1095,
-      "basis": "전자상거래법 시행령 제6조: consumer complaints and disputes, 3 years. A mail to the inquiry address (s3.inquiry_mail) is anyone's, member or not, so its days run from the day it came and a leaving does not end it. A report of a message holds ids and its reason, never the words, nor what the reporter said beside it, which leave as member_activity says.",
-      "stores": ["listing.listing_report", "listing.listing_report_decision", "listing.listing_report_undone", "member.conversation_report", "member.conversation_report_decision", "s3.inquiry_mail"]
+      "basis": "전자상거래법 시행령 제6조: consumer complaints and disputes, 3 years. A mail to the inquiry address (s3.inquiry_mail) is anyone's, member or not, so its days run from the day it came and a leaving does not end it; that staff are done with it, which holds its id alone, goes by the same days. A report of a message holds ids and its reason, never the words, nor what the reporter said beside it, which leave as member_activity says.",
+      "stores": ["listing.listing_report", "listing.listing_report_decision", "listing.listing_report_undone", "member.conversation_report", "member.conversation_report_decision", "member.inquiry_done", "s3.inquiry_mail"]
     },
     {
       "kind": "access_record",
       "on_leave": "keep",
       "days": 730,
-      "basis": "개인정보의 안전성 확보조치 기준 제8조 (at least 1 year; 2 years above 50,000 people, kept so from the start: no one watches for the day the number is passed), 통신비밀보호법 시행령 제41조 (3 months). Kept by age, not erased per person. How many wrong passwords a browser, or the browsers no one has signed in from, gave for a name is counted for a day by a keyed hash and says no name; the daily erasure run deletes it once the day is over.",
+      "basis": "개인정보의 안전성 확보조치 기준 제8조 (at least 1 year; 2 years above 50,000 people, kept so from the start: no one watches for the day the number is passed), 통신비밀보호법 시행령 제41조 (3 months). Kept by age, not erased per person. How many wrong passwords a browser, or the browsers no one has signed in from, gave for a name is counted for a day by a hash and says no name; the daily erasure run deletes it once the day is over, and the count of a browser someone came in by on the login server's own pages a year after they last did, as long as that page's cookie lives.",
       "stores": ["member.access_record", "member.password_try"]
     },
     {
@@ -102,6 +102,7 @@
     }
   ],
   "not_personal": {
+    "service.answered": "What a request sent again is told from, for a day: a hash of who asked and what, and the answer sealed with a key that only the request sent again brings, and with the member's own key when it shows a value of theirs. No row says whose it is, and none opens without its sender.",
     "member.organization": "A broker office or a business by its registration number, and a corporation's own, alone, which the public registries confirm to anyone who asks; who is in it is in its membership versions.",
     "member.stream_pass": "The hash of a pass that opens a member's news once, beside the member's id: used, taken back by a sign-out or over in a minute, it is deleted.",
     "member.workplace": "A workplace of a business by its registration number alone, which the National Tax Service confirms to anyone who asks.",

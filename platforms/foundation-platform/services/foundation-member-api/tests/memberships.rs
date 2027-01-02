@@ -13,7 +13,7 @@ use foundation_member_api::{
 };
 use serde_json::{json, Value};
 use shared::{
-    rows::{self, SIGUNGU},
+    rows::{self, told_in_other_words, told_of_places, SIGUNGU},
     service::{ask, left, marked, member, verified, Rig, TaxOffice, LISTING_SECRET},
 };
 use sqlx::PgPool;
@@ -245,6 +245,16 @@ async fn an_office_is_claimed_by_its_representative_and_its_people_join_by_its_i
                 (head_id, resigned, Some(head_id)),
             ]
         );
+        // Each is told of what another did to their place, and of nothing they did themself.
+        for (whose, told) in [
+            (stranger_id, &["brokerage role_set broker"][..]),
+            (assistant_id, &["brokerage removed_by_representative"][..]),
+            (broker_id, &[][..]),
+            (head_id, &[][..]),
+        ] {
+            assert_eq!(told_of_places(&rig.admin, whose).await?, told);
+        }
+        assert_eq!(told_in_other_words(&rig.admin).await?, []);
         let audited: Vec<(String, i64)> = sqlx::query_as(
             "SELECT action, count(*) FROM audit.event \
              WHERE action LIKE 'membership.%' OR action LIKE 'organization.%' GROUP BY action ORDER BY action",
@@ -496,6 +506,10 @@ async fn staff_put_a_member_in_an_organization_and_end_it_on_the_papers_they_che
                 (3, true, Some("staff-1"), Some(note)),
             ]
         );
+        assert_eq!(
+            told_of_places(&rig.admin, someone).await?,
+            ["brokerage joined broker", "brokerage removed_by_staff", "brokerage joined broker"]
+        );
         // The audit names who did what where, never their note.
         let audited: Vec<(String, String, String)> = sqlx::query_as(
             "SELECT action, actor_subject, coalesce(after::text, '') FROM audit.event \
@@ -507,9 +521,9 @@ async fn staff_put_a_member_in_an_organization_and_end_it_on_the_papers_they_che
         assert_eq!(
             who,
             [
-                ("membership.join", "staff:staff-1"),
-                ("membership.end", "staff:staff-2"),
-                ("membership.join", "staff:staff-1"),
+                ("membership.join", "staff-1"),
+                ("membership.end", "staff-2"),
+                ("membership.join", "staff-1"),
             ]
         );
         assert!(audited.iter().all(|(_, _, after)| !after.contains("합성")));

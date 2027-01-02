@@ -1,21 +1,24 @@
 """The audit chain on AWS, in this code location: two assets, defined only while the contract's
-`audit.enabled` is true (the switch PR turns it on with the host's audit_import and audit_digest off).
+`audit.enabled` is true.
 
 - `audit/import`, daily (`audit.import.beat`): reads CloudTrail's event history (LookupEvents) in each of
   `audit.cloudtrail.regions` for write events by people and CI (§2), and the GitHub events the audit-events workflow
   wrote under the bucket's `audit.github_prefix` (merged pull requests, aws-apply runs), from the last run's end less
   the overlap (90 days the first time), and hands them to the publisher's import-audit-events as one events file
   (FOUNDATION_AUDIT_EVENTS_FILE); the importer appends them through audit.append, each row once.
-- `audit/digest`, hourly (`audit.digest.beat`): prepare-audit-digest, then the pinned cosign
+- `audit/digest`, hourly (`audit.digest.beat`): prepare-audit-digest, then each digest not there yet goes with its rows
+  into the record's locked copy in the audit bucket (`audit.copy`), then the pinned cosign
   signs each pending digest with the KMS witness key (`awskms:///<alias>`, the key never leaves KMS) into the public
   Rekor log, then record-audit-digest keeps each bundle; the first run of each week also verifies every kept bundle
-  against a declared key (the KMS key, or a retired one under config/audit-witness-keys).
+  against a declared key (the KMS key, or a retired one under config/audit-witness-keys) and the whole copy against the
+  record.
 
 Each run carries its own role (infra/aws-base audit.tf) under the run path and reads the audit writer's database secret,
 which logs in as foundation_audit_importer (§4).
 """
 
 import datetime
+import functools
 import json
 import os
 import pathlib
@@ -228,6 +231,8 @@ def reviewed(rows, most_seen):
         sign_ins += action == "staff.sign_in"
         if not action.startswith("staff.sign_"):
             many = after.get("member_ids") or after.get("seen")
+            if isinstance(many, dict):  # the ids of the rows an answer listed, by what they are of
+                many = max(many.values(), key=len, default=None)
             person.update(many if isinstance(many, list) else [object_id])
     most = max(map(len, seen.values()), default=0)
     findings = [text for wrong, text in (
@@ -238,16 +243,61 @@ def reviewed(rows, most_seen):
     return findings, {"staff": len(seen), "sign_ins": sign_ins, "events": len(rows), "most_seen_by_one": most}
 
 
-def staff_events(url, since):
+def asked(url, sql, *values):
     import psycopg2
 
     connection = psycopg2.connect(url, connect_timeout=10)
     try:
         with connection.cursor() as cursor:
-            cursor.execute(STAFF_EVENTS, (since,))
+            cursor.execute(sql, values)
             return cursor.fetchall()
     finally:
         connection.close()
+
+
+# ---------------------------------------------------------------- the record's copy outside the database
+
+
+def copied(s3, audit):
+    """The digests of the copy, each with its object's MD5 (the ETag of an object put whole under SSE-S3). A locked object is
+    never deleted or changed, only covered by a marker or another version: one that is, is refused by name."""
+    prefix, found, covered = audit["copy"]["prefix"], {}, set()
+    for page in s3.get_paginator("list_object_versions").paginate(Bucket=audit["bucket"], Prefix=prefix):
+        for entry in [*page.get("Versions", []), *page.get("DeleteMarkers", [])]:
+            number = int(entry["Key"].removeprefix(prefix).removesuffix(".jsonl"))
+            if number in found:
+                covered.add(number)
+            found[number] = entry.get("ETag", "").strip('"')
+    covered |= {number for number, md5 in found.items() if not md5}
+    if covered:
+        raise RuntimeError(f"the audit copy of digest(s) {sorted(covered)} was covered by another version or a delete marker")
+    return found
+
+
+def ahead(found, ask):
+    """Refuses to go on from a record older than its copy: the next digest would be another of a number the copy has."""
+    [(last,)] = ask("SELECT coalesce(max(digest_no), 0) FROM audit.digest")
+    if max(found, default=0) > last:
+        raise RuntimeError(f"the record ends at digest {last} and its copy at {max(found)}: the database was put back to an "
+                           "earlier time, and the rollout's migrate step puts back what it lost")
+
+
+def copy(s3, audit, found, ask, now, whole):
+    """Puts every digest the copy lacks there with its rows, oldest first, so that the copy is always the record's beginning;
+    `whole` first holds every object there against what the record says now."""
+    if whole:
+        differ = [number for number, md5 in ask("SELECT digest_no, md5(audit.digest_object(digest_no)) FROM audit.digest")
+                  if found.get(number, md5) != md5]
+        if differ:
+            raise RuntimeError(f"digest(s) {differ} of the record are not what their locked copy says")
+    until = now + datetime.timedelta(days=audit["copy"]["locked_days"])
+    missing = [number for number, in ask("SELECT digest_no FROM audit.digest ORDER BY digest_no") if number not in found]
+    for number in missing:
+        [(text,)] = ask("SELECT audit.digest_object(%s)", number)
+        s3.put_object(Bucket=audit["bucket"], Key=f"{audit['copy']['prefix']}{number}.jsonl", Body=text.encode(),
+                      ContentType="application/x-ndjson", IfNoneMatch="*", ChecksumAlgorithm="SHA256",
+                      ObjectLockMode="COMPLIANCE", ObjectLockRetainUntilDate=until)
+    return len(missing)
 
 
 # ---------------------------------------------------------------- the runs
@@ -280,7 +330,7 @@ def declared_keys(platform):
 
 def witness(directory, platform, log, cosign=COSIGN, run=subprocess.run):
     """Signs each pending digest, oldest first, into Rekor; stops at the first that fails (it stays pending for the next
-    run, as the host's audit-witness.sh). On the weekly check every kept bundle must verify against a declared key."""
+    run). On the weekly check every kept bundle must verify against a declared key."""
     key = f"awskms:///{platform['audit']['witness_key_alias']}"
     verify = directory / "verify"
     checked = 0
@@ -349,7 +399,7 @@ def definitions(platform=None):
                             encoding="utf-8")
             url = collect_lane.database_url(session.client("secretsmanager"), platform, "audit_importer")
             publisher("import-audit-events", environment(url, FOUNDATION_AUDIT_EVENTS_FILE=str(path)), context.log.info)
-        findings, looked = reviewed(staff_events(url, since), audit["staff_access"]["most_seen"])
+        findings, looked = reviewed(asked(url, STAFF_EVENTS, since), audit["staff_access"]["most_seen"])
         counts = {source: sum(1 for each in events if each["source"] == source) for source in ("aws", "github", "deploy")}
         return MaterializeResult(
             metadata={"read_until": mark, "read_since": since.isoformat(), **counts},
@@ -359,17 +409,22 @@ def definitions(platform=None):
     @asset(key=digest_key, group_name=KIND, kinds={"postgres"},
            freshness_policy=instigators.each_beat(audit["digest"]["beat"]),
            automation_condition=AutomationCondition.on_cron(*collect_lane.cron_of(audit["digest"]["beat"])),
-           description="The hourly digest of the audit chain, witnessed in Rekor with the KMS key.")
+           description="The hourly digest of the audit chain, copied with its rows to the locked place and witnessed in "
+                       "Rekor with the KMS key.")
     def audit_digest(context):
         import boto3
 
         session = boto3.Session(region_name=platform["region"])
         url = collect_lane.database_url(session.client("secretsmanager"), platform, "audit_importer")
         now = datetime.datetime.now(datetime.timezone.utc)
+        s3, ask = session.client("s3"), functools.partial(asked, url)
+        found = copied(s3, audit)
+        ahead(found, ask)
         with tempfile.TemporaryDirectory() as scratch:
             directory = pathlib.Path(scratch)
             extra = {"RUNTIME_DIRECTORY": scratch, **({"FOUNDATION_AUDIT_VERIFY_ALL": "1"} if weekly(now) else {})}
             publisher("prepare-audit-digest", environment(url, **extra), context.log.info)
+            added = copy(s3, audit, found, ask, now, weekly(now))
             os.environ.setdefault("AWS_REGION", platform["region"])
             os.environ["HOME"] = scratch  # cosign keeps Sigstore's trust root under $HOME/.sigstore
             outcome = witness(directory, platform, context.log.info)
@@ -377,7 +432,7 @@ def definitions(platform=None):
                 publisher("record-audit-digest", environment(url, RUNTIME_DIRECTORY=scratch), context.log.info)
         if outcome["witnessed"] < outcome["pending"]:
             raise RuntimeError(f"{outcome['pending'] - outcome['witnessed']} digest(s) stay pending for the next run")
-        return MaterializeResult(metadata=outcome)
+        return MaterializeResult(metadata={**outcome, "copied": added})
 
     sensors = [AutomationConditionSensorDefinition(
         f"audit_{which}_automation", target=[key], run_tags=run_tags(platform, which),

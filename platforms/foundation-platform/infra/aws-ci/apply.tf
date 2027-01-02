@@ -335,7 +335,7 @@ data "aws_iam_policy_document" "apply_watch" {
   # fixed layer sets those, and none more is needed (only IAM policies of this account name the bucket).
   statement {
     sid       = "KeepTheAuditBucket"
-    actions   = ["s3:CreateBucket", "s3:PutBucketOwnershipControls", "s3:PutBucketPublicAccessBlock", "s3:PutBucketTagging", "s3:PutBucketVersioning", "s3:PutEncryptionConfiguration"]
+    actions   = ["s3:CreateBucket", "s3:PutBucketObjectLockConfiguration", "s3:PutBucketOwnershipControls", "s3:PutBucketPublicAccessBlock", "s3:PutBucketTagging", "s3:PutBucketVersioning", "s3:PutEncryptionConfiguration"]
     resources = [local.audit_bucket]
   }
 

@@ -105,6 +105,9 @@ const ServerEnvSchema = z.object({
   NAVER_MAPS_CLIENT_ID: requiredPublicClientId,
   ZITADEL_ISSUER: isProduction ? requiredProductionPublicUrl : requiredUrl,
   ZITADEL_CLIENT_ID: requiredZitadelIdentifier,
+  // Only this server exchanges and renews the members' tokens, so it proves which client it is. A local Zitadel's client
+  // has none.
+  ZITADEL_CLIENT_SECRET: isProduction ? z.string().min(1) : z.string().min(1).optional(),
   ZITADEL_AUDIENCE: requiredZitadelIdentifier,
   // The members' organization (identity results member_org_id): sign-in and registration use its policy and providers.
   // A local Zitadel has none, so outside production it may be absent and the instance's default applies.
@@ -140,6 +143,7 @@ const parsed = ServerEnvSchema.safeParse({
   INQUIRY_ADDRESS: process.env.INQUIRY_ADDRESS,
   ZITADEL_ISSUER: process.env.ZITADEL_ISSUER,
   ZITADEL_CLIENT_ID: process.env.ZITADEL_CLIENT_ID,
+  ZITADEL_CLIENT_SECRET: process.env.ZITADEL_CLIENT_SECRET,
   ZITADEL_AUDIENCE: process.env.ZITADEL_AUDIENCE,
   ZITADEL_ORGANIZATION_ID: process.env.ZITADEL_ORGANIZATION_ID,
   ZITADEL_REDIRECT_URI: process.env.ZITADEL_REDIRECT_URI,

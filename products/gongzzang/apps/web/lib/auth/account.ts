@@ -31,6 +31,20 @@ export const leave = (): Promise<string> => endedAt(API.auth.withdraw);
 /** 모든 기기에서 로그아웃해요. */
 export const signOutEverywhere = (): Promise<string> => endedAt(API.auth.logoutEverywhere);
 
+/** 내가 로그인해 있는 브라우저 하나. */
+export interface SignedInBrowser {
+  readonly id: string;
+  /** `Windows`, `Android` 처럼 브라우저가 스스로 말한 이름. 말하지 않았으면 null 이에요. */
+  readonly system: string | null;
+  /** `Chrome`, `Mobile Safari` 처럼. */
+  readonly browser: string | null;
+  readonly signed_in_at: string;
+  /** 마지막으로 쓴 때. 5분쯤 늦을 수 있어요. */
+  readonly used_at: string;
+  /** 지금 이 브라우저. */
+  readonly here: boolean;
+}
+
 async function endedAt(path: string): Promise<string> {
   const { url } = await web.post(path).json<{ url: string }>();
   forgetWritten();

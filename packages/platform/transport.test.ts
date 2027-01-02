@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { invitedTo, myDocument, sendMessage, uploadDocument } from "./generated/member";
+import { invitedTo, join, myDocument, sendMessage, uploadDocument } from "./generated/member";
 import { myStandingOptions } from "./generated/member/@tanstack/react-query.gen";
 import { RELAYED } from "./generated/relay";
 import { clientFor, PlatformError } from "./index";
@@ -49,6 +49,17 @@ it("sends a file as the type it is", async () => {
   const body = new Blob(["x"], { type: "image/png" });
   await uploadDocument({ client, body, query: { kind: "business_certificate" } });
   expect(new Headers(sent.mock.calls[0]?.[1]?.headers).get("content-type")).toBe("image/png");
+});
+
+it("gives each write a key of its own, and a read none", async () => {
+  const { sent, client } = answering(() => Response.json({}));
+  await join({ client, path: { code: "x" } });
+  await join({ client, path: { code: "x" } });
+  await invitedTo({ client, path: { code: "x" } });
+  const keys = sent.mock.calls.map(([, init]) => new Headers(init?.headers).get("idempotency-key"));
+  expect(new Set(keys).size).toBe(3);
+  expect(keys[0]).toMatch(/^[0-9a-f-]{36}$/);
+  expect(keys[2]).toBeNull();
 });
 
 it("asks once more what has a key when no answer came, and nothing else", async () => {

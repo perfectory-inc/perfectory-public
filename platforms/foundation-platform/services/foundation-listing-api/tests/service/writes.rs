@@ -17,6 +17,49 @@ use wiremock::{
 
 use crate::stage::{approve, land, land_but, As, Stage, OTHER_PNU, PNU};
 
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_member_verifies_who_they_are_before_any_route_of_a_members_work_opens() -> TestResult {
+    run_in_production_database("listing_unverified", |admin| async move {
+        let stage = Stage::new(admin).await?;
+        let member = stage.unverified().await?;
+        let document = foundation_listing_api::openapi_document()?;
+        let mut asked = 0;
+        for (path, operations) in document["paths"].as_object().ok_or("no paths")? {
+            let uri: String = path
+                .split('/')
+                .map(|part| {
+                    if part.starts_with('{') {
+                        Uuid::nil().to_string()
+                    } else {
+                        part.to_owned()
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join("/");
+            for (method, operation) in operations.as_object().ok_or("no operations")? {
+                if !operation["security"][0]["memberToken"].is_array() {
+                    continue;
+                }
+                let method: Method = method.to_uppercase().parse()?;
+                let answer = stage
+                    .send(As::Member(member), method, &uri, &[], None)
+                    .await?;
+                assert_eq!(answer.refused(), (403, "not_verified"), "{path}");
+                asked += 1;
+            }
+        }
+        assert!(asked >= 15, "{asked}");
+        // What anyone reads stays open to them.
+        assert_eq!(
+            stage.get(As::Member(member), "/v1/listings").await?.status,
+            StatusCode::OK
+        );
+        Ok(())
+    })
+    .await
+}
+
 // One story, read top to bottom: each step stands on the one before.
 #[allow(clippy::too_many_lines)]
 #[tokio::test]
@@ -304,7 +347,8 @@ async fn a_new_listing_names_its_organization_says_what_it_must_and_is_made_once
         assert_eq!(made(unsaid).await?.refused(), (422, "bad_fields"));
 
         // The same ask twice, one after the other or at once, makes one.
-        let key = [(header::HeaderName::from_static("idempotency-key"), "one")];
+        let key = "99999999-0000-7000-8000-000000000001";
+        let key = [(header::HeaderName::from_static("idempotency-key"), key)];
         let fields = land();
         let ask = || stage.send(As::Member(broker), Method::POST, &uri, &key, Some(&fields));
         let (first, second) = tokio::try_join!(ask(), ask())?;

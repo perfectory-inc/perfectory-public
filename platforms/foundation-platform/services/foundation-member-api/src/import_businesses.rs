@@ -5,6 +5,7 @@
 
 use anyhow::Context as _;
 use serde_json::json;
+use service_shell::commit;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
@@ -114,7 +115,7 @@ pub(crate) async fn business_office(
             Raised::Not => certificates.not("represented_by_another"),
         }
     }
-    tx.commit().await?;
+    commit(tx).await?;
     Ok(put)
 }
 

@@ -1,12 +1,18 @@
-//! What staff do whoever the member is: find one by e-mail or phone, and leave a trace of every look and sign-in.
+//! What staff do whoever the member is: find one by e-mail or phone, sign in and out, and what is kept of their looks.
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use async_trait::async_trait;
 use axum::{extract::State, http::StatusCode};
 use futures_util::{stream, StreamExt as _};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
-use service_shell::{Caller, Json, Staff};
+use serde_json::json;
+use service_shell::{
+    audit::{InTheLog, Look, Looks},
+    commit,
+    request::met,
+    Caller, Json, Staff,
+};
 use sqlx::PgPool;
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -49,8 +55,8 @@ pub(crate) fn evidence(memo: &str) -> Option<&str> {
 /// Whether `member_id` is a member now (not left), the canary aside.
 pub(crate) async fn is_member(tx: &mut sqlx::PgConnection, member_id: Uuid) -> sqlx::Result<bool> {
     sqlx::query_scalar(
-        "SELECT EXISTS (SELECT FROM member.member_current \
-         WHERE member_id = $1 AND left_at IS NULL AND member_id <> member.canary_id())",
+        "SELECT EXISTS (SELECT FROM member.member \
+         WHERE member_id = $1 AND version IS NOT NULL AND left_at IS NULL AND member_id <> member.canary_id())",
     )
     .bind(member_id)
     .fetch_one(&mut *tx)
@@ -58,46 +64,29 @@ pub(crate) async fn is_member(tx: &mut sqlx::PgConnection, member_id: Uuid) -> s
 }
 
 impl Queries {
-    /// The members whose contact holds `contact`, an e-mail or a phone, now, found by its keyed hash; the read is audited
-    /// as `staff`'s.
+    /// The members whose contact holds `contact`, an e-mail or a phone, now, found by its keyed hash.
     ///
     /// # Errors
-    /// The vault cannot hash it, or the store cannot be read or written.
+    /// The vault cannot hash it, or the store cannot be read.
     pub async fn staff_lookup(
         &self,
         pool: &PgPool,
         vault: &dyn Vault,
-        staff: &str,
         contact: &str,
     ) -> anyhow::Result<Vec<Uuid>> {
         let lookup = vault.lookup(contact).await?;
-        let mut tx = pool.begin().await?;
         let members: Vec<Uuid> = sqlx::query_scalar(
-            "SELECT m.member_id FROM member.contact_version c \
+            "SELECT m.member_id FROM member.contact c \
              JOIN member.member m ON m.member_id = c.member_id AND m.contact_id = c.contact_id \
              WHERE (c.phone_lookup = $1 OR c.email_lookup = $1) AND m.left_at IS NULL \
              AND m.member_id <> member.canary_id() \
-             AND NOT EXISTS (SELECT FROM member.contact_version later \
-                             WHERE later.contact_id = c.contact_id AND later.version > c.version) \
              ORDER BY m.member_id",
         )
         .bind(&lookup)
-        .fetch_all(&mut *tx)
+        .fetch_all(pool)
         .await?;
-        audit(
-            &mut tx,
-            "staff.member_lookup",
-            &format!("staff:{staff}"),
-            if contact.contains('@') {
-                "email"
-            } else {
-                "phone"
-            },
-            &json!({ "member_ids": members }),
-        )
-        .await?;
-        tx.commit().await?;
-        tell_of_many(pool, staff).await;
+        // One who gave no name is found all the same.
+        members.iter().copied().for_each(met);
         Ok(members)
     }
 }
@@ -121,10 +110,8 @@ pub async fn names(
 ) -> sqlx::Result<BTreeMap<Uuid, String>> {
     let members: Vec<Uuid> = members.into_iter().collect();
     let sealed: Vec<Sealed> = sqlx::query_as(
-        "SELECT v.member_id, v.contact_id, \
-                (SELECT c.name FROM member.contact_current c WHERE c.contact_id = v.contact_id) \
-         FROM member.member_current v \
-         WHERE v.member_id = ANY ($1) AND v.left_at IS NULL AND v.contact_id IS NOT NULL",
+        "SELECT m.member_id, c.contact_id, c.name FROM member.member m JOIN member.contact c USING (contact_id) \
+         WHERE m.member_id = ANY ($1) AND m.left_at IS NULL",
     )
     .bind(&members)
     .fetch_all(pool)
@@ -157,7 +144,7 @@ const SEEN_A_DAY: i64 = 300;
 ///
 /// Someone else may be using their account (README 「직원이 회원을 너무 많이 볼 때」). It refuses nothing, and says once an
 /// hour or a day who and how many, not whom. A look names its members in its audit event's `member_id` or `member_ids`.
-pub async fn tell_of_many(pool: &PgPool, staff: &str) {
+async fn tell_of_many(pool: &PgPool, staff: &str) {
     if let Err(error) = count_seen(pool, staff).await {
         let error = format!("{error:#}");
         tracing::warn!(error, "whom a staff member saw was not counted");
@@ -165,10 +152,9 @@ pub async fn tell_of_many(pool: &PgPool, staff: &str) {
 }
 
 async fn count_seen(pool: &PgPool, staff: &str) -> anyhow::Result<()> {
-    let actor = format!("staff:{staff}");
     let (opened, seen, told_hour, told_day): (i64, i64, bool, bool) =
         sqlx::query_as("SELECT opened, seen, told_hour, told_day FROM member.seen_by_staff($1)")
-            .bind(&actor)
+            .bind(staff)
             .fetch_one(pool)
             .await?;
     for (within, members, most, told) in [
@@ -186,7 +172,7 @@ async fn count_seen(pool: &PgPool, staff: &str) -> anyhow::Result<()> {
             audit(
                 &mut *pool.acquire().await?,
                 "staff.saw_many",
-                &actor,
+                &format!("staff:{staff}"),
                 staff,
                 &what,
             )
@@ -196,23 +182,31 @@ async fn count_seen(pool: &PgPool, staff: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Audits `staff`'s look at `object_id` (what they saw in `after`): a look that cannot be recorded is not answered.
-///
-/// # Errors
-/// The audit event cannot be written.
-pub async fn looked(
-    pool: &PgPool,
-    staff: &str,
-    action: &str,
-    object_id: &str,
-    after: &Value,
-) -> anyhow::Result<()> {
-    let mut tx = pool.begin().await?;
-    let actor = format!("staff:{staff}");
-    audit(&mut tx, action, &actor, object_id, after).await?;
-    tx.commit().await?;
-    tell_of_many(pool, staff).await;
-    Ok(())
+/// Keeps staff's looks in the log, and tells of who saw more members than work shows anyone.
+pub struct StaffLooks(InTheLog);
+
+impl StaffLooks {
+    /// Those kept in the store `pool`.
+    #[must_use]
+    pub const fn of(pool: PgPool) -> Self {
+        Self(InTheLog {
+            pool,
+            source: "member",
+            read: "staff.read",
+            list: "staff.list",
+        })
+    }
+}
+
+#[async_trait]
+impl Looks for StaffLooks {
+    async fn keep(&self, look: &Look) -> anyhow::Result<()> {
+        self.0.keep(look).await?;
+        if !look.members.is_empty() {
+            tell_of_many(&self.0.pool, &look.staff).await;
+        }
+        Ok(())
+    }
 }
 
 /// 직원 콘솔이 직원의 로그인과 로그아웃을 감사 기록에 남긴다. 접속한 주소는 콘솔이 머리글로 보낸다.
@@ -236,7 +230,16 @@ pub(crate) async fn session(
         SessionEvent::SignOut => "staff.sign_out",
     };
     let staff = &caller.staff_id;
-    looked(&state.pool, staff, action, staff, &json!({})).await?;
+    let mut tx = state.pool.begin().await?;
+    audit(
+        &mut tx,
+        action,
+        &format!("staff:{staff}"),
+        staff,
+        &json!({}),
+    )
+    .await?;
+    commit(tx).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -263,7 +266,7 @@ pub struct FoundMember {
 )]
 pub(crate) async fn lookup(
     State(state): State<AppState>,
-    caller: Caller<Staff>,
+    _: Caller<Staff>,
     Json(body): Json<StaffMemberLookup>,
 ) -> Answer<Json<Vec<FoundMember>>> {
     if found_by(&body.contact).is_empty() {
@@ -272,7 +275,7 @@ pub(crate) async fn lookup(
     let vault = state.vault.as_ref();
     let found = state
         .queries
-        .staff_lookup(&state.pool, vault, &caller.staff_id, &body.contact)
+        .staff_lookup(&state.pool, vault, &body.contact)
         .await?;
     let names = names(&state.pool, vault, found.iter().copied().collect()).await?;
     let member = |member_id| FoundMember {

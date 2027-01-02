@@ -22,9 +22,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{bail, Context};
 use foundation_shared_kernel::settings;
 use serde_json::Value;
-use sqlx::Row;
-
-use crate::audit_import::importer_connection;
+use sqlx::{Connection, PgConnection, Row};
 
 const DIGEST_TEXT: &str = "audit.digest_text(digest_no, from_snapshot, to_snapshot, row_count,
                                              rows_sha256, previous_digest_sha256)";
@@ -50,7 +48,7 @@ pub(crate) fn digest_no_of(path: &Path, suffix: &str) -> Option<i64> {
 pub async fn prepare() -> anyhow::Result<()> {
     let dir = run_directory()?;
     let weekly = settings::one_switch("FOUNDATION_AUDIT_VERIFY_ALL")?.unwrap_or(false);
-    let mut conn = importer_connection().await?;
+    let mut conn = PgConnection::connect(&settings::required("DATABASE_URL")?).await?;
     if weekly {
         let problems: Vec<String> = sqlx::query_scalar("SELECT * FROM audit.verify_all()")
             .fetch_all(&mut conn)
@@ -123,7 +121,7 @@ pub async fn record() -> anyhow::Result<()> {
         return Ok(());
     }
     bundles.sort_unstable();
-    let mut conn = importer_connection().await?;
+    let mut conn = PgConnection::connect(&settings::required("DATABASE_URL")?).await?;
     let mut witnessed = Vec::new();
     for (no, path) in &bundles {
         let bundle = read_bundle(path)?;

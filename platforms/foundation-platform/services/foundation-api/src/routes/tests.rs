@@ -1,34 +1,67 @@
-use super::{
-    canonical_route_label, cors_allowed_origins_from, enforce_concurrency_limit,
-    parse_cors_origins, readiness_status, router,
-};
-use crate::identity_authorization::{
-    AuthorizedPrincipal, IdentityAuthorization, IdentityAuthorizationError,
-};
-use crate::state::AppState;
-use crate::traffic::{TrafficConfig, TrafficRuntime};
-use async_trait::async_trait;
-use axum::body::{to_bytes, Body};
-use axum::http::{header, HeaderValue, Method, Request, StatusCode};
-use axum::middleware;
-use axum::routing::get;
-use axum::Router;
-use std::error::Error;
-use std::sync::Arc;
-use std::time::Duration;
-use tokio::sync::Mutex;
-use tower::ServiceExt;
+//! The routes as the console meets them, each behind its door.
 
-async fn slow_test_handler() -> StatusCode {
-    tokio::time::sleep(Duration::from_millis(200)).await;
-    StatusCode::OK
-}
+use std::{collections::BTreeSet, error::Error, sync::Arc};
+
+use async_trait::async_trait;
+use axum::{
+    body::{to_bytes, Body},
+    http::{header, Method, Request, StatusCode},
+    Router,
+};
+use foundation_identity_token::{IdentityTokenVerificationError, VerifiedMember};
+use service_shell::{
+    audit::{Look, Looks},
+    Identities, Tokens,
+};
+use tokio::sync::Mutex;
+use tower::ServiceExt as _;
+
+use crate::state::AppState;
 
 mod audit;
-mod cors_and_labels;
-mod health;
 mod lineage_review;
 mod map_edits;
-mod route_policies;
 mod routing;
 mod run_now;
+mod staff_accounts;
+
+/// Tokens of the form `number:Role`: the member of staff who signs in by that number and holds that one role.
+struct SyntheticStaff;
+
+#[async_trait]
+impl Tokens for SyntheticStaff {
+    async fn verify(&self, token: &str) -> Result<VerifiedMember, IdentityTokenVerificationError> {
+        let (number, role) = token
+            .split_once(':')
+            .ok_or(IdentityTokenVerificationError::Unauthorized)?;
+        Ok(VerifiedMember {
+            subject: number.to_owned(),
+            roles: BTreeSet::from([role.to_owned()]),
+            staff_name: None,
+        })
+    }
+}
+
+/// Takes every look and keeps none: what is kept is the shell's to test.
+struct NoLog;
+
+#[async_trait]
+impl Looks for NoLog {
+    async fn keep(&self, _: &Look) -> anyhow::Result<()> {
+        Ok(())
+    }
+}
+
+/// The service over `state`, its callers [`SyntheticStaff`].
+fn app(state: &AppState) -> anyhow::Result<Router> {
+    let identities = Identities {
+        staff_tokens: Some(Arc::new(SyntheticStaff)),
+        looks: Some(Arc::new(NoLog)),
+        // No request here brings a key, so nothing is asked of it.
+        answers: sqlx::PgPool::connect_lazy("postgres://nowhere.invalid/none")
+            .ok()
+            .map(|store| service_shell::Answers { store, seal: None }),
+        ..Identities::default()
+    };
+    super::router(state, identities)
+}

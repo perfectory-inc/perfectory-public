@@ -21,9 +21,10 @@ use std::{
 use anyhow::Context as _;
 use foundation_shared_kernel::pnu::is_pnu;
 use futures_util::future::join_all;
-use reqwest::{header::LOCATION, redirect::Policy, StatusCode};
+use reqwest::{header::LOCATION, StatusCode};
 use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::{json, Value};
+use service_shell::commit;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -37,8 +38,6 @@ use crate::{
 pub(crate) const ON_WRITE: Duration = Duration::from_millis(300);
 /// How long one who asks for the listings of a parcel waits for where it is.
 const ON_READ: Duration = Duration::from_secs(2);
-/// How long the background waits for one answer.
-const IN_BACKGROUND: Duration = Duration::from_secs(5);
 /// How often a parcel no place had is asked for again: the registry grows.
 const NO_PLACE_AGAIN: Duration = Duration::from_hours(24);
 /// The most parcels one listing asks for at once; the others wait for a later round.
@@ -55,8 +54,9 @@ const CONNECTIONS: &str = include_str!("../../../config/r2-connections.contract.
 
 /// What the data API and the served documents say of a place.
 pub struct Places {
-    client: reqwest::Client,
+    registry: service_shell::Inward,
     data_api: String,
+    documents: reqwest::Client,
     parcels: String,
     buildings: String,
     /// The file that says which edition of the parcels every door answers from, and the header each answer names its in.
@@ -140,14 +140,14 @@ impl Places {
             );
             format!("{host}{path}")
         };
+        let documents_client = service_shell::outward(crate::SERVICE, "api.perfectory.io")?
+            .user_agent("perfectory-listing-api")
+            .build()
+            .context("the served documents' client")?;
         Ok(Self {
             // The lookup answers 303 with the place in Location: read, not followed.
-            client: reqwest::Client::builder()
-                .redirect(Policy::none())
-                .timeout(IN_BACKGROUND)
-                .user_agent("perfectory-listing-api")
-                .build()
-                .context("the places' client")?,
+            registry: service_shell::inward(crate::SERVICE, "data-api")?,
+            documents: documents_client,
             data_api: data_api.trim_end_matches('/').to_owned(),
             edition_file: at(&parcels, &serving_edition.request_path),
             edition_header: serving_edition.header,
@@ -156,15 +156,16 @@ impl Places {
         })
     }
 
-    async fn look_up(&self, pnu: &str, within: Duration) -> Found {
-        let asked = self
-            .client
+    /// `within` is how long who asks can wait, when that is less than the call's own time.
+    async fn look_up(&self, pnu: &str, within: Option<Duration>) -> Found {
+        let mut asked = self
+            .registry
             .get(format!("{}/v1/places:lookup", self.data_api))
-            .query(&[("pnu", pnu)])
-            .timeout(within)
-            .send()
-            .await;
-        let response = match asked {
+            .query(&[("pnu", pnu)]);
+        if let Some(within) = within {
+            asked = asked.timeout(within);
+        }
+        let response = match asked.send().await {
             Ok(response) => response,
             Err(error) => {
                 tracing::info!(%error, "the data API did not answer a place lookup in time");
@@ -190,7 +191,7 @@ impl Places {
     /// What the land `pnu` names is now, as the registry says it (`current`, or `historic`: divided, merged or closed);
     /// [`NO_PLACE`] when no place ever had the number, [`PENDING`] when the data API did not answer.
     pub async fn standing(&self, pnu: &str) -> String {
-        match self.look_up(pnu, IN_BACKGROUND).await {
+        match self.look_up(pnu, None).await {
             Found::Place(id) => match self.today(&id, &Edition::new()).await {
                 Ok(Some(place)) => place.status,
                 Ok(None) | Err(_) => PENDING.to_owned(),
@@ -205,7 +206,7 @@ impl Places {
     /// number no place ever had, and no answer when the data API gives none in time.
     pub(crate) async fn at(&self, pnu: &str) -> Option<Vec<String>> {
         let asked = async {
-            match self.look_up(pnu, ON_READ).await {
+            match self.look_up(pnu, Some(ON_READ)).await {
                 Found::Place(id) => {
                     let place = self.today(&id, &Edition::new()).await.ok()?;
                     let now_at = place.and_then(|place| place.now_at);
@@ -223,10 +224,10 @@ impl Places {
     async fn today(&self, id: &str, edition: &Edition) -> anyhow::Result<Option<Place>> {
         let at = |id: &str| format!("{}/v1/places/{id}", self.data_api);
         let mut id = id.to_owned();
-        let mut place: Option<Place> = self.read(&at(&id), edition).await?;
+        let mut place: Option<Place> = self.read(self.registry.get(at(&id)), edition).await?;
         // One that became another leads to a place that stands or ended itself, as the data API follows it.
         if let Some(same) = place.as_ref().and_then(|place| place.redirect_to.clone()) {
-            place = self.read(&at(&same), edition).await?;
+            place = self.read(self.registry.get(at(&same)), edition).await?;
             id = same;
         }
         Ok(place.map(|place| Place { id, ..place }))
@@ -238,7 +239,7 @@ impl Places {
         struct Served {
             edition: String,
         }
-        self.read::<Served>(&self.edition_file, &Edition::new())
+        self.read::<Served>(self.documents.get(&self.edition_file), &Edition::new())
             .await
             .inspect_err(|error| {
                 tracing::info!(
@@ -250,13 +251,13 @@ impl Places {
             .map(|served| served.edition)
     }
 
-    /// The document at `url`, of the same `edition` as those before it; none when there is none (404).
+    /// The document `asked` for, of the same `edition` as those before it; none when there is none (404).
     async fn read<T: DeserializeOwned>(
         &self,
-        url: &str,
+        asked: reqwest::RequestBuilder,
         edition: &Edition,
     ) -> anyhow::Result<Option<T>> {
-        let answer = self.client.get(url).send().await?;
+        let answer = asked.send().await?;
         let named = answer.headers().get(&self.edition_header);
         if let Some(named) = named.and_then(|name| name.to_str().ok()) {
             let first = edition.get_or_init(|| named.to_owned());
@@ -275,7 +276,7 @@ impl Places {
 /// Writes the place of each parcel of `fields`, the one `before` gave it kept: an edit that moves nothing changes none.
 /// Without `places` every other waits for the background.
 pub async fn on_write(places: Option<&Places>, fields: &mut Fields, before: Option<&Fields>) {
-    let found = find(places, ON_WRITE, unplaced(fields, before)).await;
+    let found = find(places, Some(ON_WRITE), unplaced(fields, before)).await;
     placed(fields, before, &found);
 }
 
@@ -289,10 +290,10 @@ pub(crate) fn unplaced(fields: &Fields, before: Option<&Fields>) -> BTreeSet<Str
         .collect()
 }
 
-/// What the lookup answers for the first [`MOST_PARCELS`] of `parcels`, each asked `within` that long.
+/// What the lookup answers for the first [`MOST_PARCELS`] of `parcels`, each waited for as [`Places::look_up`] says.
 pub(crate) async fn find(
     places: Option<&Places>,
-    within: Duration,
+    within: Option<Duration>,
     parcels: BTreeSet<String>,
 ) -> BTreeMap<String, Found> {
     let Some(places) = places else {
@@ -386,7 +387,7 @@ pub async fn ask_again(
         asked.insert(listing_id, Instant::now());
         let mut body = listing.body.clone();
         let before = Some(&listing.body);
-        let found = find(Some(places), IN_BACKGROUND, unplaced(&body, before)).await;
+        let found = find(Some(places), None, unplaced(&body, before)).await;
         placed(&mut body, before, &found);
         if body == listing.body {
             continue;
@@ -405,8 +406,8 @@ pub async fn ask_again(
             written_as: "system",
             beside: None,
         };
-        commit_in(&mut tx, contract, Some(&listing), &next, None, &write).await?;
-        tx.commit().await?;
+        commit_in(&mut tx, contract, Some(&listing), &next, &write).await?;
+        commit(tx).await?;
         written += 1;
     }
     Ok(written)

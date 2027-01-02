@@ -4,7 +4,7 @@ use std::{
     collections::BTreeSet,
     io::{BufRead as _, BufReader, Write as _},
     net::TcpListener,
-    sync::Arc,
+    sync::{Arc, Mutex},
     time::Duration,
 };
 
@@ -17,14 +17,18 @@ use axum::{
     Router,
 };
 use foundation_identity_token::{IdentityTokenVerificationError, VerifiedMember};
+use foundation_shared_kernel::staff_address::noted;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use service_shell::{
     access::{ActingMember, PassHolder},
-    routes, Api, Behind, Caller, GuestOrMember, Identities, Json, Limits, Member,
-    MemberEvenSuspended, Members, Passes, Problem, Public, Query, RequestId, Service, Services,
-    SignedIn, Staff, Standing, Tokens, WithPass,
+    audit::{Look, Looks},
+    request::met,
+    routes, Api, At, Behind, Caller, GuestOrMember, Identities, Joined, Json, Limits, Member,
+    MemberEvenSuspended, Members, Passes, Path, Problem, Public, Query, RequestId, Service,
+    Services, SignedIn, Staff, Standing, Tokens, WithPass,
 };
+use sqlx::PgPool;
 use tower::ServiceExt as _;
 use uuid::Uuid;
 
@@ -39,7 +43,7 @@ struct TestTokens;
 impl Tokens for TestTokens {
     async fn verify(&self, token: &str) -> Result<VerifiedMember, IdentityTokenVerificationError> {
         let roles = match token {
-            "member" | "suspended" | "left" | "stranger" | ROLE => BTreeSet::new(),
+            "member" | "unverified" | "suspended" | "left" | "stranger" | ROLE => BTreeSet::new(),
             "reviewer" => BTreeSet::from(["reviewer".to_owned()]),
             "keys-gone" => return Err(IdentityTokenVerificationError::Infrastructure),
             _ => return Err(IdentityTokenVerificationError::Unauthorized),
@@ -59,6 +63,7 @@ impl Members for TestMembers {
     async fn known(&self, subject: &str) -> anyhow::Result<Option<(Uuid, Standing)>> {
         let standing = match subject {
             "member" => Standing::Acting,
+            "unverified" => Standing::Unverified,
             "suspended" => Standing::Suspended,
             "left" => Standing::Left,
             _ => return Ok(None),
@@ -79,6 +84,21 @@ impl Passes for TestPasses {
             },
             pass: Vec::new(),
         }))
+    }
+}
+
+/// Keeps staff's looks, or none.
+struct TestLooks(Option<Arc<Mutex<Vec<Look>>>>);
+
+#[async_trait]
+impl Looks for TestLooks {
+    async fn keep(&self, look: &Look) -> anyhow::Result<()> {
+        let kept = self.0.as_ref();
+        let kept = kept.ok_or_else(|| anyhow::anyhow!("the synthetic log is shut"))?;
+        kept.lock()
+            .map_err(|_| anyhow::anyhow!("a test failed"))?
+            .push(look.clone());
+        Ok(())
     }
 }
 
@@ -141,6 +161,16 @@ async fn news(caller: Caller<WithPass>) -> String {
     caller.member.member_id.to_string()
 }
 
+#[utoipa::path(get, path = "/v1/me/proof", responses((status = 200)))]
+async fn proof(caller: Caller<Joined>) -> String {
+    caller.member_id.to_string()
+}
+
+#[utoipa::path(get, path = "/v1/me/leaving", responses((status = 200)))]
+async fn leaving(caller: Caller<Joined>) -> String {
+    caller.member_id.to_string()
+}
+
 #[utoipa::path(get, path = "/v1/goods", responses((status = 200)))]
 async fn goods(caller: Caller<GuestOrMember>) -> String {
     caller
@@ -176,6 +206,11 @@ async fn slow() -> &'static str {
     "late"
 }
 
+#[utoipa::path(get, path = "/v1/beside", responses((status = 200)))]
+async fn beside() -> &'static str {
+    "beside"
+}
+
 const ANYONE: Public = Public {
     because: "a test's route",
 };
@@ -187,6 +222,18 @@ fn api() -> Api<App> {
         .route(Member, routes!(me))
         .route(MemberEvenSuspended, routes!(own))
         .route(WithPass, routes!(news))
+        .route(
+            Joined {
+                even_suspended: false,
+            },
+            routes!(proof),
+        )
+        .route(
+            Joined {
+                even_suspended: true,
+            },
+            routes!(leaving),
+        )
         .route(GuestOrMember, routes!(goods))
         .route(Staff::any_of(["reviewer"]), routes!(reviews))
         .route(Service("web"), routes!(inside))
@@ -210,6 +257,11 @@ fn identities_of(service: &str, secret: &str) -> Identities {
             roles: [(service.to_owned(), ROLE.to_owned())].into(),
             secrets: [(service.to_owned(), secret.to_owned())].into(),
         })),
+        looks: Some(Arc::new(TestLooks(Some(Arc::default())))),
+        // No request here brings a key, so nothing is asked of it.
+        answers: PgPool::connect_lazy("postgres://nowhere.invalid/none")
+            .ok()
+            .map(|store| service_shell::Answers { store, seal: None }),
     }
 }
 
@@ -263,7 +315,13 @@ async fn each_door_lets_in_its_own_callers_alone() -> anyhow::Result<()> {
         ("/v1/me", "member", member.as_str()),
         ("/v1/news", "pass", member.as_str()),
         ("/v1/goods", "member", member.as_str()),
+        // One who is not verified yet comes to what verifies them, and may leave.
+        ("/v1/me/proof", "unverified", member.as_str()),
+        ("/v1/me/proof", "member", member.as_str()),
+        ("/v1/me/leaving", "unverified", member.as_str()),
+        ("/v1/me/leaving", "suspended", member.as_str()),
         // Whoever signed in and may not act as a member sees what anyone does.
+        ("/v1/goods", "unverified", "guest"),
         ("/v1/goods", "suspended", "guest"),
         ("/v1/goods", "left", "guest"),
         ("/v1/goods", "stranger", "guest"),
@@ -289,6 +347,11 @@ async fn each_door_lets_in_its_own_callers_alone() -> anyhow::Result<()> {
         ("/v1/news", Some("member"), 401, "signed_out"),
         ("/v1/me", Some("pass"), 401, "signed_out"),
         ("/v1/me", None, 401, "signed_out"),
+        ("/v1/me", Some("unverified"), 403, "not_verified"),
+        ("/v1/me/own", Some("unverified"), 403, "not_verified"),
+        ("/v1/me/proof", Some("suspended"), 403, "suspended"),
+        ("/v1/me/proof", Some("left"), 403, "left"),
+        ("/v1/me/leaving", Some("left"), 403, "left"),
         ("/v1/me", Some("suspended"), 403, "suspended"),
         ("/v1/me", Some("left"), 403, "left"),
         ("/v1/me", Some("stranger"), 404, "not_a_member"),
@@ -329,13 +392,130 @@ async fn a_service_does_not_start_without_what_its_doors_ask() -> anyhow::Result
     assert!(without(|known| known.members = None));
     assert!(without(|known| known.passes = None));
     assert!(without(|known| known.services = None));
+    assert!(without(|known| known.looks = None));
+    assert!(without(|known| known.answers = None));
     assert!(without(|known| *known = identities_of("another", SECRET)));
     assert!(without(|known| *known = identities_of("web", "short")));
+    // A door that keeps no look says why.
+    let mut silent = identities();
+    silent.looks = None;
+    let unrecorded = |because| Api::new().route(Staff::any().unrecorded(because), routes!(reviews));
+    assert!(unrecorded("a test's route")
+        .router(&app, silent.clone(), Limits::default())
+        .is_ok());
+    assert!(unrecorded(" ")
+        .router(&app, silent, Limits::default())
+        .is_err());
     // Two paths in one `routes!`.
     assert!(Api::new()
         .route(ANYONE, routes!(broken, set_word))
         .router(&app, identities(), Limits::default())
         .is_err());
+    Ok(())
+}
+
+#[utoipa::path(get, path = "/v1/cases", responses((status = 200)))]
+async fn cases(_: Caller<Staff>) -> Json<Value> {
+    met(MEMBER);
+    let rows = json!([{ "case_id": "b", "note": "synthetic" }, { "case": { "case_id": "a" }, "of": { "case_id": "c" } }]);
+    Json(json!({ "items": rows, "more": false }))
+}
+
+#[utoipa::path(get, path = "/v1/cases/{case_id}", responses((status = 200)))]
+async fn case(_: Caller<Staff>, Path(case_id): Path<String>) -> Result<Json<Value>, Problem> {
+    met(MEMBER);
+    if case_id == "gone" {
+        return Err(anyhow::anyhow!("the synthetic cause").into());
+    }
+    Ok(Json(json!({ "case_id": case_id, "note": "synthetic" })))
+}
+
+/// Writes its own event, as `noted` tells, and opens a member's values for `shown`.
+#[utoipa::path(post, path = "/v1/cases/{case_id}/end", responses((status = 200)))]
+async fn end_case(_: Caller<Staff>, Path(case_id): Path<String>) -> &'static str {
+    let _ = noted(&json!({}));
+    if case_id == "shown" {
+        met(MEMBER);
+    }
+    "ended"
+}
+
+#[utoipa::path(get, path = "/v1/counts", responses((status = 200)))]
+async fn counts(_: Caller<Staff>) -> &'static str {
+    "2"
+}
+
+/// Whatever staff are answered is on record once: by the handler that says more of it, or by the door.
+#[tokio::test]
+// A route's own path.
+#[allow(clippy::literal_string_with_formatting_args)]
+async fn staff_are_answered_once_it_is_on_record() -> anyhow::Result<()> {
+    let kept = Arc::new(Mutex::new(Vec::new()));
+    let service = |log: Option<Arc<Mutex<Vec<Look>>>>| {
+        let mut identities = identities();
+        identities.looks = Some(Arc::new(TestLooks(log)));
+        Api::new()
+            .route(Staff::any(), routes!(cases))
+            .route(Staff::any(), routes!(case))
+            .route(Staff::any(), routes!(end_case))
+            .route(Staff::any().unrecorded("a number alone"), routes!(counts))
+            .router(&App { word: "hello" }, identities, Limits::default())
+    };
+    let open = service(Some(kept.clone()))?;
+    for (path, status) in [
+        ("/v1/cases", 200),
+        ("/v1/cases/one", 200),
+        ("/v1/cases/gone", 500),
+        ("/v1/counts", 200),
+    ] {
+        let answer = get(&open, path, Some("reviewer")).await?;
+        assert_eq!(answer.status().as_u16(), status, "{path}");
+        if path == "/v1/cases/one" {
+            let answer: Value = serde_json::from_str(&text(answer).await?)?;
+            assert_eq!(answer, json!({ "case_id": "one", "note": "synthetic" }));
+        }
+    }
+    for case_id in ["one", "shown"] {
+        let end = Request::post(format!("/v1/cases/{case_id}/end"))
+            .header("authorization", "Bearer reviewer");
+        let ended = ask(&open, end.body(Body::empty())?).await?;
+        assert_eq!(ended.status(), StatusCode::OK);
+    }
+    assert_eq!(get(&open, "/v1/cases", None).await?.status(), 401);
+
+    let said: Vec<Value> = kept
+        .lock()
+        .map_err(|_| anyhow::anyhow!("a test failed"))?
+        .iter()
+        .map(|look| {
+            assert_eq!(look.members, BTreeSet::from([MEMBER]));
+            json!([look.staff, look.route, look.path, look.seen, look.listed()])
+        })
+        .collect();
+    assert_eq!(
+        said,
+        [
+            json!(["reviewer", "GET /v1/cases", [], { "case_id": ["a", "b"] }, true]),
+            json!([
+                "reviewer",
+                "GET /v1/cases/{case_id}",
+                [["case_id", "one"]],
+                {},
+                false
+            ]),
+            json!([
+                "reviewer",
+                "POST /v1/cases/{case_id}/end",
+                [["case_id", "shown"]],
+                {},
+                false
+            ]),
+        ]
+    );
+
+    // What cannot be put on record is not shown.
+    let shut = get(&service(None)?, "/v1/cases", Some("reviewer")).await?;
+    assert_eq!(problem(shut, 500).await?["code"], "internal");
     Ok(())
 }
 
@@ -451,7 +631,8 @@ async fn the_edges_number_is_believed_before_a_callers() -> anyhow::Result<()> {
 
 #[test]
 fn the_document_says_who_may_call_and_what_a_refusal_is() -> anyhow::Result<()> {
-    let document = serde_json::to_value(api().openapi())?;
+    let document = serde_json::to_value(api().openapi(At::Edge))?;
+    assert_eq!(document["servers"][0]["url"], "https://api.perfectory.io");
     let operation = |path: &str| &document["paths"][path]["get"];
     assert_eq!(operation("/v1/word")["security"], json!([{}]));
     assert_eq!(operation("/v1/word")["x-public-because"], "a test's route");
@@ -467,6 +648,13 @@ fn the_document_says_who_may_call_and_what_a_refusal_is() -> anyhow::Result<()> 
         operation("/v1/reviews")["security"],
         json!([{"staffToken": ["reviewer"]}])
     );
+    let silent =
+        Api::<App>::new().route(Staff::any().unrecorded("a number alone"), routes!(counts));
+    let silent = serde_json::to_value(silent.openapi(At::Edge))?;
+    assert_eq!(
+        silent["paths"]["/v1/counts"]["get"]["x-unrecorded-because"],
+        "a number alone"
+    );
     assert_eq!(
         operation("/v1/inside")["security"],
         json!([{"serviceSecret": ["web"]}])
@@ -477,6 +665,31 @@ fn the_document_says_who_may_call_and_what_a_refusal_is() -> anyhow::Result<()> 
         "#/components/schemas/Problem"
     );
     assert!(document["components"]["schemas"]["Violation"].is_object());
+    Ok(())
+}
+
+/// A service publishes one document an area and serves them all: the routes come together, the documents stay apart.
+#[tokio::test]
+async fn routes_beside_others_are_served_and_stay_out_of_their_document() -> anyhow::Result<()> {
+    let both = Api::<App>::new()
+        .route(ANYONE, routes!(slow))
+        .beside(Api::new().route(ANYONE, routes!(panics)));
+    let document = serde_json::to_value(both.openapi(At::Console))?;
+    assert!(document["paths"]["/v1/slow"].is_object());
+    assert!(document["paths"]["/v1/panics"].is_null());
+    let both = api().beside(Api::new().route(Member, routes!(beside)));
+    let service = both.router(&App { word: "hello" }, identities(), Limits::default())?;
+    assert_eq!(
+        get(&service, "/v1/login", Some("member")).await?.status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        get(&service, "/v1/beside", Some("member")).await?.status(),
+        StatusCode::OK
+    );
+    // Its own door came with it.
+    let refused = get(&service, "/v1/beside", None).await?;
+    assert_eq!(problem(refused, 401).await?["code"], "signed_out");
     Ok(())
 }
 

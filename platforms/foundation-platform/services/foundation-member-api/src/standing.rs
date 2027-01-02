@@ -7,6 +7,8 @@
 //! - Every workplace of a business with someone in it is asked of the tax office in batches (상태조회), and what it says is
 //!   kept when it changed. A number it does not know, or leaves out, says nothing: the standing kept before stands. The
 //!   business is open while one of its workplaces is.
+//! - A batch the tax office does not answer changes nothing of its businesses; the rest of the run is done all the same, and
+//!   then fails, so that it is asked again.
 //! - A number closed into its head office's (단위과세 전환) is no closing: the business goes on, so its places and listings
 //!   stay. When no other workplace of it is open, its members are told once to join by the head office's number.
 //! - A business a member joined on the tax office's word is looked at again by its trade name: when an open roster office
@@ -19,13 +21,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use anyhow::Context as _;
 use foundation_shared_kernel::settings::non_blank;
 use serde::Serialize;
-use sqlx::{
-    postgres::{PgConnectOptions, PgPoolOptions},
-    Acquire as _, PgConnection, PgPool,
-};
+use service_shell::commit;
+use sqlx::{Acquire as _, PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::{
@@ -39,7 +38,9 @@ use crate::{
     },
     nts::{BusinessStatus, NtsRegistry, Registered, NTS_STATUS_URL, STATUS_BATCH},
     organization::{Kind, Standing, Workplace, WorkplaceStanding},
-    place, AppState, Queries,
+    place,
+    tell::News,
+    AppState, Queries,
 };
 
 /// The settings of a standing run.
@@ -130,15 +131,11 @@ pub struct Preview {
 pub async fn run(settings: &StandingSettings) -> anyhow::Result<serde_json::Value> {
     // The member service's login ends a statement in a screen's 5 s (infra/aws-base/foundation-bootstrap.sql); this daily job
     // reads the whole roster at once. A preview's transaction is idle while the tax office is asked.
-    let options = settings.database_url.parse::<PgConnectOptions>()?.options([
+    let long = [
         ("statement_timeout", "5min"),
         ("idle_in_transaction_session_timeout", "5min"),
-    ]);
-    let pool = PgPoolOptions::new()
-        .max_connections(1)
-        .connect_with(options)
-        .await
-        .context("the member store does not connect")?;
+    ];
+    let pool = service_shell::store_with(&settings.database_url, 1, &long).await?;
     let registry = NtsRegistry::new(NTS_STATUS_URL, settings.data_go_kr_service_key.clone())?;
     let queries = Queries::from_contract(&crate::schema()?)?;
     if settings.preview {
@@ -189,10 +186,10 @@ async fn whole(
 ) -> anyhow::Result<(StandingReport, BTreeMap<Uuid, Why>)> {
     // First: a tax office that does not answer holds back no question.
     let deal_requests_asked = validity::ask(&mut *store, &Validity::from_contract()?).await?;
-    let (mut report, changed) = settle(store, registry, queries).await?;
+    let (mut report, changed, unanswered) = settle(store, registry, queries).await?;
     report.deal_requests_asked = deal_requests_asked;
     report.deals = tally(store).await?;
-    Ok((report, changed))
+    unanswered.map_or(Ok((report, changed)), Err)
 }
 
 /// The offices by the roster, then the businesses by the tax office and by their trade names.
@@ -204,17 +201,16 @@ pub async fn check(
     registry: &dyn BusinessStatus,
     queries: &Queries,
 ) -> anyhow::Result<StandingReport> {
-    Ok(settle(&mut *pool.acquire().await?, registry, queries)
-        .await?
-        .0)
+    let (report, _, unanswered) = settle(&mut *pool.acquire().await?, registry, queries).await?;
+    unanswered.map_or(Ok(report), Err)
 }
 
-/// [`check`], and which organizations it changed.
+/// [`check`] to its end, which organizations it changed, and why the tax office did not answer when it did not.
 async fn settle(
     store: &mut PgConnection,
     registry: &dyn BusinessStatus,
     queries: &Queries,
-) -> anyhow::Result<(StandingReport, BTreeMap<Uuid, Why>)> {
+) -> anyhow::Result<(StandingReport, BTreeMap<Uuid, Why>, Option<anyhow::Error>)> {
     // An empty roster is a load gone wrong, not every office closed.
     let roster: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT FROM member.real_estate_broker_office WHERE retired_by_load_id IS NULL)",
@@ -229,7 +225,7 @@ async fn settle(
         corporations_in_two: corporations_in_two(store).await?,
         ..StandingReport::default()
     };
-    let mut changed = ask_all(store, registry, &mut report).await?;
+    let (mut changed, unanswered) = ask_all(store, registry, &mut report).await?;
     // Also what a run that broke off kept as closed and did not end.
     let businesses = closed(store, Kind::Business).await?;
     report.business_ended = end_all(store, &businesses, EndedReason::OrganizationClosed).await?;
@@ -238,7 +234,7 @@ async fn settle(
     changed.extend(brokers.iter().map(|(id, _)| (*id, Why::BrokerOffice)));
     changed.extend(offices.iter().map(|(id, _)| (*id, Why::Closed)));
     changed.extend(businesses.iter().map(|(id, _)| (*id, Why::Closed)));
-    Ok((report, changed))
+    Ok((report, changed, unanswered))
 }
 
 /// A place: its organization and its member.
@@ -263,7 +259,7 @@ async fn end_all(
             )
             .await?,
         );
-        tx.commit().await?;
+        commit(tx).await?;
     }
     Ok(ended)
 }
@@ -333,12 +329,12 @@ async fn broker_offices(store: &mut PgConnection, queries: &Queries) -> sqlx::Re
 }
 
 /// Asks the tax office of every workplace of a business with someone in it, and keeps what it says: the businesses it
-/// stopped, and the ones that go on under another number.
+/// stopped, and the ones that go on under another number. With why it did not answer, the first time it did not.
 async fn ask_all(
     store: &mut PgConnection,
     registry: &dyn BusinessStatus,
     report: &mut StandingReport,
-) -> anyhow::Result<BTreeMap<Uuid, Why>> {
+) -> anyhow::Result<(BTreeMap<Uuid, Why>, Option<anyhow::Error>)> {
     let workplaces: Vec<(Uuid, String)> = sqlx::query_as(
         "SELECT w.organization_id, w.registration_number FROM member.workplace w \
          WHERE EXISTS (SELECT FROM member.membership m \
@@ -348,9 +344,16 @@ async fn ask_all(
     .fetch_all(&mut *store)
     .await?;
     let mut news = BTreeSet::new();
+    let mut unanswered = None;
     for batch in workplaces.chunks(STATUS_BATCH) {
         let numbers: Vec<String> = batch.iter().map(|(_, number)| number.clone()).collect();
-        let said = registry.statuses(&numbers).await?;
+        let said = match registry.statuses(&numbers).await {
+            Ok(said) => said,
+            Err(error) => {
+                unanswered.get_or_insert(error);
+                continue;
+            }
+        };
         let mut tx = store.begin().await?;
         for (organization_id, number) in batch {
             report.workplaces_asked += 1;
@@ -363,7 +366,7 @@ async fn ask_all(
                 news.insert(*organization_id);
             }
         }
-        tx.commit().await?;
+        commit(tx).await?;
     }
     let asked: BTreeSet<Uuid> = workplaces.into_iter().map(|(id, _)| id).collect();
     report.businesses_asked = asked.len().try_into()?;
@@ -392,21 +395,18 @@ async fn ask_all(
             changed.insert(organization_id, Why::Merged);
         }
     }
-    tx.commit().await?;
-    Ok(changed)
+    commit(tx).await?;
+    Ok((changed, unanswered))
 }
 
 /// Tells everyone in the business that its number was closed into its head office's, by which to join again: once, on
 /// whichever day they are first in it.
 async fn tell_merged(tx: &mut PgConnection, organization_id: Uuid) -> sqlx::Result<()> {
-    sqlx::query(
-        "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id) \
-         SELECT md5($1::uuid || ':merged:' || m.member_id)::uuid, m.member_id, 'business_number_merged', 'business', $1::uuid::text \
+    sqlx::query(&News::BusinessNumberMerged.sql(
+        "SELECT md5(m.organization_id || ':merged:' || m.member_id)::uuid, m.member_id, m.organization_id, NULL \
          FROM member.membership_current m JOIN member.acting_member a USING (member_id) \
-         WHERE m.organization_id = $1::uuid \
-           AND NOT EXISTS (SELECT FROM member.synthetic_member s WHERE s.member_id = m.member_id) \
-         ON CONFLICT DO NOTHING",
-    )
+         WHERE m.organization_id = $1",
+    ))
     .bind(organization_id)
     .execute(tx)
     .await
@@ -482,6 +482,6 @@ pub(crate) async fn ask_now(
     .bind(organization_id)
     .fetch_optional(&mut *tx)
     .await?;
-    tx.commit().await?;
+    commit(tx).await?;
     Ok(standing)
 }

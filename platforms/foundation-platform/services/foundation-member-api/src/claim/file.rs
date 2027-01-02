@@ -10,7 +10,7 @@ use std::time::Duration;
 use anyhow::{anyhow, Context as _};
 use catalog_domain::real_estate_broker::unit_key;
 use chrono::{Datelike as _, NaiveDate};
-use service_shell::Problem;
+use service_shell::{commit, commit_so_far, Problem};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -26,7 +26,7 @@ use crate::{
     document::{self, values::Values, Field},
     identity::{compact, name_is, NameIs},
     membership::store::{self as places, By},
-    nts::{Asked, BusinessRegistry, NotTaken, Registered, ANSWER_LATE_WITHIN, ANSWER_WITHIN},
+    nts::{Asked, BusinessRegistry, NotTaken, Registered, ANSWER_WITHIN},
     organization::{has_corporate_number, is_corporation, Kind},
     refusal::Reason,
     vault::Vault,
@@ -64,7 +64,7 @@ pub(crate) async fn withdraw(state: &AppState, member_id: Uuid, claim_id: Uuid) 
     }
     let (why, by) = (RefusalReason::Withdrawn, By::Member(member_id));
     store::refuse_and_forget(&mut tx, claim_id, why, &[], by).await?;
-    tx.commit().await?;
+    commit(tx).await?;
     Ok(())
 }
 
@@ -80,7 +80,7 @@ pub(super) async fn refused(
     let mut tx = state.pool.begin().await?;
     let refused = Move::Refuse(reason);
     store::decided_at_once(&mut tx, claim_id, member_id, to, refused, differs).await?;
-    tx.commit().await?;
+    commit(tx).await?;
     Ok(claim_id)
 }
 
@@ -232,7 +232,7 @@ async fn ask(
     registry: &dyn BusinessRegistry,
     written: &Written<'_>,
     certificate: Option<&Values>,
-    within: Duration,
+    within: Option<Duration>,
 ) -> anyhow::Result<Result<(Compared, String), RefusalReason>> {
     let first = compare(registry, &written.asked(written.name), within).await?;
     if let Some(read) = certificate.filter(|_| unknown(&first)) {
@@ -338,7 +338,7 @@ impl Question<'_> {
     async fn put(
         &self,
         registry: &dyn BusinessRegistry,
-        within: Duration,
+        within: Option<Duration>,
     ) -> anyhow::Result<Result<(Said, String), (RefusalReason, Vec<Field>)>> {
         let read = self.certificate.as_ref();
         let theirs = read.filter(|_| !self.delegated);
@@ -444,7 +444,7 @@ async fn business(state: &AppState, member_id: Uuid, claim: &NewBusinessClaim) -
         NameIs::Another => {
             return refused(state, member_id, to, RefusalReason::NameDiffers, &[]).await
         }
-        NameIs::Unknown | NameIs::Unverified => return Err(Reason::NotVerified.into()),
+        NameIs::Unknown => return Err(Reason::NotVerified.into()),
     }
     let registry = state
         .registry
@@ -456,7 +456,7 @@ async fn business(state: &AppState, member_id: Uuid, claim: &NewBusinessClaim) -
         delegated: claim.delegated.is_some(),
         floor: state.queries.certificate_confidence_floor,
     };
-    let answer = question.put(registry, ANSWER_WITHIN).await;
+    let answer = question.put(registry, Some(ANSWER_WITHIN)).await;
     if let Some(error) = answer.as_ref().err().filter(|error| error.is::<NotTaken>()) {
         tracing::warn!(%error, "a business claim cannot be asked of");
         return Err(Reason::ValuesInvalid.into());
@@ -471,7 +471,7 @@ async fn business(state: &AppState, member_id: Uuid, claim: &NewBusinessClaim) -
                 let mut tx = state.pool.begin().await?;
                 places::hold(&mut tx, member_id).await?;
                 store::refuse_silent(&mut tx, (claim_id, member_id), reason, &differs).await?;
-                tx.commit().await?;
+                commit(tx).await?;
                 Ok(claim_id)
             }
             None => refused(state, member_id, to, reason, &differs).await,
@@ -497,7 +497,7 @@ async fn put_right(state: &AppState, member_id: Uuid, before: Uuid) -> Answer<()
         let (why, by) = (RefusalReason::Withdrawn, By::Member(member_id));
         store::refuse_and_forget(&mut tx, before, why, &[], by).await?;
     }
-    tx.commit().await?;
+    commit_so_far(tx).await?;
     Ok(())
 }
 
@@ -526,7 +526,7 @@ async fn keep(
     if silent.is_some() {
         // Decided meanwhile, it stays as it was decided.
         store::write_anew(&mut tx, claim_id, member_id, &keeps, papers).await?;
-        tx.commit().await?;
+        commit(tx).await?;
         return Ok(claim_id);
     }
     let number = question.written.number;
@@ -546,7 +546,7 @@ async fn keep(
         Some(standing) => return Ok(standing.claim_id),
     }
     store::check(&mut tx, claim_id, member_id, &keeps, papers).await?;
-    tx.commit().await?;
+    commit(tx).await?;
     Ok(claim_id)
 }
 
@@ -574,7 +574,7 @@ impl Decider {
             delegated: claim.power_of_attorney_id.is_some(),
             floor: self.queries.certificate_confidence_floor,
         };
-        let answer = match question.put(registry, ANSWER_LATE_WITHIN).await {
+        let answer = match question.put(registry, None).await {
             // Asked for ever it would say the same: a person looks at what its member wrote.
             Err(error) if error.is::<NotTaken>() => {
                 tracing::warn!(%claim_id, error = format!("{error:#}"), "a kept claim cannot be asked of");
@@ -610,7 +610,7 @@ impl Decider {
                 true
             }
         };
-        tx.commit().await?;
+        commit(tx).await?;
         Ok(refused)
     }
 }

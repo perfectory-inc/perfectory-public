@@ -25,6 +25,7 @@ use chrono::Utc;
 use foundation_shared_kernel::settings::non_blank;
 use serde::Serialize;
 use serde_json::json;
+use service_shell::commit;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -141,8 +142,8 @@ async fn handed_over(pool: &PgPool, contract: &Contract, listing_id: Uuid) -> an
         written_as: "system",
         beside: None,
     };
-    commit_in(&mut tx, contract, Some(&listing), &next, None, &write).await?;
-    tx.commit().await?;
+    commit_in(&mut tx, contract, Some(&listing), &next, &write).await?;
+    commit(tx).await?;
     Ok(true)
 }
 
@@ -251,9 +252,7 @@ pub async fn photos_left(pool: &PgPool, photos: &[String]) -> anyhow::Result<u64
 /// # Errors
 /// The store does not connect, standard input is not a list of photos, or what it runs fails.
 pub async fn run(settings: &EraseSettings) -> anyhow::Result<serde_json::Value> {
-    let pool = PgPool::connect(&settings.database_url)
-        .await
-        .context("the listing store does not connect")?;
+    let pool = service_shell::store(&settings.database_url, 2).await?;
     if settings.photos {
         return Ok(json!(photos_leaving(&pool).await?));
     }

@@ -11,13 +11,14 @@ use anyhow::Context as _;
 use async_trait::async_trait;
 use serde::Serialize;
 use serde_json::{json, Value};
+use service_shell::commit;
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
     document::{read, sha256, values::Values, Field, Kind},
     import::{audit, left_members, made_members, skip, Report},
-    papers::{Masked, Papers},
+    papers::{Masked, Papers, Takes},
     vault::Vault,
 };
 
@@ -180,20 +181,6 @@ pub async fn read_documents(source: &PgPool) -> anyhow::Result<Vec<OldDocument>>
         .collect())
 }
 
-/// The media type `body` is by its first bytes, among the three a certificate may be.
-#[must_use]
-pub fn media_type(body: &[u8]) -> Option<&'static str> {
-    if body.starts_with(&[0xFF, 0xD8, 0xFF]) {
-        Some("image/jpeg")
-    } else if body.starts_with(b"\x89PNG\r\n\x1a\n") {
-        Some("image/png")
-    } else if body.starts_with(b"%PDF-") {
-        Some("application/pdf")
-    } else {
-        None
-    }
-}
-
 /// What the old documents are read, painted and kept with.
 pub struct Tools<'a> {
     /// Opens, reads and keeps them.
@@ -202,6 +189,8 @@ pub struct Tools<'a> {
     pub vault: &'a dyn Vault,
     /// How many pages one may have (`x-member.business_documents.pages`).
     pub pages: usize,
+    /// What one may be (`x-member.paper_upload`).
+    pub takes: &'a Takes,
 }
 
 /// Keeps each of `documents` a member the import made (and who has not left) held, once.
@@ -246,7 +235,7 @@ pub async fn import_documents(
             skip(report, "document:no_file");
             continue;
         };
-        let Some(media_type) = media_type(&body) else {
+        let Some(media_type) = tools.takes.media_type(&body) else {
             skip(report, "document:unsupported_type");
             continue;
         };
@@ -373,7 +362,7 @@ async fn keep(
         &json!({ "document_id": document_id, "kind": kind }),
     )
     .await?;
-    tx.commit().await?;
+    commit(tx).await?;
     Ok(())
 }
 
@@ -412,7 +401,7 @@ impl ImportedReading {
 
 #[cfg(test)]
 mod tests {
-    use super::{media_type, DocumentFolders};
+    use super::DocumentFolders;
 
     fn folders() -> DocumentFolders {
         DocumentFolders {
@@ -439,14 +428,5 @@ mod tests {
         );
         assert!(folders.candidates("documents/").is_empty());
         assert!(folders.candidates("dir/").is_empty());
-    }
-
-    #[test]
-    fn a_files_type_is_its_first_bytes() {
-        assert_eq!(media_type(&[0xFF, 0xD8, 0xFF, 0xE0]), Some("image/jpeg"));
-        assert_eq!(media_type(b"\x89PNG\r\n\x1a\n...."), Some("image/png"));
-        assert_eq!(media_type(b"%PDF-1.7"), Some("application/pdf"));
-        assert_eq!(media_type(b"RIFF....WEBP"), None);
-        assert_eq!(media_type(b"<html>"), None);
     }
 }

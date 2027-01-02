@@ -24,8 +24,11 @@ use catalog_domain::real_estate_broker::{name_key, name_keys, BrokerVerifyQuery}
 use chrono::{DateTime, Utc};
 use foundation_shared_kernel::settings::non_blank;
 use serde_json::{json, Value};
-use service_shell::audit::{record, By, Event};
-use sqlx::{postgres::PgPoolOptions, PgConnection, PgPool};
+use service_shell::{
+    audit::{record, By, Event},
+    commit,
+};
+use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::{
@@ -491,8 +494,8 @@ async fn current_contact(
     let row: Option<ContactRow> = sqlx::query_as(
         "SELECT c.contact_id, c.version, c.name, c.email, c.phone, c.email IS NOT NULL AND c.email_lookup IS NULL, \
                 c.by_import, EXISTS (SELECT FROM member.identity_record r WHERE r.member_id = v.member_id) \
-         FROM member.member_current v \
-         JOIN member.contact_current c ON c.contact_id = v.contact_id WHERE v.member_id = $1",
+         FROM member.member v \
+         JOIN member.contact c ON c.contact_id = v.contact_id WHERE v.member_id = $1",
     )
     .bind(member_id)
     .fetch_optional(&mut *tx)
@@ -729,7 +732,7 @@ pub async fn import(
             report.imported += 1;
             true
         };
-        tx.commit().await?;
+        commit(tx).await?;
         make_sign_in(pool, directory, member, &mut report).await?;
         tracing::debug!(changed, "an old member imported");
     }
@@ -759,7 +762,7 @@ pub async fn import(
             }
             report.left += 1;
         }
-        tx.commit().await?;
+        commit(tx).await?;
     }
     (report.compared, report.email_dropped, report.no_ci) = compare(pool, vault, members).await?;
     Ok(report)
@@ -780,7 +783,7 @@ async fn keep_merged(
         sqlx::query(
             "INSERT INTO member.gongzzang_import (gongzzang_user_id, member_id, merged) \
              SELECT $1, v.member_id, true FROM member.identity_verification v \
-             JOIN member.member_current c USING (member_id) WHERE v.ci_hmac = $2 AND c.left_at IS NULL \
+             JOIN member.member c USING (member_id) WHERE v.ci_hmac = $2 AND c.left_at IS NULL \
              ON CONFLICT DO NOTHING",
         )
         .bind(member.user_id)
@@ -823,7 +826,7 @@ pub(crate) async fn made_members(pool: &PgPool) -> sqlx::Result<BTreeMap<Uuid, U
 pub(crate) async fn left_members(pool: &PgPool) -> sqlx::Result<BTreeSet<Uuid>> {
     Ok(sqlx::query_scalar(
         "SELECT g.gongzzang_user_id FROM member.gongzzang_import g \
-         JOIN member.member_current c USING (member_id) WHERE NOT g.merged AND c.left_at IS NOT NULL",
+         JOIN member.member c USING (member_id) WHERE NOT g.merged AND c.left_at IS NOT NULL",
     )
     .fetch_all(pool)
     .await?
@@ -1121,7 +1124,7 @@ async fn broker_office(
     if !put_in(&mut tx, member_id, organization_id, role, person).await? {
         return Ok(Err("broker:already_held"));
     }
-    tx.commit().await?;
+    commit(tx).await?;
     Ok(Ok(()))
 }
 
@@ -1184,22 +1187,18 @@ fn representative(old: &OldBusiness) -> Result<&str, &'static str> {
 /// The contract, the copy, Zitadel, the vault, the ledger or the store fails; see [`import`].
 pub async fn run(settings: &ImportSettings) -> anyhow::Result<Report> {
     let contract = contract()?;
-    let source = PgPoolOptions::new()
-        .max_connections(1)
-        .connect(&settings.source_database_url)
+    let source = service_shell::store(&settings.source_database_url, 1)
         .await
-        .context("the restored copy does not connect")?;
+        .context("the restored copy")?;
     check_columns(&source, &contract).await?;
     let mut members = read_members(&source, &contract).await?;
     let offices = read_offices(&source).await?;
     let documents = crate::import_documents::read_documents(&source).await?;
     let listings = crate::import_listings::read_listings(&source).await?;
     source.close().await;
-    let copy = PgPoolOptions::new()
-        .max_connections(1)
-        .connect(&settings.logins_database_url)
+    let copy = service_shell::store(&settings.logins_database_url, 1)
         .await
-        .context("the restored copy of the old logins does not connect")?;
+        .context("the restored copy of the old logins")?;
     let mut logins = crate::import_logins::read_logins(&copy, &contract).await?;
     copy.close().await;
     for member in &mut members {
@@ -1207,12 +1206,10 @@ pub async fn run(settings: &ImportSettings) -> anyhow::Result<Report> {
     }
     let moving = members.iter().filter(|member| member.active);
     let logins = crate::import_logins::counted(moving.map(|member| &member.login), &contract)?;
-    let pool = PgPoolOptions::new()
-        // A one-off task's share of the connection budget (database.connection_budget one_off).
-        .max_connections(1)
-        .connect(&settings.database_url)
+    // A one-off task's share of the connection budget (database.connection_budget one_off).
+    let pool = service_shell::store(&settings.database_url, 1)
         .await
-        .context("the member store does not connect")?;
+        .context("the member store")?;
     let vault = crate::vault::KmsVault::new(
         settings.contact_key.clone(),
         settings.lookup_key.clone(),
@@ -1240,6 +1237,7 @@ pub async fn run(settings: &ImportSettings) -> anyhow::Result<Report> {
         papers: &papers,
         vault: &vault,
         pages: queries.document_pages,
+        takes: &queries.paper_upload,
     };
     crate::import_documents::import_documents(
         &pool,

@@ -118,7 +118,7 @@
       "consent_required": "그사이 약관이 바뀌었어요. 바뀐 약관을 확인하고 다시 동의해 주세요.",
       "consent_not_current": "그사이 약관이 바뀌었어요. 바뀐 약관을 확인하고 다시 동의해 주세요.",
       "password_weak": "영문과 숫자를 섞어 8자 이상",
-      "password_common": "너무 흔한 비밀번호예요. 다른 비밀번호로 정해 주세요.",
+      "password_common": "남이 쉽게 맞힐 수 있는 비밀번호예요. 다른 비밀번호로 정해 주세요.",
       "values_invalid": "적은 값을 다시 확인해 주세요.",
       "corporate_number_missing": "사업자등록증의 법인등록번호 13자리를 적어 주세요.",
       "paper_not_theirs": "서류를 찾지 못했어요. 다시 올려 주세요.",

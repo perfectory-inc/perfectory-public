@@ -104,21 +104,6 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        /** @description Safe error body returned by Foundation API handlers. */
-        ApiErrorResponse: {
-            /** @description Safe client-facing diagnostic. */
-            error: string;
-        };
-        /** @description Opaque internal-error body returned by Foundation API handlers. */
-        InternalApiErrorResponse: {
-            /**
-             * Format: uuid
-             * @description Opaque identifier operators can use to locate an internal failure.
-             */
-            correlation_id: string;
-            /** @description Stable opaque diagnostic. */
-            error: string;
-        };
         /** @description A second person's ruling on a decision that needs one. */
         LineageApprovalRequest: {
             /** @description Free text. */
@@ -241,7 +226,7 @@ export interface components {
         };
         /** @description Who holds an item. */
         LineageReviewClaim: {
-            /** @description The steward's principal id. */
+            /** @description The steward, by the number they sign in as. */
             claimed_by: string;
             /**
              * Format: date-time
@@ -300,7 +285,7 @@ export interface components {
              * @description When.
              */
             decided_at: string;
-            /** @description The steward's principal id. */
+            /** @description The steward, by the number they sign in as. */
             decided_by: string;
             /** @description Decision id. */
             decision_id: string;
@@ -314,6 +299,27 @@ export interface components {
             /** @description The decision this one replaces. */
             supersedes_decision_id?: string | null;
         };
+        /** @description An answer that is not the one asked for. */
+        Problem: {
+            /** @description What went wrong, one word a program tells it by. It does not change; `detail` may. */
+            code: string;
+            /** @description What went wrong, for a person. */
+            detail: string;
+            /**
+             * Format: int32
+             * @description The HTTP status.
+             */
+            status: number;
+            /** @description The fields that are not right. */
+            violations?: components["schemas"]["Violation"][];
+        };
+        /** @description One field that is not right. */
+        Violation: {
+            /** @description What is wrong with it, for a person. Never the value sent. */
+            detail: string;
+            /** @description The field, `a.b[0]` for one inside another. */
+            field: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -326,7 +332,10 @@ export interface operations {
     rule_on_decision: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description Decision id */
                 id: string;
@@ -348,46 +357,14 @@ export interface operations {
                     "application/json": components["schemas"]["LineageStewardDecision"];
                 };
             };
-            /** @description The decision needs no ruling or already has one */
-            400: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
-            };
-            /** @description Staff identity credential is missing or invalid */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Principal may not adjudicate, or is the decider */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-            /** @description Internal persistence failure */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["InternalApiErrorResponse"];
-                };
-            };
-            /** @description Identity authorization is unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
         };
     };
@@ -424,44 +401,14 @@ export interface operations {
                     "application/json": components["schemas"]["LineageReviewItemPage"];
                 };
             };
-            /** @description A filter is malformed */
-            400: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
-            };
-            /** @description Staff identity credential is missing or invalid */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Principal may not review lineage */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Internal persistence failure */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["InternalApiErrorResponse"];
-                };
-            };
-            /** @description Identity authorization is unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
         };
     };
@@ -486,51 +433,24 @@ export interface operations {
                     "application/json": components["schemas"]["LineageReviewItem"];
                 };
             };
-            /** @description Staff identity credential is missing or invalid */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Principal may not review lineage */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description No such review item */
-            404: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
-            };
-            /** @description Internal persistence failure */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["InternalApiErrorResponse"];
-                };
-            };
-            /** @description Identity authorization is unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
         };
     };
     claim_item: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description Review item id */
                 id: string;
@@ -548,53 +468,14 @@ export interface operations {
                     "application/json": components["schemas"]["LineageReviewClaim"];
                 };
             };
-            /** @description Staff identity credential is missing or invalid */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Principal may not review lineage */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description No such review item */
-            404: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
-            };
-            /** @description Another steward holds the item */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-            /** @description Internal persistence failure */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["InternalApiErrorResponse"];
-                };
-            };
-            /** @description Identity authorization is unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
         };
     };
@@ -605,8 +486,8 @@ export interface operations {
                 dry_run?: boolean;
             };
             header?: {
-                /** @description Required unless dry_run: 8-200 printable ASCII characters */
-                "Idempotency-Key"?: string | null;
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
             };
             path: {
                 /** @description Review item id */
@@ -629,69 +510,24 @@ export interface operations {
                     "application/json": components["schemas"]["LineageDecisionResponse"];
                 };
             };
-            /** @description The decision is malformed, names no candidate, or cites `other` without a note */
-            400: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
-            };
-            /** @description Staff identity credential is missing or invalid */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Principal may not review lineage */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description No such review item */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-            /** @description Evidence changed, another steward holds the item, the key was reused with another body, the predecessor is taken, or the 법정동 item is the data's to decide (split, awaiting data) */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"];
-                };
-            };
-            /** @description Internal persistence failure */
-            500: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["InternalApiErrorResponse"];
-                };
-            };
-            /** @description Identity authorization is unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
         };
     };
     release_item: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description Review item id */
                 id: string;
@@ -707,35 +543,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description Staff identity credential is missing or invalid */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Principal may not review lineage */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description Internal persistence failure */
-            500: {
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["InternalApiErrorResponse"];
+                    "application/problem+json": components["schemas"]["Problem"];
                 };
-            };
-            /** @description Identity authorization is unavailable */
-            503: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
         };
     };

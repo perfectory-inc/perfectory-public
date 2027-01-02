@@ -10,12 +10,12 @@ jobs:
       # ruleid: workflows-run-cargo-through-xtask
       - run: |
           echo "building"
-          cargo test -p identity-api --test live_provisioning
+          cargo test -p foundation-member-api --test service
   lane:
     steps:
       # ok: workflows-run-cargo-through-xtask
-      - run: cargo xtask verify --area identity
+      - run: cargo xtask verify --area foundation
       # ok: workflows-run-cargo-through-xtask
       - run: |
-          # A raw `cargo test` here once skipped live_provisioning; the lane runs it now.
-          cargo xtask integration --area identity
+          # A raw `cargo test` here once skipped a live test; the lane runs it now.
+          cargo xtask integration --area foundation

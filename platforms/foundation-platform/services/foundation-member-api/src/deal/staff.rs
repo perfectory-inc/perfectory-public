@@ -8,12 +8,12 @@ use chrono::{DateTime, NaiveDate, Utc};
 use futures_util::{stream, StreamExt as _, TryStreamExt as _};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use service_shell::{Caller, Json, Page, PageQuery, Path, Query, Staff};
+use service_shell::{commit, Caller, Json, Page, PageQuery, Path, Query, Staff};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::{
-    http::{key, named, opened, sealed},
+    http::{named, opened, sealed},
     office::{self, StaffDealProposal},
     rules,
     store::{
@@ -23,12 +23,7 @@ use super::{
     Actor, Again, Card, Conditions, DealContract, EndReason, HandledBy, Purpose, Said, Side,
     Status, Words,
 };
-use crate::{
-    refusal::Reason,
-    staff::{evidence, looked},
-    vault::Vault,
-    Answer, AppState,
-};
+use crate::{refusal::Reason, staff::evidence, tell::News, vault::Vault, Answer, AppState};
 
 /// The most steps shown of a request.
 const MOST_STEPS: i64 = 200;
@@ -370,8 +365,8 @@ pub(crate) async fn under_contract(
     })))
 }
 
-/// The request `request_id` with its words opened, on record as read by `staff`: every answer that shows them comes from here.
-async fn whole(state: &AppState, staff: &str, request_id: Uuid) -> Answer<StaffDealRequest> {
+/// The request `request_id` with its words opened.
+async fn whole(state: &AppState, request_id: Uuid) -> Answer<StaffDealRequest> {
     let mut reads = state.pool.acquire().await?;
     let row = store::one(&mut reads, request_id)
         .await?
@@ -418,14 +413,6 @@ async fn whole(state: &AppState, staff: &str, request_id: Uuid) -> Answer<StaffD
     } else {
         None
     };
-    looked(
-        &state.pool,
-        staff,
-        "staff.deal_request_read",
-        &request_id.to_string(),
-        &json!({ "member_id": row.member_id }),
-    )
-    .await?;
     Ok(StaffDealRequest {
         number: row.number,
         request_id,
@@ -485,10 +472,10 @@ async fn whole(state: &AppState, staff: &str, request_id: Uuid) -> Answer<StaffD
 )]
 pub(crate) async fn one(
     State(state): State<AppState>,
-    caller: Caller<Staff>,
+    _: Caller<Staff>,
     Path(request_id): Path<Uuid>,
 ) -> Answer<Json<StaffDealRequest>> {
-    Ok(Json(whole(&state, &caller.staff_id, request_id).await?))
+    Ok(Json(whole(&state, request_id).await?))
 }
 
 /// What the sealed `contact` of `member_id` says.
@@ -527,7 +514,7 @@ pub(super) async fn told(
 )]
 pub(crate) async fn contact(
     State(state): State<AppState>,
-    caller: Caller<Staff>,
+    _: Caller<Staff>,
     Path(request_id): Path<Uuid>,
 ) -> Answer<Json<DealContact>> {
     let mut reads = state.pool.acquire().await?;
@@ -545,14 +532,6 @@ pub(crate) async fn contact(
         .ok_or(Reason::NoSuchMember)?;
     drop(reads);
     let contact = told(state.vault.as_ref(), row.member_id, sealed).await?;
-    looked(
-        &state.pool,
-        &caller.staff_id,
-        "staff.deal_contact",
-        &request_id.to_string(),
-        &json!({ "member_id": row.member_id }),
-    )
-    .await?;
     Ok(Json(contact))
 }
 
@@ -608,12 +587,10 @@ pub(crate) async fn candidates(
     operation_id = "sendDealListing",
     params(
         ("request_id" = Uuid, Path, description = "의뢰."),
-        ("Idempotency-Key" = Uuid, Header, description = "화면이 만든 UUID. 같은 값으로 다시 보내면 한 번만 보낸다."),
     ),
     request_body = DealSend,
     responses(
         (status = 200, description = "보낸 뒤의 의뢰.", body = StaffDealRequest),
-        (status = 400, description = "`Idempotency-Key` 에 UUID 가 없다(`bad_idempotency_key`)."),
         (status = 403, description = "회원이 아직 다시 동의하지 않았다(`consent_required`: 까닭은 의뢰의 `must_agree_again`)."),
         (status = 404, description = "그런 의뢰가 없다."),
         (status = 409, description = "끝났거나 쉬는 의뢰거나(`request_ended`), 지금 보낼 수 없는 매물이거나(`not_offered`), 정지된 회원이다(`member_suspended`)."),
@@ -624,41 +601,36 @@ pub(crate) async fn send(
     State(state): State<AppState>,
     caller: Caller<Staff>,
     Path(request_id): Path<Uuid>,
-    headers: HeaderMap,
     Json(DealSend { listing_id }): Json<DealSend>,
 ) -> Answer<Json<StaffDealRequest>> {
-    let idempotency_key = key(&headers)?;
     let mut tx = state.pool.begin().await?;
     let row = store::one_to_write(&mut tx, request_id)
         .await?
         .ok_or(Reason::NoSuchDeal)?;
-    if !store::taken(&mut tx, request_id, idempotency_key).await? {
-        if !row.at_work() {
-            return Err(Reason::DealEnded.into());
-        }
-        buyers(&row)?;
-        if row.must_agree_again().is_some() {
-            return Err(Reason::ConsentRequired.into());
-        }
-        if row.suspended {
-            return Err(Reason::MemberSuspended.into());
-        }
-        if store::offered(&mut tx, listing_id).await?.is_none() {
-            return Err(Reason::NotOffered.into());
-        }
-        if store::send(&mut tx, request_id, listing_id).await? {
-            let step = Step {
-                listing_id: Some(listing_id),
-                idempotency_key: Some(idempotency_key),
-                ..Step::of("sent", Actor::Staff(&caller.staff_id))
-            };
-            store::record(&mut tx, request_id, &step).await?;
-            store::tell_member(&mut tx, "deal_listing_sent", request_id).await?;
-            office::tell_sent(&mut tx, request_id, listing_id).await?;
-        }
+    if !row.at_work() {
+        return Err(Reason::DealEnded.into());
     }
-    tx.commit().await?;
-    Ok(Json(whole(&state, &caller.staff_id, request_id).await?))
+    buyers(&row)?;
+    if row.must_agree_again().is_some() {
+        return Err(Reason::ConsentRequired.into());
+    }
+    if row.suspended {
+        return Err(Reason::MemberSuspended.into());
+    }
+    if store::offered(&mut tx, listing_id).await?.is_none() {
+        return Err(Reason::NotOffered.into());
+    }
+    if store::send(&mut tx, request_id, listing_id).await? {
+        let step = Step {
+            listing_id: Some(listing_id),
+            ..Step::of("sent", Actor::Staff(&caller.staff_id))
+        };
+        store::record(&mut tx, request_id, &step).await?;
+        store::tell_member(&mut tx, News::DealListingSent, request_id).await?;
+        office::tell_sent(&mut tx, request_id, listing_id).await?;
+    }
+    commit(tx).await?;
+    Ok(Json(whole(&state, request_id).await?))
 }
 
 /// 담당자가 한 일을 적는다: 맡음, 전화, 거둠, 올림, 지역 중개사에게 알림, 중개 계약, 매매 계약과 깨짐, 다음에 연락할 날, 메모, 끝냄.
@@ -669,12 +641,10 @@ pub(crate) async fn send(
     params(
         ("request_id" = Uuid, Path, description = "의뢰."),
         ("If-Match" = String, Header, description = "담당자가 본 의뢰의 판, `\"<version>\"`."),
-        ("Idempotency-Key" = Uuid, Header, description = "화면이 만든 UUID. 같은 값으로 다시 보내면 한 번만 적는다."),
     ),
     request_body = NewDealStep,
     responses(
         (status = 200, description = "적은 뒤의 의뢰.", body = StaffDealRequest),
-        (status = 400, description = "`Idempotency-Key` 에 UUID 가 없다(`bad_idempotency_key`)."),
         (status = 403, description = "회원이 아직 다시 동의하지 않아 지역 중개사에게 알릴 수 없다(`consent_required`)."),
         (status = 404, description = "그런 의뢰가 없다."),
         (status = 409, description = "끝났거나 쉬는 의뢰거나(`request_ended`), 보낸 매물이나 이 의뢰의 매물이나 중개법인의 매물이 아니거나(`not_offered`), 다른 의뢰가 파는 매물이거나(`already_entrusted`), 맡지 않은 의뢰의 매매 계약이거나 하지 않은 계약이 깨졌다고 했거나 계약한 의뢰를 알리려 하거나(`wrong_stage`), 정지된 회원의 의뢰를 알리려 하거나(`member_suspended`), 아직 서로 다른 날 세 번 걸지 않았다(`called_too_few`)."),
@@ -690,7 +660,7 @@ pub(crate) async fn step(
     headers: HeaderMap,
     Json(new): Json<NewDealStep>,
 ) -> Answer<Json<StaffDealRequest>> {
-    let (version, idempotency_key) = (named(&headers)?, key(&headers)?);
+    let version = named(&headers)?;
     let memo = new
         .memo
         .as_deref()
@@ -712,24 +682,15 @@ pub(crate) async fn step(
     let row = store::one_to_write(&mut tx, request_id)
         .await?
         .ok_or(Reason::NoSuchDeal)?;
-    if !store::taken(&mut tx, request_id, idempotency_key).await? {
-        if !row.at_work() {
-            return Err(Reason::DealEnded.into());
-        }
-        if row.version != version {
-            return Err(Reason::VersionChanged.into());
-        }
-        take(
-            &mut tx,
-            &row,
-            &caller.staff_id,
-            (new.what, idempotency_key),
-            &words,
-        )
-        .await?;
+    if !row.at_work() {
+        return Err(Reason::DealEnded.into());
     }
-    tx.commit().await?;
-    Ok(Json(whole(&state, &caller.staff_id, request_id).await?))
+    if row.version != version {
+        return Err(Reason::VersionChanged.into());
+    }
+    take(&mut tx, &row, &caller.staff_id, new.what, &words).await?;
+    commit(tx).await?;
+    Ok(Json(whole(&state, request_id).await?))
 }
 
 /// Whether `listing_id`, which its agent listed, may be what the request `row` sells: the brokerage's own, and no other's.
@@ -785,21 +746,20 @@ fn may_tell(row: &store::Row) -> Result<(), Reason> {
     }
 }
 
-/// Does `what`, asked with `key`, to the open request `row`, for the staff member `agent`.
+/// Does `what` to the open request `row`, for the staff member `agent`.
 // One arm a kind of work: splitting it would only scatter them.
 #[allow(clippy::too_many_lines)]
 async fn take(
     tx: &mut sqlx::PgConnection,
     row: &store::Row,
     agent: &str,
-    (what, key): (DealWork, Uuid),
+    what: DealWork,
     words: &Words,
 ) -> Answer<()> {
     let request_id = row.request_id;
     let actor = Actor::Staff(agent);
     let step = |kind| Step {
         words: Some(words),
-        idempotency_key: Some(key),
         ..Step::of(kind, actor)
     };
     // What moves more than the one request keeps its memo as a step of its own.
@@ -812,7 +772,7 @@ async fn take(
             if words.sealed.is_some() {
                 store::record(tx, request_id, &memo).await?;
             }
-            store::assign(tx, row.member_id, agent, actor, Some((request_id, key))).await?;
+            store::assign(tx, row.member_id, agent, actor).await?;
         }
         DealWork::Called { reached } => {
             let called = Step {
@@ -903,8 +863,7 @@ async fn take(
             if words.sealed.is_some() {
                 store::record(tx, request_id, &memo).await?;
             }
-            let only = Some((request_id, Some(key)));
-            store::end(tx, row.member_id, only, actor, reason.into()).await?;
+            store::end(tx, row.member_id, Some(request_id), actor, reason.into()).await?;
         }
     }
     Ok(())

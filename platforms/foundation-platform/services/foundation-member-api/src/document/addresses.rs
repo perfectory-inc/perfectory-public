@@ -3,16 +3,13 @@
 //! It is asked of the building alone: the address up to its road's or lot's number, without a floor, a room or a word of
 //! whose it is, as anyone who searches the map types it.
 
-use std::{sync::LazyLock, time::Duration};
+use std::sync::LazyLock;
 
 use anyhow::Context as _;
 use regex::Regex;
 use serde::Deserialize;
 
 use super::{values::Values, Field};
-
-/// How long a reading, which nobody waits on at a form, waits for an answer.
-const WITHIN: Duration = Duration::from_secs(3);
 
 /// An address up to its building's or lot's number: `예시로123번길 45`, `예시리 산 12-3`, spaces or none, also beside the
 /// dash, which the search reads. A floor after it is not a part of it (`예시로 45 -3층`).
@@ -25,7 +22,7 @@ static BUILDING: LazyLock<Option<Regex>> = LazyLock::new(|| {
 
 /// The addresses the data API finds.
 pub struct AddressBook {
-    client: reqwest::Client,
+    client: service_shell::Inward,
     base: String,
 }
 
@@ -82,7 +79,7 @@ impl AddressBook {
     /// The HTTP client cannot be built.
     pub fn new(base: &str) -> anyhow::Result<Self> {
         Ok(Self {
-            client: reqwest::Client::builder().timeout(WITHIN).build()?,
+            client: service_shell::inward(crate::SERVICE, "data-api")?,
             base: base.trim_end_matches('/').to_owned(),
         })
     }

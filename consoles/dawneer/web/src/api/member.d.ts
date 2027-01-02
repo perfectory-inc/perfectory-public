@@ -643,23 +643,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/me/id": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 로그인한 회원의 id 와 본인인증을 가졌는지. 개인 값이 없어 감사하지 않는다. 정지된 회원과 탈퇴한 회원은 403 이다(code suspended, left). 다른 서비스의 쓰기가 작성자를 적는 데, 웹이 본인인증 없는 회원(옛 공짱에서 CI 없이 가져온 회원)에게 본인인증을 받는 데 쓴다. */
-        get: operations["myMemberId"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/me/identity": {
         parameters: {
             query?: never;
@@ -1274,7 +1257,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 신고된 글과 그 앞뒤의 글에 붙은 사진 한 장. 큰 것을 볼 때마다 감사 기록이 남는다(작은 것은 신고를 본 기록에 든다). */
+        /** 신고된 글과 그 앞뒤의 글에 붙은 사진 한 장. 볼 때마다 감사 기록이 남는다. */
         get: operations["staffConversationReportPhoto"];
         put?: never;
         post?: never;
@@ -1325,7 +1308,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 대화의 글들. 새 글은 `after` 로, 지난 글은 `before` 로 읽는다. 글이 실린 답마다 감사 기록이 남는다. */
+        /** 대화의 글들. 새 글은 `after` 로, 지난 글은 `before` 로 읽는다. 볼 때마다 감사 기록이 남는다. */
         get: operations["staffConversationMessages"];
         put?: never;
         /** 담당자가 답한다. 글에는 그때의 이름과 중개사 명부의 구분이 적힌다. */
@@ -1343,7 +1326,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 이 대화에서 이 말이 든 글을 찾는다. 찾은 답마다 감사 기록이 남는다. */
+        /** 이 대화에서 이 말이 든 글을 찾는다. 볼 때마다 감사 기록이 남는다. */
         get: operations["staffSearchConversation"];
         put?: never;
         post?: never;
@@ -1761,6 +1744,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/staff/inquiries/{inquiry_id}/done": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 직원이 메일을 끝냈다고 적거나 되돌린다. 끝낸 메일은 직원을 기다리는 수에서 빠진다. 같은 것을 다시 적으면 바뀌지 않는다. */
+        put: operations["staffInquiryDone"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/staff/listings-under-contract": {
         parameters: {
             query?: never;
@@ -1785,7 +1785,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 직원이 직거래 매물의 소유 확인 서류들을 연다, 새것부터 100장. 견준 것은 이 매물의 것만 싣는다. 여기서 등기부를 열어야 매물을 게시할 수 있다. 결정은 직원이 하고, 볼 때마다 감사한다. */
+        /** 직원이 직거래 매물의 소유 확인 서류들을 연다, 새것부터. 견준 것은 이 매물의 것만 싣는다. 여기서 등기부를 열어야 매물을 게시할 수 있다. 결정은 직원이 하고, 볼 때마다 감사한다. */
         get: operations["staffListingOwnership"];
         put?: never;
         post?: never;
@@ -1819,7 +1819,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 직원이 회원 하나의 서류들을 연다, 새것부터 100장. */
+        /** 직원이 회원 하나의 서류들을 연다, 새것부터. */
         get: operations["staffMemberDocuments"];
         put?: never;
         post?: never;
@@ -2022,6 +2022,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/staff/waiting/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 직원을 기다리는 회원의 일이 목록마다 몇 건이고 언제부터인지. 이 직원이 열 수 있는 목록만 답한다. */
+        get: operations["staffMembersWaiting"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/stream": {
         parameters: {
             query?: never;
@@ -2169,6 +2186,11 @@ export interface components {
             /** @description 확인한 서류와 방법. 개인정보는 적지 않는다. */
             note: string;
         };
+        /**
+         * @description 이 로그인의 사람이 다른 일보다 먼저 답할 것.
+         * @enum {string}
+         */
+        AskFirst: "sign_up" | "come_back" | "identity" | "consents";
         /** @description 나의 사업자가 매수자를 대신한 중개법인의 연락을 받는가. */
         BrokerageContact: {
             /** @description 중개법인의 이름. 아직 정해지지 않았으면 null. */
@@ -3489,6 +3511,16 @@ export interface components {
             /** @description Its name, as the policy file gives it (`kakao`, `naver`, `google`). */
             name: string;
         };
+        /** @description 메일을 누가 언제 끝냈는지. */
+        InquiryDone: {
+            /**
+             * Format: date-time
+             * @description 끝냈다고 적은 때. 끝내지 않았으면 null.
+             */
+            done_at: string | null;
+            /** @description 끝냈다고 적은 직원의 id. 끝내지 않았으면 null. */
+            done_by_staff_id: string | null;
+        };
         /** @description 회원이 관심 둔 것 하나 (공짱의 찜). 대상은 id 로만 가리키고 이름은 대상의 도메인에서 읽는다. */
         Interest: {
             /**
@@ -3687,16 +3719,6 @@ export interface components {
              */
             member_id: string;
         };
-        /** @description 회원 id 하나. 개인 값이 없다. */
-        MemberRef: {
-            /** @description 본인인증을 가졌나. false 면 옛 공짱에서 CI 없이 가져온 회원이고, 웹이 다음 로그인 때 본인인증(POST /v1/me/identity)을 한 번 받는다. */
-            identity_verified: boolean;
-            /**
-             * Format: uuid
-             * @description 회원 id (UUID v7).
-             */
-            member_id: string;
-        };
         /** @description 나의 소속 하나. */
         Membership: {
             /** @description 거기서 내가 할 수 있는 일. */
@@ -3762,6 +3784,7 @@ export interface components {
         };
         /** @description 이 로그인의 지금. */
         MyStanding: {
+            ask_first: null | components["schemas"]["AskFirst"];
             /** @description 사업자나 중개사무소를 인증할 때 내는 서류. 누구에게나 같다. */
             claim_papers: components["schemas"]["ClaimPapers"];
             /** @description 본인인증을 가졌다. 옛 공짱에서 본인인증 없이 가져온 회원은 다음 로그인 때 한 번 받는다. 회원이 아니면 false. */
@@ -3914,6 +3937,11 @@ export interface components {
             /** @description 무엇을 했나. */
             what: components["schemas"]["DealWork"];
         };
+        /** @description 메일을 끝냈는지. */
+        NewInquiryDone: {
+            /** @description 끝냈으면 true, 끝낸 것을 되돌리면 false. */
+            done: boolean;
+        };
         /** @description 가입: 로그인 토큰의 사람을 회원으로 만든다. */
         NewMember: {
             /** @description 동의한 지금의 판 id: 가입(x-member.consents.membership)의 필수 판 전부와, 고른 선택 판. 가입과 같은 트랜잭션에 동의로 남는다. 필수 판이 빠지면 403 consent_required. */
@@ -3998,10 +4026,20 @@ export interface components {
                  * @enum {unknown}
                  */
                 outcome?: "taken_down" | "already_down" | "no_problem" | "acted";
+                /**
+                 * @description 소속이 바뀜: 직원이 넣음, 대표가 역할을 바꿈, 대표가 내보냄, 직원이 끝냄, 폐업해 끝남, 중개사무소로 확인돼 사업자로서는 끝남.
+                 * @enum {unknown}
+                 */
+                place?: "joined" | "role_set" | "removed_by_representative" | "removed_by_staff" | "closed" | "broker_office";
                 /** @description 내림·경고: 신고의 까닭(매물 계약 x-listing.report.reasons 의 code). 직원이 게시 제한의 까닭을 고르기 전의 게시 제한 알림에도 있다. 신고한 사람은 싣지 않는다. */
                 reason?: string;
                 /** @description 게시 제한: 직원이 확인해 고른 까닭(reason 과 같은 code), 하나 이상. */
                 reasons?: string[];
+                /**
+                 * @description 소속이 바뀜: 넣거나 바꾼 역할(Membership 의 role). 소속이 끝났으면 없다.
+                 * @enum {unknown}
+                 */
+                role?: "representative" | "broker" | "assistant";
                 /** @description 반려: 앞서 승인된 판이 지금도 공개되어 있나. 돌아온 매물(중개법인에서, 또는 직원이 내린 것을 거두어): 지금 공개되어 있나. 아니면 심사를 기다리거나(in_review), 내려진 채다. */
                 still_shown?: boolean;
                 /** @description 반려·직원의 내림·게시 제한: 직원이 회원에게 적은 까닭, 적은 그대로. 반려와 내림은 매물에도 같은 글이 있다. */
@@ -4023,10 +4061,43 @@ export interface components {
                 visibility?: "private" | "verified_business" | "public";
             } | null;
             /**
-             * @description 알림 종류: 매물 승인, 매물 반려, 내 신고의 결정이 나옴, 내 매물이 신고로 내려감, 신고로 경고받음, 신고로 게시가 막힘, 다른 사람이 국세청이나 직원의 확인으로 내 사업자를 이어받아 내가 빠짐(대상은 그 사업자), 국세청 기록에서 내 사업자번호가 본점 번호로 합쳐져 본점 번호로 다시 인증해야 함(대상은 그 사업자, 한 번만. 소속과 매물은 그대로다), 내 인증 신청을 직원이나 명부, 국세청이 받음, 거절함(대상은 그 신청), 내 의뢰가 접수됨, 새 의뢰가 들어옴(의뢰를 받는 중개법인의 구성원), 담당자가 매물을 보냄, 의뢰한 회원이 받은 매물에 답함(중개법인의 구성원), 내 의뢰를 맡을 중개법인이나 거기에 넘기는 것이 바뀌어 다시 동의해야 함, 중개를 맡긴 매물을 올린 사업자가 그 중개법인의 연락을 그만 받기로 함(맡긴 회원과 중개법인의 구성원), 중개를 맡긴 내 매물을 계약대로 중개법인이 맡음, 맡겼던 매물이 내 매물로 돌아옴, 계약이 남은 매도자가 의뢰를 그만둠(중개법인의 구성원), 활동지역에 새 매수 의뢰가 있음(지역 중개사무소의 구성원), 지역 중개사무소가 의뢰에 매물을 제안함(중개법인의 구성원), 우리 사무소가 제안한 매물을 담당자가 매수자에게 보냄(그 사무소의 구성원), 공개된 매물을 아직 내놓고 있는지 물음(직거래는 담당하는 회원에게 매물마다, 중개 매물은 그 사무소의 구성원에게 하루에 하나), 물었는데 오래 답이 없어 매물이 안 보이게 됨(같음), 직원이 내 매물을 내림, 직원이 내린 것을 거두어 매물이 돌아옴, 신고로 막힌 게시를 직원이 풀어 줌(막혔던 구성원 모두), 공장을 아직 찾는지 물음(의뢰한 회원에게, 답할 때까지 한 번), 나누는 대화에 새 글이 옴(그 대화를 읽을 때까지 한 번), 정해진 방문 약속이 하루 남음, 한 시간 남음(양쪽에 한 번씩).
-             * @enum {unknown}
+             * @description 알림 종류: 무엇을 알리나 (누구에게).
+             *
+             *     `listing_approved`: 매물 심사가 승인됨 (매물을 담당하는 회원)
+             *     `listing_rejected`: 매물 심사가 반려됨 (매물을 담당하는 회원)
+             *     `listing_report_decided`: 신고의 결정이 나옴 (신고한 회원)
+             *     `listing_taken_down`: 신고로 매물이 내려감 (매물을 담당하는 회원)
+             *     `listing_warned`: 신고로 경고받음 (매물을 담당하는 회원)
+             *     `posting_restricted`: 신고로 게시가 막힘 (매물을 담당하는 회원과 그 사업자의 구성원 모두)
+             *     `posting_restriction_lifted`: 신고로 막힌 게시를 직원이 풀어 줌 (막혔던 구성원 모두)
+             *     `listing_removed`: 직원이 매물을 내림 (매물을 담당하는 회원)
+             *     `listing_restored`: 직원이 내린 것을 거두어 매물이 돌아옴 (매물을 담당하는 회원)
+             *     `listing_entrusted`: 계약대로 중개법인이 매물을 맡음 (중개를 맡긴 매물을 담당하는 회원)
+             *     `listing_given_back`: 맡겼던 매물이 내 매물로 돌아옴 (중개를 맡겼던 매물을 담당하는 회원)
+             *     `listing_asked`: 공개된 매물을 아직 내놓고 있는지 물음 (직거래는 매물을 담당하는 회원에게 매물마다, 중개 매물은 그 사무소의 구성원에게 하루에 하나)
+             *     `listing_lapsed`: 물었는데 오래 답이 없어 매물이 안 보이게 됨 (listing_asked 와 같음)
+             *     `business_taken_over`: 다른 사람이 국세청이나 직원의 확인으로 사업자를 이어받아 내가 빠짐 (소속이 끝난 앞 대표)
+             *     `business_number_merged`: 국세청 기록에서 사업자번호가 본점 번호로 합쳐져 본점 번호로 다시 인증해야 함. 소속과 매물은 그대로다 (그 사업자의 구성원 모두, 한 번만)
+             *     `business_claim_approved`: 직원이나 명부, 국세청이 신청을 받음 (인증을 신청한 회원)
+             *     `business_claim_refused`: 신청을 거절함 (인증을 신청한 회원)
+             *     `membership_changed`: 내 소속을 다른 사람이나 매일의 확인이 바꿈 (소속이 바뀐 회원)
+             *     `deal_request_received`: 의뢰가 접수됨 (의뢰한 회원)
+             *     `deal_request_new`: 새 의뢰가 들어옴 (의뢰를 받는 중개법인의 구성원)
+             *     `deal_listing_sent`: 담당자가 매물을 보냄 (의뢰한 회원)
+             *     `deal_answered`: 의뢰한 회원이 받은 매물에 답함 (의뢰를 받는 중개법인의 구성원)
+             *     `deal_must_agree_again`: 의뢰를 맡을 중개법인이나 거기에 넘기는 것이 바뀌어 다시 동의해야 함 (의뢰한 회원, 안내문과 약관의 판마다 한 번)
+             *     `deal_still_looking`: 공장을 아직 찾는지 물음 (의뢰한 회원, 답할 때까지 한 번)
+             *     `deal_seller_refused`: 중개를 맡긴 매물을 올린 사업자가 그 중개법인의 연락을 그만 받기로 함 (맡긴 회원과 중개법인의 구성원)
+             *     `deal_seller_withdrew`: 계약이 남은 매도자가 의뢰를 그만둠 (중개법인의 구성원)
+             *     `deal_proposed`: 지역 중개사무소가 의뢰에 매물을 제안함 (중개법인의 구성원)
+             *     `deal_lead_new`: 활동지역에 새 매수 의뢰가 있음 (활동지역이 맞는 중개사무소의 구성원)
+             *     `deal_proposal_sent`: 제안한 매물을 담당자가 매수자에게 보냄 (매물을 제안한 사무소의 구성원)
+             *     `conversation_message`: 나누는 대화에 새 글이 옴 (상대 쪽에서 답하는 회원)
+             *     `visit_in_a_day`: 정해진 방문 약속이 하루 남음 (양쪽, 한 번씩)
+             *     `visit_in_an_hour`: 정해진 방문 약속이 한 시간 남음 (양쪽, 한 번씩)
+             * @enum {string}
              */
-            kind: "listing_approved" | "listing_rejected" | "listing_report_decided" | "listing_taken_down" | "listing_warned" | "posting_restricted" | "business_taken_over" | "business_number_merged" | "business_claim_approved" | "business_claim_refused" | "deal_request_received" | "deal_request_new" | "deal_listing_sent" | "deal_answered" | "deal_must_agree_again" | "deal_seller_refused" | "listing_entrusted" | "listing_given_back" | "deal_seller_withdrew" | "deal_lead_new" | "deal_proposed" | "deal_proposal_sent" | "listing_asked" | "listing_lapsed" | "listing_removed" | "listing_restored" | "posting_restriction_lifted" | "deal_still_looking" | "conversation_message" | "visit_in_a_day" | "visit_in_an_hour";
+            kind: "listing_approved" | "listing_rejected" | "listing_report_decided" | "listing_taken_down" | "listing_warned" | "posting_restricted" | "posting_restriction_lifted" | "listing_removed" | "listing_restored" | "listing_entrusted" | "listing_given_back" | "listing_asked" | "listing_lapsed" | "business_taken_over" | "business_number_merged" | "business_claim_approved" | "business_claim_refused" | "membership_changed" | "deal_request_received" | "deal_request_new" | "deal_listing_sent" | "deal_answered" | "deal_must_agree_again" | "deal_still_looking" | "deal_seller_refused" | "deal_seller_withdrew" | "deal_proposed" | "deal_lead_new" | "deal_proposal_sent" | "conversation_message" | "visit_in_a_day" | "visit_in_an_hour";
             /**
              * Format: uuid
              * @description 알림 id (UUID v7).
@@ -4510,6 +4581,30 @@ export interface components {
                  */
                 waiting_since: string;
             }[];
+            /** @description 다음 쪽을 부르는 말. 마지막 쪽이면 null. */
+            next_page_token: string | null;
+        };
+        /** @description One page of a list. */
+        Page_StaffDocument: {
+            /** @description 이 쪽의 줄. */
+            items: (components["schemas"]["StaffDocumentRow"] & {
+                /** @description 갈래가 읽는 칸마다 한 줄. 못 읽은 칸도 있다. 업태·종목·대표자·소유자는 값마다 한 줄. */
+                fields: components["schemas"]["FieldRead"][];
+                /** @description 지금까지 읽은 기록, 새것부터. */
+                history: components["schemas"]["ReadingRow"][];
+                /** @description 쪽마다 그림을 여는 링크. 가리는 중이거나 열리지 않는 파일이면 비어 있다. */
+                pages: string[];
+                /**
+                 * Format: int32
+                 * @description 오늘 이 서류를 더 다시 읽을 수 있는 횟수.
+                 */
+                reads_left_today: number;
+                /**
+                 * Format: date-time
+                 * @description 링크가 끝나는 때.
+                 */
+                url_expires_at: string;
+            })[];
             /** @description 다음 쪽을 부르는 말. 마지막 쪽이면 null. */
             next_page_token: string | null;
         };
@@ -5166,12 +5261,24 @@ export interface components {
              * @enum {unknown}
              */
             blocked: "virus" | "too_large" | null;
+            /**
+             * Format: date-time
+             * @description 직원이 끝냈다고 적은 때. 끝내지 않았으면 null.
+             */
+            done_at: string | null;
+            /** @description 끝냈다고 적은 직원의 id. 끝내지 않았으면 null. */
+            done_by_staff_id: string | null;
             /** @description 보낸 주소. 없으면 null. */
             from_address: string | null;
             /** @description 보낸 사람이 적은 이름. 없으면 null. */
             from_name: string | null;
             /** @description 메일 id (SES 가 붙인 것). */
             inquiry_id: string;
+            /**
+             * Format: uuid
+             * @description 값이 틀렸다고 알린 땅의 장소 번호: 제목에 적힌 「장소 번호 <번호>」. 그런 문의가 아니면 null.
+             */
+            place_id: string | null;
             /**
              * Format: date-time
              * @description 받은 때.
@@ -5193,12 +5300,24 @@ export interface components {
              * @enum {unknown}
              */
             blocked: "virus" | "too_large" | null;
+            /**
+             * Format: date-time
+             * @description 직원이 끝냈다고 적은 때. 끝내지 않았으면 null.
+             */
+            done_at: string | null;
+            /** @description 끝냈다고 적은 직원의 id. 끝내지 않았으면 null. */
+            done_by_staff_id: string | null;
             /** @description 보낸 주소. 없으면 null. */
             from_address: string | null;
             /** @description 보낸 사람이 적은 이름. 없으면 null. */
             from_name: string | null;
             /** @description 메일 id (SES 가 붙인 것). */
             inquiry_id: string;
+            /**
+             * Format: uuid
+             * @description 값이 틀렸다고 알린 땅의 장소 번호: 제목에 적힌 「장소 번호 <번호>」. 그런 문의가 아니면 null.
+             */
+            place_id: string | null;
             /**
              * Format: date-time
              * @description 받은 때.
@@ -5266,6 +5385,11 @@ export interface components {
             /** @description 중개사무소의 시군구 코드(5자리). 사업자면 뺀다. */
             sigungu_code?: string | null;
         };
+        /**
+         * @description 직원을 기다리는 일의 목록.
+         * @enum {string}
+         */
+        StaffQueue: "claim" | "conversation_report" | "document" | "deal_request" | "inquiry";
         /** @description 직원 콘솔이 알리는 직원의 로그인이나 로그아웃. 누구인지는 토큰이 말한다. */
         StaffSession: {
             /**
@@ -5273,6 +5397,11 @@ export interface components {
              * @enum {unknown}
              */
             event: "sign_in" | "sign_out";
+        };
+        /** @description 직원을 기다리는 일의 수. */
+        StaffWaiting: {
+            /** @description 이 직원이 열 수 있는 목록들. 열 수 있는 것이 없으면 비었다. */
+            queues: components["schemas"]["WaitingQueue"][];
         };
         /** @description 시작한 대화와 쓴 글. */
         StartedConversation: {
@@ -5406,6 +5535,21 @@ export interface components {
          * @enum {string}
          */
         VisitStep: "proposed" | "agreed" | "cancelled";
+        /** @description 목록 하나에서 기다리는 것. */
+        WaitingQueue: {
+            /** @description 목록. */
+            queue: components["schemas"]["StaffQueue"];
+            /**
+             * Format: date-time
+             * @description 가장 오래 기다린 것이 기다리기 시작한 때. 기다리는 것이 없으면 null.
+             */
+            since: string | null;
+            /**
+             * Format: int64
+             * @description 기다리는 수. 그 목록을 끝까지 넘긴 줄의 수와 같다.
+             */
+            waiting: number;
+        };
         /** @description 사업자의 사업장 하나. 사업자등록번호마다 하나다. */
         Workplace: {
             /** @description 사업자등록번호 10자리. */
@@ -5510,7 +5654,10 @@ export interface operations {
     join: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description 초대 코드. */
                 code: string;
@@ -5599,7 +5746,10 @@ export interface operations {
     signUp: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -5861,7 +6011,10 @@ export interface operations {
     claimOrganization: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -5965,7 +6118,10 @@ export interface operations {
     replaceClaimPapers: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 claim_id: string;
             };
@@ -6050,7 +6206,10 @@ export interface operations {
     consent: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -6216,7 +6375,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 나의 매물이거나(`own_listing`), 나누던 대화가 닫혔거나(`conversation_closed`), 차단되었거나(`conversation_blocked`), 멈췄거나(`conversation_paused`), 같은 열쇠로 다른 글을 보냈다(`message_differs`). */
+            /** @description 나의 매물이거나(`own_listing`), 나누던 대화가 닫혔거나(`conversation_closed`), 차단되었거나(`conversation_blocked`), 멈췄다(`conversation_paused`). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -6290,7 +6449,10 @@ export interface operations {
     blockConversation: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description 대화. */
                 conversation_id: string;
@@ -6336,7 +6498,10 @@ export interface operations {
     closeConversation: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description 대화. */
                 conversation_id: string;
@@ -6474,7 +6639,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 대화가 닫혔거나(`conversation_closed`), 차단되었거나(`conversation_blocked`), 멈췄거나(`conversation_paused`), 같은 열쇠로 다른 글을 보냈다(`message_differs`). */
+            /** @description 대화가 닫혔거나(`conversation_closed`), 차단되었거나(`conversation_blocked`), 멈췄다(`conversation_paused`). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -6590,7 +6755,10 @@ export interface operations {
     reportMessage: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description 대화. */
                 conversation_id: string;
@@ -6649,7 +6817,10 @@ export interface operations {
     uploadConversationPhoto: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description 대화. */
                 conversation_id: string;
@@ -6773,7 +6944,10 @@ export interface operations {
     readConversation: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description 대화. */
                 conversation_id: string;
@@ -6814,7 +6988,10 @@ export interface operations {
     reopenConversation: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description 대화. */
                 conversation_id: string;
@@ -6867,7 +7044,10 @@ export interface operations {
     sayTyping: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description 대화. */
                 conversation_id: string;
@@ -6918,7 +7098,10 @@ export interface operations {
     unblockConversation: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description 대화. */
                 conversation_id: string;
@@ -7010,7 +7193,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 대화가 닫혔거나(`conversation_closed`), 차단되었거나(`conversation_blocked`), 멈췄거나(`conversation_paused`), 같은 열쇠로 다른 글을 보냈다(`message_differs`). */
+            /** @description 대화가 닫혔거나(`conversation_closed`), 차단되었거나(`conversation_blocked`), 멈췄다(`conversation_paused`). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -7038,7 +7221,10 @@ export interface operations {
     agreeVisit: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description 대화. */
                 conversation_id: string;
@@ -7100,7 +7286,10 @@ export interface operations {
     cancelVisit: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description 대화. */
                 conversation_id: string;
@@ -7189,9 +7378,9 @@ export interface operations {
     newDealRequest: {
         parameters: {
             query?: never;
-            header: {
-                /** @description 화면이 만든 UUID. 같은 값으로 다시 보내면 처음 만든 의뢰가 온다. */
-                "Idempotency-Key": string;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
             };
             path?: never;
             cookie?: never;
@@ -7202,7 +7391,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description 같은 열쇠로 이미 만든 의뢰, 매물을 더한 열린 의뢰, 또는 그 매물을 이미 맡긴 나의 의뢰. */
+            /** @description 매물을 더한 열린 의뢰, 또는 그 매물을 이미 맡긴 나의 의뢰. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7219,13 +7408,6 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["DealRequestDetail"];
                 };
-            };
-            /** @description `Idempotency-Key` 에 UUID 가 없다(`bad_idempotency_key`). */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
             /** @description 본인인증을 하지 않았거나 휴대폰 번호가 없다(`not_verified`), 정보를 넘기는 데 동의하지 않았다(`consent_required`: 남은 약관은 `GET /v1/me/consents/actions/deal_request`). */
             403: {
@@ -7382,7 +7564,10 @@ export interface operations {
     agreeToDealBrokerage: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description 의뢰. */
                 request_id: string;
@@ -7439,7 +7624,10 @@ export interface operations {
     answerDealListing: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description 의뢰. */
                 request_id: string;
@@ -7503,7 +7691,10 @@ export interface operations {
     endDealRequest: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description 의뢰. */
                 request_id: string;
@@ -7542,7 +7733,10 @@ export interface operations {
     seeDealListings: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description 의뢰. */
                 request_id: string;
@@ -7579,7 +7773,10 @@ export interface operations {
     stillLooking: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description 의뢰. */
                 request_id: string;
@@ -7632,7 +7829,10 @@ export interface operations {
                 /** @description 위임장과 인감증명서에만, 꼭 있다. 회원이 확인하고 누른 글의 판. `2026-12-24`: "진짜 서류이고, 서류에 적힌 분이 맡긴 일이 맞아요. 사실과 다르면 제가 법적 책임을 져요." */
                 statement?: "2026-12-24";
             };
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -7730,39 +7930,13 @@ export interface operations {
             };
         };
     };
-    myMemberId: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 회원 id. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["MemberRef"];
-                };
-            };
-            /** @description 거절이나 실패. `code` 로 가른다. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
     recordIdentityVerification: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -7807,7 +7981,10 @@ export interface operations {
     startIdentityVerification: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -8033,7 +8210,10 @@ export interface operations {
             query?: {
                 kind?: components["schemas"]["Notification"]["kind"];
             };
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -8098,7 +8278,10 @@ export interface operations {
     readNotification: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 notification_id: string;
             };
@@ -8134,7 +8317,10 @@ export interface operations {
     comeBack: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -8284,7 +8470,10 @@ export interface operations {
     giveStreamPass: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -8546,7 +8735,10 @@ export interface operations {
     remakeInvite: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 organization_id: string;
             };
@@ -8761,7 +8953,10 @@ export interface operations {
     startAccountIdentity: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -8808,7 +9003,10 @@ export interface operations {
     finishAccountIdentity: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -8876,7 +9074,10 @@ export interface operations {
     startSignInWithIdp: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -8923,7 +9124,10 @@ export interface operations {
     finishSignInWithIdp: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -8984,7 +9188,10 @@ export interface operations {
     signInOptions: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -9031,7 +9238,10 @@ export interface operations {
     signInWithPassword: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -9099,7 +9309,10 @@ export interface operations {
     setSignIn: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -9125,7 +9338,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description code identity_refused: 증거가 이 브라우저의 것이 아니거나 10분이 지났다. code email_invalid: 이메일의 모양이 아니다. code password_weak: 영문과 숫자를 섞은 8자 이상이 아니다. code password_common: 흔히 쓰이는 비밀번호다(둘 다 같은 증거로 다시 낼 수 있다). */
+            /** @description code identity_refused: 증거가 이 브라우저의 것이 아니거나 10분이 지났다. code email_invalid: 이메일의 모양이 아니다. code password_weak: 영문과 숫자를 섞은 8자 이상이 아니다. code password_common: 흔히 쓰이거나, 글자가 우리 서비스 이름뿐인 비밀번호다(둘 다 같은 증거로 다시 낼 수 있다). */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -9146,7 +9359,10 @@ export interface operations {
     recordSignOut: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -9290,7 +9506,10 @@ export interface operations {
     staffDecideClaim: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 claim_id: string;
             };
@@ -9346,7 +9565,10 @@ export interface operations {
     staffAskRepresentatives: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 claim_id: string;
             };
@@ -9464,7 +9686,10 @@ export interface operations {
     staffDecideConversationReport: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description 신고. */
                 report_id: string;
@@ -9736,7 +9961,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 대화가 닫혔거나(`conversation_closed`), 차단되었거나(`conversation_blocked`), 멈췄거나(`conversation_paused`), 같은 열쇠로 다른 글을 보냈다(`message_differs`). */
+            /** @description 대화가 닫혔거나(`conversation_closed`), 차단되었거나(`conversation_blocked`), 멈췄다(`conversation_paused`). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -9859,7 +10084,10 @@ export interface operations {
     staffUploadConversationPhoto: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description 대화. */
                 conversation_id: string;
@@ -9983,7 +10211,10 @@ export interface operations {
     staffReadConversation: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description 대화. */
                 conversation_id: string;
@@ -10024,7 +10255,10 @@ export interface operations {
     staffSayTyping: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description 대화. */
                 conversation_id: string;
@@ -10121,7 +10355,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 대화가 닫혔거나(`conversation_closed`), 차단되었거나(`conversation_blocked`), 멈췄거나(`conversation_paused`), 같은 열쇠로 다른 글을 보냈다(`message_differs`). */
+            /** @description 대화가 닫혔거나(`conversation_closed`), 차단되었거나(`conversation_blocked`), 멈췄다(`conversation_paused`). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -10149,7 +10383,10 @@ export interface operations {
     staffAgreeVisit: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description 대화. */
                 conversation_id: string;
@@ -10211,7 +10448,10 @@ export interface operations {
     staffCancelVisit: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description 대화. */
                 conversation_id: string;
@@ -10266,7 +10506,10 @@ export interface operations {
     releaseDealAssignee: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description 직원의 id. */
                 staff_id: string;
@@ -10408,7 +10651,10 @@ export interface operations {
     staffDealContact: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description 의뢰. */
                 request_id: string;
@@ -10516,7 +10762,10 @@ export interface operations {
     staffSellerContact: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 /** @description 의뢰. */
                 request_id: string;
@@ -10626,7 +10875,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 끝난 의뢰거나(`request_ended`), 정지된 회원이거나(`member_suspended`), 지금 나와 있는 직거래 매물이 아니거나(`not_offered`), 회원이 중개를 맡기지 않았거나(`not_asked`), 올린 사람이 중개법인의 연락을 받지 않거나(`direct_only`), 나누던 대화가 닫혔거나(`conversation_closed`), 같은 열쇠로 다른 글을 보냈다(`message_differs`). */
+            /** @description 끝난 의뢰거나(`request_ended`), 정지된 회원이거나(`member_suspended`), 지금 나와 있는 직거래 매물이 아니거나(`not_offered`), 회원이 중개를 맡기지 않았거나(`not_asked`), 올린 사람이 중개법인의 연락을 받지 않거나(`direct_only`), 나누던 대화가 닫혔다(`conversation_closed`). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -10654,9 +10903,9 @@ export interface operations {
     sendDealListing: {
         parameters: {
             query?: never;
-            header: {
-                /** @description 화면이 만든 UUID. 같은 값으로 다시 보내면 한 번만 보낸다. */
-                "Idempotency-Key": string;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
             };
             path: {
                 /** @description 의뢰. */
@@ -10678,13 +10927,6 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["StaffDealRequest"];
                 };
-            };
-            /** @description `Idempotency-Key` 에 UUID 가 없다(`bad_idempotency_key`). */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
             /** @description 회원이 아직 다시 동의하지 않았다(`consent_required`: 까닭은 의뢰의 `must_agree_again`). */
             403: {
@@ -10731,8 +10973,8 @@ export interface operations {
             header: {
                 /** @description 담당자가 본 의뢰의 판, `"<version>"`. */
                 "If-Match": string;
-                /** @description 화면이 만든 UUID. 같은 값으로 다시 보내면 한 번만 적는다. */
-                "Idempotency-Key": string;
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
             };
             path: {
                 /** @description 의뢰. */
@@ -10754,13 +10996,6 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["StaffDealRequest"];
                 };
-            };
-            /** @description `Idempotency-Key` 에 UUID 가 없다(`bad_idempotency_key`). */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
             /** @description 회원이 아직 다시 동의하지 않아 지역 중개사에게 알릴 수 없다(`consent_required`). */
             403: {
@@ -10818,7 +11053,7 @@ export interface operations {
     staffDocuments: {
         parameters: {
             query?: {
-                /** @description `attention` 은 볼 것만: 읽지 못함, 일부 못 읽음, 직원이 번호를 가려야 함. 없으면 `attention`, 신청이나 매물을 주면 `all`. */
+                /** @description `attention` 은 볼 것만: 직원이 번호를 가려야 하는 서류와, 기다리는 신청이나 심사 중인 매물에 붙었는데 읽지 못했거나 일부 못 읽은 서류. 없으면 `attention`, 신청이나 매물을 주면 `all`. */
                 show?: "attention" | "all";
                 /** @description 갈래. */
                 kind?: "business_certificate" | "title_deed" | "power_of_attorney" | "seal_certificate" | "other";
@@ -10904,7 +11139,10 @@ export interface operations {
     staffMaskDocument: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 document_id: string;
             };
@@ -10960,7 +11198,10 @@ export interface operations {
     staffReadDocumentAgain: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 document_id: string;
             };
@@ -11014,6 +11255,8 @@ export interface operations {
             query?: {
                 /** @description 앞 쪽의 마지막 메일(`next_before`). */
                 before?: string;
+                /** @description `waiting` 은 끝내지 않은 것만. 없으면 `all`. */
+                show?: "waiting" | "all";
             };
             header?: never;
             path?: never;
@@ -11079,6 +11322,48 @@ export interface operations {
             };
         };
     };
+    staffInquiryDone: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                inquiry_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewInquiryDone"];
+            };
+        };
+        responses: {
+            /** @description 지금 끝냈는지. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InquiryDone"];
+                };
+            };
+            /** @description 그런 메일이 없거나 보관 기간이 지났다(`no_such_inquiry`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     staffListingsUnderContract: {
         parameters: {
             query?: {
@@ -11115,22 +11400,28 @@ export interface operations {
     };
     staffListingOwnership: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 한 쪽의 줄 수. 없으면 가장 많은 50. */
+                page_size?: number;
+                /** @description 앞 쪽의 `next_page_token`. 없으면 첫 쪽. */
+                page_token?: string;
+            };
             header?: never;
             path: {
+                /** @description 매물. */
                 listing_id: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description 그 매물에 붙은 서류들. */
+            /** @description 그 매물에 붙은 서류 한 쪽. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["StaffDocument"][];
+                    "application/json": components["schemas"]["Page_StaffDocument"];
                 };
             };
             /** @description 거절이나 실패. `code` 로 가른다. */
@@ -11147,7 +11438,10 @@ export interface operations {
     staffMemberLookup: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -11186,22 +11480,28 @@ export interface operations {
     };
     staffMemberDocuments: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 한 쪽의 줄 수. 없으면 가장 많은 50. */
+                page_size?: number;
+                /** @description 앞 쪽의 `next_page_token`. 없으면 첫 쪽. */
+                page_token?: string;
+            };
             header?: never;
             path: {
+                /** @description 회원. */
                 member_id: string;
             };
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description 서류들. */
+            /** @description 서류 한 쪽. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["StaffDocument"][];
+                    "application/json": components["schemas"]["Page_StaffDocument"];
                 };
             };
             /** @description 그런 회원이 없거나 탈퇴했다. */
@@ -11263,7 +11563,10 @@ export interface operations {
     staffPlace: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 member_id: string;
             };
@@ -11319,7 +11622,10 @@ export interface operations {
     staffEndMembership: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 member_id: string;
                 organization_id: string;
@@ -11367,7 +11673,10 @@ export interface operations {
     staffSuspendMember: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 member_id: string;
             };
@@ -11416,7 +11725,10 @@ export interface operations {
     staffEndSuspension: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 member_id: string;
             };
@@ -11532,7 +11844,10 @@ export interface operations {
     staffSession: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -11640,7 +11955,10 @@ export interface operations {
     newTermsDraft: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path?: never;
             cookie?: never;
         };
@@ -11718,7 +12036,10 @@ export interface operations {
     decideTermsDraft: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 draft_id: string;
             };
@@ -11774,7 +12095,10 @@ export interface operations {
     reviseTermsDraft: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description 보내는 쪽이 요청마다 만든 UUID. 답을 받지 못해 같은 값으로 다시 보내면 한 번만 하고 처음의 답을 준다. 하루 동안 기억한다. */
+                "Idempotency-Key"?: string;
+            };
             path: {
                 draft_id: string;
             };
@@ -11815,6 +12139,35 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    staffMembersWaiting: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 목록마다의 수. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffWaiting"];
+                };
             };
             /** @description 거절이나 실패. `code` 로 가른다. */
             default: {

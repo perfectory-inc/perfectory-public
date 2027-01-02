@@ -3,33 +3,28 @@
 //! They are every one the brokerage that takes requests holds, about a member's request or about a listing of its own,
 //! and those it began for a buyer with who lists a listing themselves.
 //!
-//! A `deal_staff` role reads and only a `deal_agents` role writes, as of the requests. Every answer that shows a person's
-//! words is on record.
-
-use std::collections::BTreeSet;
+//! A `deal_staff` role reads and only a `deal_agents` role writes, as of the requests.
 
 use axum::{
     extract::State,
     http::{HeaderMap, StatusCode},
 };
 use serde::Deserialize;
-use serde_json::json;
-use service_shell::{Caller, Json, Page, PageQuery, Path, Query, Staff};
+use service_shell::{commit, Caller, Json, Page, PageQuery, Path, Query, Staff};
 use utoipa::IntoParams;
 use uuid::Uuid;
 
 use super::{
     all_shown, as_written, found,
-    http::{at, mark, place, whose, NewConversation, StartedConversation},
-    read, sealed, send,
+    http::{at, mark, one, place, NewConversation, StartedConversation},
+    key, read, sealed, send,
     store::{self, Listed},
     unsend, words, write, Attached, Conversation, ConversationMessage, ConversationMessages,
     FoundMessages, MessageSearchQuery, MessagesQuery, NewMessage, ReadUpTo, Reader, Side,
 };
 use crate::{
-    deal::{self, http::key, seller::entrusted},
+    deal::{self, seller::entrusted},
     refusal::Reason,
-    staff::looked,
     Answer, AppState,
 };
 
@@ -70,23 +65,7 @@ pub(crate) async fn list(
     let rows = store::of_brokerage(&mut reads, &caller, listed, named, after, page.read()).await?;
     drop(reads);
     let rows = page.page(rows, at);
-    let members: BTreeSet<Uuid> = rows
-        .items
-        .iter()
-        .flat_map(|row| row.members.clone())
-        .collect();
     let items = all_shown(state.vault.as_ref(), Reader::Staff(&caller), rows.items).await?;
-    if !items.is_empty() {
-        let ids: Vec<Uuid> = items.iter().map(|item| item.conversation_id).collect();
-        looked(
-            &state.pool,
-            &caller.staff_id,
-            "staff.conversation_list",
-            "conversations",
-            &json!({ "conversation_ids": ids, "member_ids": members }),
-        )
-        .await?;
-    }
     Ok(Json(Page {
         items,
         next_page_token: rows.next_page_token,
@@ -109,19 +88,10 @@ pub(crate) async fn shown(
     caller: Caller<Staff>,
     Path(conversation_id): Path<Uuid>,
 ) -> Answer<Json<Conversation>> {
-    let (members, conversation) = whose(&state, Reader::Staff(&caller), conversation_id).await?;
-    looked(
-        &state.pool,
-        &caller.staff_id,
-        "staff.conversation_list",
-        "conversations",
-        &json!({ "conversation_ids": [conversation_id], "member_ids": members }),
-    )
-    .await?;
-    Ok(Json(conversation))
+    one(&state, Reader::Staff(&caller), conversation_id).await
 }
 
-/// 대화의 글들. 새 글은 `after` 로, 지난 글은 `before` 로 읽는다. 글이 실린 답마다 감사 기록이 남는다.
+/// 대화의 글들. 새 글은 `after` 로, 지난 글은 `before` 로 읽는다. 볼 때마다 감사 기록이 남는다.
 #[utoipa::path(
     get,
     path = "/v1/staff/conversations/{conversation_id}/messages",
@@ -139,32 +109,11 @@ pub(crate) async fn messages(
     Path(conversation_id): Path<Uuid>,
     Query(query): Query<MessagesQuery>,
 ) -> Answer<Json<ConversationMessages>> {
-    let (row, answer) = read(&state, Reader::Staff(&caller), conversation_id, query).await?;
-    was_read(&state, &caller.staff_id, &row, &answer.messages).await?;
+    let (_, answer) = read(&state, Reader::Staff(&caller), conversation_id, query).await?;
     Ok(Json(answer))
 }
 
-/// Records that `staff_id` read `messages` of the conversation `row`: a look that finds none shows no one's words.
-async fn was_read(
-    state: &AppState,
-    staff_id: &str,
-    row: &store::Row,
-    messages: &[ConversationMessage],
-) -> anyhow::Result<()> {
-    if messages.is_empty() {
-        return Ok(());
-    }
-    looked(
-        &state.pool,
-        staff_id,
-        "staff.conversation_read",
-        &row.conversation_id.to_string(),
-        &json!({ "member_ids": row.members }),
-    )
-    .await
-}
-
-/// 이 대화에서 이 말이 든 글을 찾는다. 찾은 답마다 감사 기록이 남는다.
+/// 이 대화에서 이 말이 든 글을 찾는다. 볼 때마다 감사 기록이 남는다.
 #[utoipa::path(
     get,
     path = "/v1/staff/conversations/{conversation_id}/messages/search",
@@ -182,9 +131,9 @@ pub(crate) async fn search(
     Path(conversation_id): Path<Uuid>,
     Query(query): Query<MessageSearchQuery>,
 ) -> Answer<Json<FoundMessages>> {
-    let (row, answer) = found(&state, Reader::Staff(&caller), conversation_id, &query.q).await?;
-    was_read(&state, &caller.staff_id, &row, &answer.messages).await?;
-    Ok(Json(answer))
+    Ok(Json(
+        found(&state, Reader::Staff(&caller), conversation_id, &query.q).await?,
+    ))
 }
 
 /// 담당자가 답한다. 글에는 그때의 이름과 중개사 명부의 구분이 적힌다.
@@ -202,7 +151,7 @@ pub(crate) async fn search(
         (status = 400, description = "`Idempotency-Key` 에 UUID 가 없다(`bad_idempotency_key`)."),
         (status = 403, description = "회원이 아직 다시 동의하지 않았거나 동의를 거두었다(`consent_required`)."),
         (status = 404, description = "중개법인의 대화가 아니거나(`no_such_conversation`), 답하려는 글이 없거나 지워졌다(`no_such_message`)."),
-        (status = 409, description = "대화가 닫혔거나(`conversation_closed`), 차단되었거나(`conversation_blocked`), 멈췄거나(`conversation_paused`), 같은 열쇠로 다른 글을 보냈다(`message_differs`)."),
+        (status = 409, description = "대화가 닫혔거나(`conversation_closed`), 차단되었거나(`conversation_blocked`), 멈췄다(`conversation_paused`)."),
         (status = 422, description = "사진이나 매물 없이 글이 비었거나 5000자가 넘는다(`message_invalid`). 사진이 30장을 넘거나(`too_many_photos`), 이 대화에 내가 올려 둔 사진이 아니거나 올린 지 12시간이 지났다(`photo_not_ready`). 함께 보낼 매물이 우리 매물이 아니거나 상대가 지금 볼 수 없다(`listing_not_shown`)."),
     )
 )]
@@ -257,7 +206,7 @@ pub(crate) async fn unsay(
         (status = 400, description = "`Idempotency-Key` 에 UUID 가 없다(`bad_idempotency_key`)."),
         (status = 403, description = "회원이 아직 다시 동의하지 않았다(`consent_required`)."),
         (status = 404, description = "그런 의뢰가 없다."),
-        (status = 409, description = "끝난 의뢰거나(`request_ended`), 정지된 회원이거나(`member_suspended`), 지금 나와 있는 직거래 매물이 아니거나(`not_offered`), 회원이 중개를 맡기지 않았거나(`not_asked`), 올린 사람이 중개법인의 연락을 받지 않거나(`direct_only`), 나누던 대화가 닫혔거나(`conversation_closed`), 같은 열쇠로 다른 글을 보냈다(`message_differs`)."),
+        (status = 409, description = "끝난 의뢰거나(`request_ended`), 정지된 회원이거나(`member_suspended`), 지금 나와 있는 직거래 매물이 아니거나(`not_offered`), 회원이 중개를 맡기지 않았거나(`not_asked`), 올린 사람이 중개법인의 연락을 받지 않거나(`direct_only`), 나누던 대화가 닫혔다(`conversation_closed`)."),
         (status = 422, description = "글이 비었거나 5000자가 넘는다(`message_invalid`)."),
     )
 )]
@@ -291,18 +240,10 @@ pub(crate) async fn start_with_seller(
         idempotency_key,
     )
     .await?;
-    tx.commit().await?;
+    commit(tx).await?;
     Ok(Json(StartedConversation {
         conversation_id,
-        message: as_written(
-            &state,
-            conversation_id,
-            (Side::Seeker, writer),
-            number,
-            text,
-            Attached::default(),
-        )
-        .await?,
+        message: as_written(&state, conversation_id, (Side::Seeker, writer), number).await?,
     }))
 }
 

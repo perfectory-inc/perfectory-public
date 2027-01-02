@@ -7,7 +7,7 @@ use async_trait::async_trait;
 use catalog_domain::{
     check_unit_takes_edits, CatalogError, MapEditError, MapEditGeometry, MapEditOperation,
 };
-use foundation_shared_kernel::ids::{StaffId, VectorTileReleaseId};
+use foundation_shared_kernel::ids::VectorTileReleaseId;
 
 use crate::ports::{
     CatalogRepository, MapEditAppended, MapEditRecord, MapEditStore, MapEditStoreError,
@@ -26,8 +26,8 @@ pub struct AppendMapEditInput {
     pub geometry: Option<serde_json::Value>,
     /// The unit's public properties for an upsert.
     pub properties: Option<serde_json::Value>,
-    /// The authorized staff member.
-    pub editor: StaffId,
+    /// The staff member who edits, by the number they sign in as.
+    pub editor: String,
     /// The caller's retry identity.
     pub idempotency_key: String,
 }
@@ -45,6 +45,7 @@ pub enum AppendMapEditError {
 
 /// Checks an edit's unit, operation and topology, pins it to the release its unit serves, then
 /// appends it to the edit store.
+#[derive(Clone)]
 pub struct AppendMapEdit {
     store: Arc<dyn MapEditStore>,
     releases: Arc<dyn ServedReleases>,

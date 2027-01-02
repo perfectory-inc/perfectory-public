@@ -45,7 +45,7 @@ https://{$WEB_HOST} {
 
 https://{$CONSOLE_HOST} {
 	import tls
-	reverse_proxy identity-api:3120 identity-api-2:3120 {
+	reverse_proxy foundation-api:3120 foundation-api-2:3120 {
 		lb_policy round_robin
 	}
 }
@@ -64,6 +64,25 @@ https://{$API_HOST} {
 	handle @listing {
 		import copies listing-api 8080
 	}
+	@member path /v1/me /v1/me/* /v1/members* /v1/organizations* /v1/invites* /v1/terms* /v1/sign-in* /v1/staff* /v1/stream
+	handle @member {
+		import copies member-api 8080
+	}
+	# shortcut: the parcel gateway's display size is the stored file as it is, until the Worker itself runs here.
+	handle /media/sized/* {
+		@photo path_regexp photo ^/media/sized/[^/]+/(?:[0-9]{10}\.[0-9a-f]{64}/)?(media/.+)$
+		rewrite @photo /{$R2_BUCKET}/{re.photo.1}
+		reverse_proxy aws:5000 {
+			header_up Host s3.amazonaws.com
+		}
+	}
+	handle {
+		respond 404
+	}
+}
+
+# The data API by the one-word name its callers call it by (their service.json).
+http://data-api:8080 {
 	# The data API's one lookup a listing asks: every parcel is one place.
 	handle /v1/places:lookup {
 		header Location /v1/places/e2e-place
@@ -78,18 +97,6 @@ https://{$API_HOST} {
 	handle /v1/regions:lookup {
 		header Content-Type application/json
 		respond `{"found":[{"asked":"9999900101","region":{"full_name":"가상도 가상시 가상동"}}]}`
-	}
-	@member path /v1/me /v1/me/* /v1/members* /v1/organizations* /v1/invites* /v1/terms* /v1/sign-in* /v1/staff* /v1/stream
-	handle @member {
-		import copies member-api 8080
-	}
-	# shortcut: the parcel gateway's display size is the stored file as it is, until the Worker itself runs here.
-	handle /media/sized/* {
-		@photo path_regexp photo ^/media/sized/[^/]+/(?:[0-9]{10}\.[0-9a-f]{64}/)?(media/.+)$
-		rewrite @photo /{$R2_BUCKET}/{re.photo.1}
-		reverse_proxy aws:5000 {
-			header_up Host s3.amazonaws.com
-		}
 	}
 	handle {
 		respond 404

@@ -32,7 +32,8 @@ use foundation_member_api::{
     roster::PgRealEstateBrokerRoster,
     router, schema,
     sign_in::{SignIn, ZitadelDirectory},
-    vault::{found_by, Vault},
+    staff::StaffLooks,
+    vault::{found_by, SealedAnswers, Vault},
     zitadel::Api,
     AppState, Queries, StoredMembers, GONGZZANG, LISTING,
 };
@@ -80,7 +81,7 @@ impl Vault for TestVault {
     ) -> anyhow::Result<Vec<u8>> {
         Ok(sealed(member_id, column, id, value))
     }
-    async fn open(
+    async fn unseal(
         &self,
         member_id: Uuid,
         column: &str,
@@ -166,6 +167,11 @@ pub fn parts(pool: PgPool, issuer: &str, zitadel: &str) -> TestResult<(AppState,
             ]
             .into(),
         })),
+        looks: Some(Arc::new(StaffLooks::of(pool.clone()))),
+        answers: Some(service_shell::Answers {
+            store: pool.clone(),
+            seal: Some(Arc::new(SealedAnswers(Arc::new(TestVault)))),
+        }),
     };
     let records = Arc::new(pool.clone());
     let state = AppState {
@@ -193,6 +199,7 @@ pub fn parts(pool: PgPool, issuer: &str, zitadel: &str) -> TestResult<(AppState,
             Vec::new(),
             Vec::new(),
         ))),
+        hosted_sign_in: None,
         mailbox: None,
         live: Bell::default(),
     };
@@ -508,8 +515,15 @@ pub async fn send(
     Ok((status, serde_json::from_slice(&body).unwrap_or(Value::Null)))
 }
 
-/// A synthetic member who signs in as `sub`, their contact sealed as [`TestVault`] seals it: `name` theirs.
+/// A synthetic member who may act and signs in as `sub`, their contact sealed as [`TestVault`] seals it: `name` theirs.
 pub async fn member(pool: &PgPool, sub: &str, name: &str) -> TestResult<Uuid> {
+    let member_id = unverified(pool, sub, name).await?;
+    verified(pool, member_id, None).await?;
+    Ok(member_id)
+}
+
+/// [`member`], but for the verification: one brought from the old service without it.
+pub async fn unverified(pool: &PgPool, sub: &str, name: &str) -> TestResult<Uuid> {
     let (member_id, contact_id) = (Uuid::now_v7(), Uuid::now_v7());
     sqlx::query("INSERT INTO member.member (member_id, zitadel_sub) VALUES ($1, $2)")
         .bind(member_id)
@@ -541,7 +555,7 @@ pub async fn member(pool: &PgPool, sub: &str, name: &str) -> TestResult<Uuid> {
 pub async fn left(pool: &PgPool, member_id: Uuid) -> TestResult {
     sqlx::query(
         "INSERT INTO member.member_version (member_id, version, kind, contact_id, left_at) \
-         SELECT member_id, version + 1, kind, contact_id, now() FROM member.member_current WHERE member_id = $1",
+         SELECT member_id, version + 1, kind, contact_id, now() FROM member.member WHERE member_id = $1",
     )
     .bind(member_id)
     .execute(pool)
@@ -583,7 +597,8 @@ pub async fn verified_as(
     name: Option<&str>,
 ) -> TestResult {
     sqlx::query(
-        "INSERT INTO member.identity_verification (member_id, ci_hmac, verified_at) VALUES ($1, $2, now())",
+        "INSERT INTO member.identity_verification (member_id, ci_hmac, verified_at) VALUES ($1, $2, now()) \
+         ON CONFLICT (member_id) DO UPDATE SET ci_hmac = excluded.ci_hmac",
     )
     .bind(member_id)
     .bind(TestVault.identity(ci).await?)
@@ -598,7 +613,7 @@ pub async fn verified_as(
     sqlx::query(
         "INSERT INTO member.contact_version (contact_id, version, member_id, name, email, phone, email_lookup, phone_lookup) \
          SELECT contact_id, version + 1, member_id, $2, email, phone, email_lookup, phone_lookup \
-         FROM member.contact_current WHERE contact_id = $1",
+         FROM member.contact WHERE contact_id = $1",
     )
     .bind(contact_id)
     .bind(sealed(member_id, "name", contact_id, name))

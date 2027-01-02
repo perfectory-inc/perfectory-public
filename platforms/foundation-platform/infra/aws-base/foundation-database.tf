@@ -580,6 +580,7 @@ resource "aws_ecs_task_definition" "database_bootstrap" {
 }
 
 locals {
+  audit_copy = "s3://${aws_s3_bucket.audit.id}/${local.contract.audit.copy.prefix}"
   # The migrate task's steps in order: each after the one before exited 0; only the last is essential
   # (ECS: SUCCESS cannot be the condition on an essential container).
   migrate_steps = [
@@ -614,6 +615,38 @@ locals {
   ]
 }
 
+# The migrate step reads the audit record's copy, to put back what a database of an earlier time has lost.
+resource "aws_iam_role" "database_migrate" {
+  name                 = "${local.project}-database-migrate"
+  path                 = local.contract.ci.deployers.roles.base.role_paths[0]
+  assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
+  permissions_boundary = local.workload_boundary
+}
+
+data "aws_iam_policy_document" "database_migrate" {
+  statement {
+    sid       = "FindTheAuditCopy"
+    actions   = ["s3:ListBucketVersions"]
+    resources = [aws_s3_bucket.audit.arn]
+    condition {
+      test     = "StringLike"
+      variable = "s3:prefix"
+      values   = ["${local.contract.audit.copy.prefix}*"]
+    }
+  }
+  statement {
+    sid       = "ReadTheAuditCopy"
+    actions   = ["s3:GetObject"]
+    resources = ["${aws_s3_bucket.audit.arn}/${local.contract.audit.copy.prefix}*"]
+  }
+}
+
+resource "aws_iam_role_policy" "database_migrate" {
+  name   = "database-migrate"
+  role   = aws_iam_role.database_migrate.id
+  policy = data.aws_iam_policy_document.database_migrate.json
+}
+
 resource "aws_ecs_task_definition" "database_migrate" {
   family                   = "${local.project}-database-migrate"
   requires_compatibilities = ["FARGATE"]
@@ -621,6 +654,7 @@ resource "aws_ecs_task_definition" "database_migrate" {
   cpu                      = local.contract.ecs.one_off_task_size.cpu
   memory                   = local.contract.ecs.one_off_task_size.memory
   execution_role_arn       = aws_iam_role.one_off_execution["migrate"].arn
+  task_role_arn            = aws_iam_role.database_migrate.arn
   runtime_platform {
     cpu_architecture        = "ARM64"
     operating_system_family = "LINUX"
@@ -645,7 +679,8 @@ resource "aws_ecs_task_definition" "database_migrate" {
     environment = concat(local.database_address, [
       { name = "PGUSER", value = step.user },
       { name = "PGDATABASE", value = local.foundation.name },
-    ], step.sql == null ? [] : [{ name = "STEP_SQL", value = step.sql }])
+      step.sql == null ? { name = "FOUNDATION_AUDIT_COPY", value = local.audit_copy } : { name = "STEP_SQL", value = step.sql },
+    ])
     secrets = [
       { name = "PGPASSWORD", valueFrom = step.user == local.database.master_username ? local.master_password : local.migrator_password },
     ]
@@ -655,7 +690,7 @@ resource "aws_ecs_task_definition" "database_migrate" {
     dependsOn   = [index == 0 ? module.database_trust.after : { containerName = local.migrate_steps[index - 1].name, condition = "SUCCESS" }]
     mountPoints = [module.database_trust.mount]
   }]))
-  depends_on = [aws_secretsmanager_secret_version.foundation_migrator]
+  depends_on = [aws_secretsmanager_secret_version.foundation_migrator, aws_iam_role_policy.database_migrate]
 }
 
 # The rollout's two steps before the service moves (pre-deploy.sh runs one task and waits for every container

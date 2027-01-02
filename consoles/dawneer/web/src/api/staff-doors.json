@@ -1,0 +1,364 @@
+{
+  "appendMapEdit": [
+    "Admin",
+    "MapEditor"
+  ],
+  "pipelineGraph": [
+    "Admin",
+    "Operator",
+    "BrokerVerifier",
+    "DealAgent",
+    "DataReader",
+    "MapEditor",
+    "LineageSteward",
+    "LineageAdjudicator",
+    "LaneOperator",
+    "AuditReader"
+  ],
+  "listAuditEvents": [
+    "Admin",
+    "AuditReader"
+  ],
+  "exportAuditEvents": [
+    "Admin",
+    "AuditReader"
+  ],
+  "auditImportStatus": [
+    "Admin",
+    "AuditReader"
+  ],
+  "dataStatus": [
+    "Admin",
+    "DataReader",
+    "MapEditor",
+    "LineageSteward",
+    "LineageAdjudicator",
+    "LaneOperator"
+  ],
+  "getDataCatalogEntity": [
+    "Admin",
+    "DataReader",
+    "MapEditor",
+    "LineageSteward",
+    "LineageAdjudicator",
+    "LaneOperator"
+  ],
+  "awsLanes": [
+    "Admin",
+    "DataReader",
+    "MapEditor",
+    "LineageSteward",
+    "LineageAdjudicator",
+    "LaneOperator"
+  ],
+  "runLaneNow": [
+    "Admin",
+    "LaneOperator"
+  ],
+  "searchDataCatalog": [
+    "Admin",
+    "DataReader",
+    "MapEditor",
+    "LineageSteward",
+    "LineageAdjudicator",
+    "LaneOperator"
+  ],
+  "rule_on_decision": [
+    "Admin",
+    "LineageAdjudicator"
+  ],
+  "list_items": [
+    "Admin",
+    "LineageSteward",
+    "LineageAdjudicator"
+  ],
+  "get_item": [
+    "Admin",
+    "LineageSteward",
+    "LineageAdjudicator"
+  ],
+  "claim_item": [
+    "Admin",
+    "LineageSteward",
+    "LineageAdjudicator"
+  ],
+  "decide_item": [
+    "Admin",
+    "LineageSteward",
+    "LineageAdjudicator"
+  ],
+  "release_item": [
+    "Admin",
+    "LineageSteward",
+    "LineageAdjudicator"
+  ],
+  "staffListingCase": [
+    "Admin",
+    "Operator"
+  ],
+  "decideListingCase": [
+    "Admin",
+    "Operator"
+  ],
+  "staffListings": [
+    "Admin",
+    "Operator"
+  ],
+  "entrustListing": [
+    "DealAgent"
+  ],
+  "releaseListing": [
+    "DealAgent"
+  ],
+  "staffReports": [
+    "Admin",
+    "Operator"
+  ],
+  "staffBrokerOffices": [
+    "BrokerVerifier"
+  ],
+  "staffClaims": [
+    "BrokerVerifier"
+  ],
+  "staffClaim": [
+    "BrokerVerifier"
+  ],
+  "staffDecideClaim": [
+    "BrokerVerifier"
+  ],
+  "staffAskRepresentatives": [
+    "BrokerVerifier"
+  ],
+  "staffConversationReports": [
+    "Admin",
+    "Operator"
+  ],
+  "staffConversationReport": [
+    "Admin",
+    "Operator"
+  ],
+  "staffDecideConversationReport": [
+    "Admin",
+    "Operator"
+  ],
+  "staffConversationReportPhoto": [
+    "Admin",
+    "Operator"
+  ],
+  "staffConversations": [
+    "Admin",
+    "DealAgent"
+  ],
+  "staffConversation": [
+    "Admin",
+    "DealAgent"
+  ],
+  "staffConversationMessages": [
+    "Admin",
+    "DealAgent"
+  ],
+  "staffSendMessage": [
+    "DealAgent"
+  ],
+  "staffSearchConversation": [
+    "Admin",
+    "DealAgent"
+  ],
+  "staffUnsendMessage": [
+    "DealAgent"
+  ],
+  "staffUploadConversationPhoto": [
+    "DealAgent"
+  ],
+  "staffConversationPhoto": [
+    "Admin",
+    "DealAgent"
+  ],
+  "staffReadConversation": [
+    "DealAgent"
+  ],
+  "staffSayTyping": [
+    "DealAgent"
+  ],
+  "staffProposeVisit": [
+    "DealAgent"
+  ],
+  "staffAgreeVisit": [
+    "DealAgent"
+  ],
+  "staffCancelVisit": [
+    "DealAgent"
+  ],
+  "releaseDealAssignee": [
+    "Admin"
+  ],
+  "staffDealRequests": [
+    "Admin",
+    "DealAgent"
+  ],
+  "staffDealAssignees": [
+    "Admin"
+  ],
+  "staffDealRequest": [
+    "Admin",
+    "DealAgent"
+  ],
+  "staffDealContact": [
+    "Admin",
+    "DealAgent"
+  ],
+  "staffDealCandidates": [
+    "Admin",
+    "DealAgent"
+  ],
+  "staffSellerContact": [
+    "Admin",
+    "DealAgent"
+  ],
+  "staffStartSellerConversation": [
+    "DealAgent"
+  ],
+  "sendDealListing": [
+    "DealAgent"
+  ],
+  "recordDealStep": [
+    "DealAgent"
+  ],
+  "staffDocuments": [
+    "BrokerVerifier"
+  ],
+  "staffDocument": [
+    "BrokerVerifier"
+  ],
+  "staffMaskDocument": [
+    "BrokerVerifier"
+  ],
+  "staffReadDocumentAgain": [
+    "BrokerVerifier"
+  ],
+  "staffInquiries": [
+    "Admin",
+    "Operator"
+  ],
+  "staffInquiry": [
+    "Admin",
+    "Operator"
+  ],
+  "staffInquiryDone": [
+    "Admin",
+    "Operator"
+  ],
+  "staffListingsUnderContract": [
+    "Admin",
+    "DealAgent"
+  ],
+  "staffListingOwnership": [
+    "BrokerVerifier"
+  ],
+  "staffMemberLookup": [
+    "BrokerVerifier",
+    "Admin",
+    "Operator"
+  ],
+  "staffMemberDocuments": [
+    "BrokerVerifier"
+  ],
+  "staffMemberships": [
+    "BrokerVerifier",
+    "Admin",
+    "Operator"
+  ],
+  "staffPlace": [
+    "BrokerVerifier"
+  ],
+  "staffEndMembership": [
+    "BrokerVerifier"
+  ],
+  "staffSuspendMember": [
+    "Admin",
+    "Operator"
+  ],
+  "staffEndSuspension": [
+    "Admin",
+    "Operator"
+  ],
+  "staffSavedReplies": [
+    "DealAgent"
+  ],
+  "staffChangeSavedReplies": [
+    "DealAgent"
+  ],
+  "staffSession": [
+    "Admin",
+    "BrokerVerifier",
+    "DealAgent",
+    "Operator"
+  ],
+  "staffStream": [
+    "Admin",
+    "DealAgent"
+  ],
+  "termsDrafts": [
+    "Admin",
+    "Operator"
+  ],
+  "newTermsDraft": [
+    "Admin",
+    "Operator"
+  ],
+  "termsDraft": [
+    "Admin",
+    "Operator"
+  ],
+  "decideTermsDraft": [
+    "Admin",
+    "Operator"
+  ],
+  "reviseTermsDraft": [
+    "Admin",
+    "Operator"
+  ],
+  "staffMembersWaiting": [],
+  "listStaffAccounts": [
+    "Admin"
+  ],
+  "inviteStaff": [
+    "Admin"
+  ],
+  "deactivateStaff": [
+    "Admin"
+  ],
+  "renameStaff": [
+    "Admin"
+  ],
+  "makeStaffPasswordLink": [
+    "Admin"
+  ],
+  "changeStaffRoles": [
+    "Admin"
+  ],
+  "staffNames": [
+    "Admin",
+    "Operator",
+    "BrokerVerifier",
+    "DealAgent",
+    "DataReader",
+    "MapEditor",
+    "LineageSteward",
+    "LineageAdjudicator",
+    "LaneOperator",
+    "AuditReader"
+  ],
+  "staffPasswordChangedAt": [
+    "Admin",
+    "Operator",
+    "BrokerVerifier",
+    "DealAgent",
+    "DataReader",
+    "MapEditor",
+    "LineageSteward",
+    "LineageAdjudicator",
+    "LaneOperator",
+    "AuditReader"
+  ]
+}

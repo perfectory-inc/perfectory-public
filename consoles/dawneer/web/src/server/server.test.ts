@@ -10,7 +10,7 @@ import { GET as whoami } from "../app/api/session/route";
 import { GET as callback } from "../app/auth/callback/route";
 import { GET as login } from "../app/auth/login/route";
 import { POST as logout } from "../app/auth/logout/route";
-import { arrived } from "./staff";
+import { signedIn } from "./staff";
 
 const ORIGIN = "https://console.example.test";
 const ID = "00000000-0000-5000-8000-000000000001";
@@ -40,6 +40,7 @@ const server = createServer(async (request, response) => {
   const json = (answer: unknown) => response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(answer));
   if (url === "/identity/v1/staff/password") return json({ changed_at: services.changedAt });
   if (url === "/v1/staff/sessions") {
+    if (!headers["idempotency-key"]) return response.writeHead(400).end();
     services.noted.push({ ...JSON.parse(body), address: headers["x-staff-address"], token: headers.authorization });
     return json({});
   }
@@ -58,7 +59,7 @@ beforeAll(async () => {
   issuer = await fakeIssuer();
   genuine = { ...issuer };
   vi.stubEnv("DAWNEER_ZITADEL_ISSUER_URL", issuer.base);
-  for (const name of ["FOUNDATION", "IDENTITY", "LISTING"]) vi.stubEnv(`DAWNEER_${name}_API_BASE_URL`, services.base);
+  for (const name of ["FOUNDATION", "LISTING"]) vi.stubEnv(`DAWNEER_${name}_API_BASE_URL`, services.base);
 });
 afterAll(async () => {
   server.closeAllConnections();
@@ -122,7 +123,7 @@ describe("signing in", () => {
     issuer.staffName = "한보기";
     const { me } = await signIn();
     expect(me).toMatchObject({ sub: PERSON, name: "한보기", email: "steward@example.test", roles: ["Admin"], gongzzang: "https://site.example.test", photos: new URL(services.base).origin });
-    expect(Object.keys(me).sort()).toEqual(["csrf", "email", "ends_in_seconds", "gongzzang", "name", "photos", "roles", "sub"]);
+    expect(Object.keys(me).sort()).toEqual(["can", "csrf", "email", "ends_in_seconds", "gongzzang", "name", "photos", "roles", "sub"]);
     expect(me.ends_in_seconds).toBeGreaterThan(12 * 3600 - 10);
     expect(me.ends_in_seconds).toBeLessThanOrEqual(12 * 3600);
   });
@@ -166,26 +167,14 @@ describe("signing in", () => {
 });
 
 describe("a page", () => {
-  it("comes with who opens it and what they may do with data, by one look at the session", async () => {
-    expect(await arrived()).toEqual({ first: null });
+  it("comes with who opens it, by one look at the session, and asks no service", async () => {
+    expect(await signedIn()).toBeNull();
     const { me } = await signIn();
-    services.answer = (response, body) =>
-      response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ decision: JSON.parse(body).action === "read" ? "allow" : "deny" }));
     const sees = vi.spyOn(Pool.prototype, "query");
-    expect(await arrived()).toEqual({ first: { ...me, ends_in_seconds: expect.any(Number) }, rights: ["foundation.metadata/read"] });
+    expect(await signedIn()).toEqual({ ...me, ends_in_seconds: expect.any(Number) });
     expect(sees).toHaveBeenCalledTimes(1);
     sees.mockRestore();
-    expect(services.asked[0]).toMatchObject({ method: "POST", url: "/identity/v1/policy/decisions", headers: { authorization: `Bearer ${issuer.access}`, "x-staff-address": ADDRESS } });
-  });
-
-  it("opens for one the identity service does not know, and when it does not answer", async () => {
-    await signIn();
-    services.answer = (response) => response.writeHead(403).end();
-    expect(await arrived()).toMatchObject({ first: { sub: PERSON }, rights: [] });
-    services.answer = (response) => response.writeHead(500).end();
-    expect(await arrived()).toEqual({ first: expect.objectContaining({ sub: PERSON }) });
-    issuer.roles = [];
-    expect(await arrived()).toEqual({ first: expect.objectContaining({ sub: PERSON }) });
+    expect(services.asked).toEqual([]);
   });
 });
 
@@ -234,7 +223,8 @@ describe("the relay", () => {
     const { cookie, csrf } = await signIn();
     const upload = (path: string, body: string) => relay(path, { cookie, method: "POST", headers: { ...csrf, "content-type": "image/jpeg", "content-length": `${body.length}` }, body });
     const photos = `member/staff/conversations/${ID}/photos`;
-    const photo = "x".repeat(10 * 1024 * 1024);
+    const contract = await readFile("../../../platforms/foundation-platform/config/member.contract.json", "utf8");
+    const photo = "x".repeat(JSON.parse(contract)["x-member"].photo_upload.max_bytes);
     expect((await upload(photos, `${photo}x`)).status).toBe(413);
     expect((await upload(`member/staff/conversations/${ID}/messages`, photo)).status).toBe(413);
     expect(services.asked).toEqual([]);
@@ -274,7 +264,10 @@ describe("the relay", () => {
     issuer.roles = ["Operator"];
     await relay(LIST, { cookie });
     expect(services.asked[0]?.headers.authorization).toBe(`Bearer ${issuer.access}`);
-    expect((await (await whoami()).json()).roles).toEqual(["Operator"]);
+    const me = await (await whoami()).json();
+    expect(me.roles).toEqual(["Operator"]);
+    expect(me.can).toEqual(expect.arrayContaining(["staffListings", "staffSuspendMember", "staffMembersWaiting"]));
+    expect(me.can).not.toContain("listStaffAccounts");
     issuer.roles = [];
     expect((await relay(LIST, { cookie })).status).toBe(403);
     expect((await whoami()).status).toBe(200);

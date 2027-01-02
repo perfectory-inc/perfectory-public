@@ -9,6 +9,7 @@ signature failed. Synthetic identities only (99999).
 """
 
 import datetime
+import hashlib
 import json
 import pathlib
 import re
@@ -128,6 +129,65 @@ class WhatGithubsEventsBecome(unittest.TestCase):
                               "deploy.refused"}, listed)
 
 
+class Bucket:
+    """The copy's place as S3 answers for it: what is put, in versions."""
+
+    def __init__(self):
+        self.versions, self.markers, self.puts = [], [], []
+
+    def get_paginator(self, name):
+        assert name == "list_object_versions"
+        return self
+
+    def paginate(self, Bucket, Prefix):  # noqa: N803
+        yield {"Versions": self.versions, "DeleteMarkers": self.markers}
+
+    def put_object(self, **put):
+        self.puts.append(put)
+        self.versions.append({"Key": put["Key"], "ETag": f'"{hashlib.md5(put["Body"]).hexdigest()}"'})
+
+
+class TheRecordsCopy(unittest.TestCase):
+    NOW = datetime.datetime(2027, 1, 4, 5, tzinfo=datetime.timezone.utc)
+
+    def setUp(self):
+        self.bucket, self.record = Bucket(), {number: f"digest {number}\nrows\n" for number in (1, 2, 3)}
+
+    def ask(self, sql, *values):
+        if "max(digest_no)" in sql:
+            return [(max(self.record, default=0),)]
+        if "md5(" in sql:
+            return [(number, hashlib.md5(text.encode()).hexdigest()) for number, text in self.record.items()]
+        return [(self.record[values[0]],)] if values else [(number,) for number in sorted(self.record)]
+
+    def run_hour(self, whole=False):
+        found = audit.copied(self.bucket, CONTRACT["audit"])
+        audit.ahead(found, self.ask)
+        return audit.copy(self.bucket, CONTRACT["audit"], found, self.ask, self.NOW, whole)
+
+    def test_each_digest_goes_there_once_with_its_rows_locked_for_the_contracts_days(self):
+        self.assertEqual((self.run_hour(), self.run_hour(whole=True)), (3, 0))
+        prefix = CONTRACT["audit"]["copy"]["prefix"]
+        self.assertEqual([put["Key"] for put in self.bucket.puts], [f"{prefix}{number}.jsonl" for number in (1, 2, 3)])
+        put = self.bucket.puts[0]
+        self.assertEqual((put["Body"], put["IfNoneMatch"], put["ObjectLockMode"]), (b"digest 1\nrows\n", "*", "COMPLIANCE"))
+        self.assertEqual((put["ObjectLockRetainUntilDate"] - self.NOW).days, CONTRACT["audit"]["copy"]["locked_days"])
+        self.record[4] = "digest 4\n"
+        self.assertEqual(self.run_hour(), 1)
+
+    def test_a_record_rewritten_or_older_than_its_copy_or_a_covered_copy_is_refused(self):
+        self.run_hour()
+        self.record[2] = "digest 2\nother rows\n"
+        with self.assertRaisesRegex(RuntimeError, r"digest\(s\) \[2\]"):
+            self.run_hour(whole=True)
+        del self.record[2], self.record[3]
+        with self.assertRaisesRegex(RuntimeError, "ends at digest 1 and its copy at 3"):
+            self.run_hour()
+        self.bucket.markers.append({"Key": self.bucket.puts[1]["Key"]})
+        with self.assertRaisesRegex(RuntimeError, r"\[2\] was covered"):
+            self.run_hour()
+
+
 class TheWindowAndTheWitness(unittest.TestCase):
     def test_the_first_run_reads_the_history_and_the_next_from_its_end_less_the_overlap(self):
         now = datetime.datetime(2026, 12, 8, tzinfo=datetime.timezone.utc)
@@ -174,11 +234,15 @@ class TheWindowAndTheWitness(unittest.TestCase):
         rows = [("staff:one", "staff.sign_in", "one", there), ("staff:one", "staff.sign_out_idle", "one", there),
                 ("staff:one", "staff.member_lookup", "lookup", {**there, "member_ids": ["a", "b"]}),
                 ("staff:one", "staff.member_read", "a", {**there, "seen": "businesses"}),
-                ("one", "listing.review_read", "review", {**there, "seen": ["x", "y"]})]
-        counts = {"staff": 1, "sign_ins": 1, "events": 5, "most_seen_by_one": 4}
-        self.assertEqual(audit.reviewed(rows, 4), ([], counts))
+                ("one", "listing.review_read", "review", {**there, "seen": ["x", "y"]}),
+                ("one", "listing.staff_list", "/v1/staff/reports",
+                 {**there, "seen": {"listing_id": ["x"], "report_id": ["y", "z"]}, "member_ids": []}),
+                ("one", "staff.read", "z", {**there, "seen": {}, "member_ids": ["b"]}),
+                ("one", "staff.read", "z", {**there, "seen": {}, "member_ids": []})]
+        counts = {"staff": 1, "sign_ins": 1, "events": 8, "most_seen_by_one": 5}
+        self.assertEqual(audit.reviewed(rows, 5), ([], counts))
         self.assertEqual(audit.reviewed([], 4), ([], {"staff": 0, "sign_ins": 0, "events": 0, "most_seen_by_one": 0}))
-        findings, _ = audit.reviewed([*rows, ("staff:two", "staff.member_read", "c", {"address": None})], 3)
+        findings, _ = audit.reviewed([*rows, ("staff:two", "staff.member_read", "c", {"address": None})], 4)
         self.assertEqual(len(findings), 3)
         self.assertNotRegex(" ".join(findings), r"192|198|one\b.*two|staff:")
 

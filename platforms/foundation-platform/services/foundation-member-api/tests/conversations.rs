@@ -186,19 +186,19 @@ async fn a_message_is_kept_once_and_read_by_both_sides_alone() -> TestResult {
             (200, &json!(1), &json!("합성 물음"))
         );
         let again = talk
-            .start(&talk.buyer, talk.listing_id, key, "합성 물음")
+            .start(&talk.buyer, talk.listing_id, key, " 합성 물음 ")
             .await?;
         assert_eq!(again, first, "sent again, the message first written");
         let other = talk
             .start(&talk.buyer, talk.listing_id, key, "합성 다른 글")
             .await?;
-        assert_eq!(code(&other), (409, "message_differs"));
+        assert_eq!(code(&other), (422, "idempotency_key_reused"));
         let new = json!({ "listing_id": talk.listing_id, "text": "합성" });
         assert_eq!(
             code(&rig.post(&talk.buyer, PATH, new).await?),
             (400, "bad_idempotency_key")
         );
-        let empty = talk.start(&talk.buyer, talk.listing_id, key, " ").await?;
+        let empty = talk.start(&talk.buyer, talk.listing_id, Uuid::now_v7(), " ").await?;
         assert_eq!(code(&empty), (422, "message_invalid"));
         // Begun again, it is the same conversation.
         let conversation = talk.begun("합성 둘째 물음").await?;
@@ -696,7 +696,7 @@ async fn photos_are_sent_with_a_message_and_seen_by_its_two_sides_alone() -> Tes
             }
         }
         assert_eq!(code(&upload(buyer, Vec::new()).await?), (422, "empty"));
-        for file in [&b"%PDF-1.7"[..], b"synthetic"] {
+        for file in [&b"%PDF-1.7"[..], b"GIF89a synthetic", b"synthetic"] {
             assert_eq!(
                 code(&upload(buyer, file.to_vec()).await?),
                 (422, "not_a_photo")
@@ -715,7 +715,7 @@ async fn photos_are_sent_with_a_message_and_seen_by_its_two_sides_alone() -> Tes
         assert_eq!(say(buyer, key, "", &both).await?.1, sent);
         assert_eq!(
             code(&say(buyer, key, "", &[&tall_id]).await?),
-            (409, "message_differs")
+            (422, "idempotency_key_reused")
         );
         for (who, photo_id) in [(buyer, &wide_id), (broker, &wide_id)] {
             assert_eq!(
@@ -938,17 +938,15 @@ async fn a_message_taken_back_is_shut_to_both_sides_and_staff_see_it_once_report
         assert_eq!(case["messages"][1]["photos"], json!([sent]));
         let large = format!("{one}/photos/{photo_id}?size=large");
         assert_eq!(rig.get(&staff, &large).await?.0, 200);
-        let looks: Vec<Value> = sqlx::query_scalar(
-            "SELECT after FROM audit.event WHERE action = 'staff.conversation_report_read' ORDER BY event_id",
-        )
-        .fetch_all(&rig.admin)
-        .await?;
-        let [case, photo] = looks.as_slice() else {
-            return Err("a look is not on record".into());
-        };
-        let seen: BTreeSet<Uuid> = serde_json::from_value(case["member_ids"].clone())?;
+        let read = "GET /v1/staff/conversation-reports/{report_id}";
+        let (case, photo) = (
+            rows::looks(&rig.admin, read).await?,
+            rows::looks(&rig.admin, &format!("{read}/photos/{{photo_id}}")).await?,
+        );
+        assert_eq!((case.len(), photo.len()), (1, 1));
+        let seen: BTreeSet<Uuid> = serde_json::from_value(case[0]["member_ids"].clone())?;
         assert!(seen.len() == 2 && seen.contains(&talk.buyer_id), "whose words it shows: {seen:?}");
-        assert!(seen.iter().any(|one| photo["member_id"] == json!(one)), "{photo}");
+        assert!(seen.iter().any(|one| photo[0]["member_ids"] == json!([one])), "{photo:?}");
 
         // Thirty days after it was taken back it goes with its photos, but not while its report waits.
         let eraser = login(&rig.admin, "foundation_member_erase").await?;
@@ -1021,10 +1019,10 @@ async fn two_sides_agree_to_meet_and_are_reminded_and_either_calls_it_off() -> T
             (&proposed["visit"]["number"], &proposed["visit"]["step"]),
             (&json!(2), &json!("proposed"))
         );
-        let again = talk.proposes(buyer, &id, (first, "합성 공장"), key).await?;
+        let again = talk.proposes(buyer, &id, (first, " 합성 공장 "), key).await?;
         assert_eq!(again.1, proposed);
         let moved = talk.proposes(buyer, &id, (day(4), "합성 공장"), key).await?;
-        assert_eq!(code(&moved), (409, "message_differs"));
+        assert_eq!(code(&moved), (422, "idempotency_key_reused"));
         assert_eq!(talk.visits(broker, &id).await?, (vec![json!([2, "proposed"])], Value::Null));
 
         // The other side agrees, once.

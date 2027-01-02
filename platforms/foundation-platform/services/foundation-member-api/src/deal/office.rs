@@ -7,7 +7,7 @@
 use axum::{extract::State, http::HeaderMap};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use service_shell::{Caller, Member, Page, PageQuery, Path, Query};
+use service_shell::{commit, Caller, Member, Page, PageQuery, Path, Query};
 use sqlx::{types::Json, FromRow, PgConnection, PgPool};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -16,6 +16,7 @@ use super::{http::named, Card, Conditions, Purpose};
 use crate::{
     membership::{store::duties, Duty},
     refusal::Reason,
+    tell::News,
     Answer, AppState,
 };
 
@@ -141,11 +142,10 @@ pub async fn tell(tx: &mut PgConnection, request_id: Uuid) -> sqlx::Result<u64> 
     .bind(&offices)
     .execute(&mut *tx)
     .await?;
-    sqlx::query(
-        "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id) \
-         SELECT gen_random_uuid(), m.member_id, 'deal_lead_new', 'deal_lead', d.lead_id::text \
+    sqlx::query(&News::DealLeadNew.sql(
+        "SELECT NULL, m.member_id, d.lead_id, NULL \
          FROM member.deal_lead d JOIN member.membership_current m USING (organization_id) WHERE d.lead_id = ANY ($1)",
-    )
+    ))
     .bind(&leads)
     .execute(tx)
     .await?;
@@ -161,14 +161,11 @@ pub async fn tell_sent(
     request_id: Uuid,
     listing_id: Uuid,
 ) -> sqlx::Result<()> {
-    sqlx::query(
-        "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id) \
-         SELECT gen_random_uuid(), m.member_id, 'deal_proposal_sent', 'deal_lead', d.lead_id::text \
+    sqlx::query(&News::DealProposalSent.sql(
+        "SELECT NULL, m.member_id, d.lead_id, NULL \
          FROM member.deal_lead d JOIN listing.proposed p USING (lead_id) JOIN member.membership_current m USING (organization_id) \
-         WHERE d.request_id = $1 AND p.listing_id = $2 AND NOT EXISTS (SELECT FROM member.notification had \
-             WHERE had.member_id = m.member_id AND had.kind = 'deal_proposal_sent' AND had.target_id = d.lead_id::text \
-               AND had.read_at IS NULL)",
-    )
+         WHERE d.request_id = $1 AND p.listing_id = $2",
+    ))
     .bind(request_id)
     .bind(listing_id)
     .execute(tx)
@@ -326,7 +323,7 @@ pub(crate) async fn set_areas(
     if written.rows_affected() == 0 {
         return Err(Reason::VersionChanged.into());
     }
-    tx.commit().await?;
+    commit(tx).await?;
     Ok(service_shell::Json(ActivityAreas { version, areas }))
 }
 

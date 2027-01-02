@@ -64,7 +64,7 @@ export function useDealing<Sent>(
   });
   const identity = useIdentityAgain(sending.reset);
   const unverified =
-    membership?.identity_verified === false || refusalOf(sending.error).code === "not_verified";
+    membership?.ask_first === "identity" || refusalOf(sending.error).code === "not_verified";
   const error = identity.error ?? (unverified ? null : sending.error);
   return {
     agree: terms.match<ReactNode>({

@@ -8,6 +8,7 @@ const SESSION: SessionInfo = {
 	name: "Synthetic",
 	email: "s@example.test",
 	roles: [],
+	can: [],
 	csrf: "csrf-value",
 	gongzzang: "https://site.example.test",
 	photos: "https://api.example.test",
@@ -134,7 +135,7 @@ describe("relayed routes", () => {
 					.replace(TERMS, "{terms}")
 					.replace(/\/1(?=\/|$)/, "/{number}"),
 			});
-			return new Response("{}", {
+			return new Response('{"items":[]}', {
 				status: 200,
 				headers: { "content-type": "application/json" },
 			});
@@ -142,7 +143,7 @@ describe("relayed routes", () => {
 		const client = new DawneerClient(SESSION, fetchImpl);
 
 		const methods = Object.getOwnPropertyNames(DawneerClient.prototype).filter(
-			(name) => !["constructor", "call", "once"].includes(name),
+			(name) => !["constructor", "call", "every", "once"].includes(name),
 		);
 		expect(
 			Object.keys(CALLS).sort(),

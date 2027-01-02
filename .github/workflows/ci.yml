@@ -106,8 +106,7 @@ jobs:
         run: cargo xtask verify foundation --part cargo --affected
       # A crate's test compares its committed API document with the one its code makes. The tests have built the program
       # that writes it, so a red run hands over the new document and no laptop has to build it.
-      - &api-documents
-        name: Write the API documents this code makes
+      - name: Write the API documents this code makes
         if: ${{ failure() }}
         working-directory: .
         run: |
@@ -122,8 +121,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/api-documents"
           xargs cp --parents -t "$RUNNER_TEMP/api-documents" <<<"$changed"
           echo "::notice title=New API documents::At the repository root: gh run download $GITHUB_RUN_ID -n api-documents-$GITHUB_JOB -D target/api-$GITHUB_RUN_ID && cp -r target/api-$GITHUB_RUN_ID/platforms ."
-      - &api-documents-upload
-        name: Upload the API documents this code makes
+      - name: Upload the API documents this code makes
         if: ${{ failure() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -209,8 +207,7 @@ jobs:
             tools/xtask
           shared-key: xtask
           save: never
-      - &cargo-deny
-        name: Install cargo-deny
+      - name: Install cargo-deny
         run: cargo xtask ci install-cargo-deny
         working-directory: .
       - name: cargo-deny
@@ -398,6 +395,7 @@ jobs:
       NAVER_MAPS_CLIENT_ID: ci-build-naver-client-id
       ZITADEL_ISSUER: https://auth.gongzzang.invalid
       ZITADEL_CLIENT_ID: ci-production-client
+      ZITADEL_CLIENT_SECRET: ci-production-client-secret
       ZITADEL_ORGANIZATION_ID: ci-production-organization
       ZITADEL_AUDIENCE: ci-production-audience
       ZITADEL_REDIRECT_URI: https://gongzzang.invalid/api/auth/callback
@@ -480,58 +478,6 @@ jobs:
         with:
           path: ${{ steps.pnpm-store.outputs.dir }}
           key: node-cache-${{ env.PNPM_AREA }}-${{ runner.os }}-pnpm-${{ hashFiles(env.PNPM_LOCK) }}
-
-  identity:
-    needs: [plan]
-    if: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'identity') }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: platforms/identity-platform
-    services:
-      identity_postgres:
-        image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
-        env:
-          POSTGRES_DB: identity
-          POSTGRES_USER: identity_admin
-          POSTGRES_PASSWORD: identity_ci
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U identity_admin -d identity"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-    env:
-      IDENTITY_ROLE_GRANT_TEST_DATABASE_URL: postgres://identity_admin:identity_ci@localhost:5432/identity
-      IDENTITY_PROVISIONER_TEST_DATABASE_URL: postgres://identity_admin:identity_ci@localhost:5432/identity
-      IDENTITY_MIGRATOR_DATABASE_URL: postgres://identity_admin:identity_ci@localhost:5432/identity
-    steps:
-      - *checkout
-      - *generate
-      - *pinned
-      - name: Set up Rust
-        uses: ./.github/actions/rust-setup
-        with:
-          workspaces: |
-            platforms/identity-platform
-            tools/xtask
-          shared-key: identity-dependencies
-          save: main
-      - name: Verify (fmt, clippy, test)
-        run: cargo xtask verify identity --affected
-        working-directory: .
-      - *api-documents
-      - *api-documents-upload
-      - *cargo-deny
-      - name: cargo-deny
-        run: cargo xtask ci cargo-deny platforms/identity-platform --locked
-        working-directory: .
-      - name: Migrate the identity contract database
-        run: cargo run --locked -p identity-database-migrator
-      - name: Run identity live database contracts
-        run: cargo xtask integration identity postgres --affected
-        working-directory: .
 
   dawneer:
     needs: [plan]
@@ -718,7 +664,7 @@ jobs:
   # The one result a merge waits for. A job `plan` named must have succeeded, so a cancelled job, a failed plan, or a
   # named job that was skipped is red; only a job `plan` did not name may be skipped.
   required:
-    needs: [plan, foundation-rust, foundation-suites, foundation-supply-chain, foundation-db, foundation-db-before, aws-images-check, aws-raon-check, foundation-dagster, gongzzang-web, identity, dawneer, infra-plan, repo]
+    needs: [plan, foundation-rust, foundation-suites, foundation-supply-chain, foundation-db, foundation-db-before, aws-images-check, aws-raon-check, foundation-dagster, gongzzang-web, dawneer, infra-plan, repo]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5

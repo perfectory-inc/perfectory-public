@@ -34,7 +34,8 @@ class ThePauseIsOneFlag(unittest.TestCase):
             others = [each for each in repository.sensor_defs if each not in starts]
             unheld = collectors.unheld(collect_lane)
             jobs = {each.name: each.default_status.value for each in starts if each.name in unheld}
-            self.assertEqual(jobs, {name: status if name == "member_standing_automation" else "RUNNING" for name in unheld})
+            self.assertEqual(jobs, {name: status if name in ("member_standing_automation", "listing_wind_up_automation") else "RUNNING"
+                                    for name in unheld})
             starts = [each for each in starts if each.name not in jobs]
             self.assertTrue(starts and others)
             self.assertEqual({each.default_status.value for each in starts}, {status}, paused)

@@ -1,4 +1,5 @@
-//! The store of places: the one door into `member.membership_version`, whose newest version is `member.membership`.
+//! The store of places: the one door into `member.membership_version`, whose newest version is `member.membership`. It
+//! tells a member of each change of theirs that another made.
 
 use chrono::{DateTime, Utc};
 use serde_json::json;
@@ -13,6 +14,7 @@ use super::{
 use crate::{
     audit,
     organization::{store::COLUMNS, Kind, Organization, Standing},
+    tell::News,
 };
 
 /// Who writes a version of a place.
@@ -66,6 +68,39 @@ pub struct NewPlace<'a> {
     pub claim_id: Option<Uuid>,
     /// Who puts them there.
     pub by: By<'a>,
+}
+
+/// What became of a place, as its member is told (contract `Notification.detail.place`); none when they made the change
+/// themself, or are told of it as another thing: a claim's decision, or the representative who came for them.
+fn told(change: Change, by: By<'_>, member_id: Uuid) -> Option<&'static str> {
+    match (change, by) {
+        (_, By::Member(by)) if by == member_id => None,
+        (
+            Change::Listed(_)
+            | Change::End(EndedReason::Resigned | EndedReason::Replaced | EndedReason::MemberLeft),
+            _,
+        ) => None,
+        (Change::Role(_), _) => Some("role_set"),
+        (Change::End(EndedReason::OrganizationClosed), _) => Some("closed"),
+        (Change::End(EndedReason::Removed), By::Member(_)) => Some("removed_by_representative"),
+        (Change::End(EndedReason::Removed), By::Staff { .. }) => Some("removed_by_staff"),
+        // The day's check removes the one kind: a broker's office in as another business.
+        (Change::End(EndedReason::Removed), By::Service) => Some("broker_office"),
+    }
+}
+
+/// Tells `member_id` what became of their place in `organization_id`, with their role in it when that is the news.
+async fn tell(
+    tx: &mut PgConnection,
+    organization_id: Uuid,
+    member_id: Uuid,
+    became: &str,
+    role: Option<Role>,
+) -> sqlx::Result<()> {
+    let detail = Some(json!({ "place": became, "role": role }));
+    News::MembershipChanged
+        .tell(tx, member_id, organization_id, detail)
+        .await
 }
 
 /// Holds `member_id`'s places and papers still until the transaction ends: one member's change one at a time.
@@ -223,6 +258,11 @@ pub async fn join(
         }),
     )
     .await?;
+    // A claim's own decision tells of the place it gives.
+    if place.claim_id.is_none() && matches!(place.by, By::Staff { .. }) {
+        let role = Some(place.role);
+        tell(tx, place.organization_id, place.member_id, "joined", role).await?;
+    }
     Ok(Ok(()))
 }
 
@@ -294,6 +334,9 @@ pub async fn change(
         ),
     };
     audit(tx, action, &by.actor(), &member_id.to_string(), &after).await?;
+    if let Some(became) = told(change, by, member_id) {
+        tell(tx, organization_id, member_id, became, role).await?;
+    }
     Ok(true)
 }
 
@@ -388,8 +431,8 @@ pub async fn people(
                      THEN c.name END AS name \
          FROM member.membership m \
          JOIN member.membership_version v USING (organization_id, member_id, version) \
-         JOIN member.member_current w ON w.member_id = m.member_id AND w.left_at IS NULL \
-         JOIN member.contact_current c ON c.contact_id = w.contact_id \
+         JOIN member.member w ON w.member_id = m.member_id AND w.left_at IS NULL \
+         JOIN member.contact c ON c.contact_id = w.contact_id \
          LEFT JOIN LATERAL ({}) listed ON true \
          WHERE m.organization_id = $1 AND m.active AND ($2::uuid IS NULL OR m.member_id = $2) \
          ORDER BY m.role <> 'representative', m.joined_at, m.member_id",

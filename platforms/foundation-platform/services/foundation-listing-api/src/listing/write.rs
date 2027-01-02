@@ -13,7 +13,7 @@ use axum::{
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use service_shell::{Caller, Duty, Json, Member, Path, Query};
+use service_shell::{commit, Caller, Duty, Json, Member, Path, Query};
 use sqlx::{Acquire, PgConnection, Postgres};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -32,9 +32,6 @@ use crate::{
     refusal::Reason,
     Answer, AppState,
 };
-
-/// What a maker calls the listing they make: asked twice with it, one is made.
-const IDEMPOTENCY_KEY: &str = "idempotency-key";
 
 /// The version a write names in `If-Match`, by its strong tag `"<version>"`.
 ///
@@ -175,7 +172,6 @@ pub(crate) async fn restriction(
     operation_id = "createListing",
     params(
         Lister,
-        ("Idempotency-Key" = Option<String>, Header, description = "만드는 쪽이 정한 값. 같은 값으로 다시 보내면 새로 만들지 않고 이미 만든 매물을 답한다."),
     ),
     request_body = openapi::ListingFields,
     responses((status = 201, description = "만든 매물. `ETag` 를 다음 쓰기의 `If-Match` 로 보낸다.", body = ListingView))
@@ -184,26 +180,12 @@ pub(crate) async fn create(
     Shared(state): Shared<AppState>,
     caller: Caller<Member>,
     Query(Lister { organization_id }): Query<Lister>,
-    headers: HeaderMap,
     Json(fields): Json<Fields>,
 ) -> Answer<Response> {
     let member = caller.member_id;
     let mut reads = state.pool.acquire().await?;
     let (seat, owner) = lister(&mut reads, member, organization_id).await?;
-    let key = headers
-        .get(IDEMPOTENCY_KEY)
-        .map(|key| {
-            key.to_str()
-                .ok()
-                .filter(|key| (1..=200).contains(&key.len()))
-        })
-        .map(|key| key.ok_or(Reason::BadIdempotencyKey))
-        .transpose()?;
-    let earlier = made(&mut reads, organization_id, owner, key).await?;
     drop(reads);
-    if let Some(listing_id) = earlier {
-        return created(&state, listing_id, member).await;
-    }
     if seat.kind == OrganizationKind::Business {
         state
             .members
@@ -233,40 +215,11 @@ pub(crate) async fn create(
         written_as: seat.written_as(),
         beside: None,
     };
-    if let Err(error) = commit_in(&mut tx, &state.contract, None, &listing, key, &write).await {
-        tx.rollback().await?;
-        // The same ask, sent twice at once: the other one made it.
-        let mut reads = state.pool.acquire().await?;
-        let twin = made(&mut reads, organization_id, owner, key).await?;
-        drop(reads);
-        return created(&state, twin.ok_or(error)?, member).await;
-    }
-    tx.commit().await?;
-    created(&state, listing.listing_id, member).await
-}
-
-/// The listing made with `key` before for `owner` at `organization`, where the caller has a seat.
-async fn made(
-    reads: &mut PgConnection,
-    organization: Uuid,
-    owner: Option<Uuid>,
-    key: Option<&str>,
-) -> sqlx::Result<Option<Uuid>> {
-    sqlx::query_scalar(
-        "SELECT listing_id FROM listing.listing \
-         WHERE organization_id = $1 AND owner_member_id = $2 AND idempotency_key = $3",
-    )
-    .bind(organization)
-    .bind(owner)
-    .bind(key)
-    .fetch_optional(reads)
-    .await
-}
-
-async fn created(state: &AppState, listing_id: Uuid, member: Uuid) -> Answer<Response> {
-    let mut response = written(state, listing_id, Some(member)).await?;
+    commit_in(&mut tx, &state.contract, None, &listing, &write).await?;
+    commit(tx).await?;
+    let mut response = written(&state, listing.listing_id, Some(member)).await?;
     *response.status_mut() = StatusCode::CREATED;
-    if let Ok(location) = HeaderValue::from_str(&format!("/v1/listings/{listing_id}")) {
+    if let Ok(location) = HeaderValue::from_str(&format!("/v1/listings/{}", listing.listing_id)) {
         response.headers_mut().insert(LOCATION, location);
     }
     Ok(response)
@@ -317,7 +270,7 @@ pub(crate) async fn edit(
         }
         // Where new land is is asked with neither the listing nor a connection held: it is read again after.
         tx.rollback().await?;
-        found = Some(place::find(state.places.as_deref(), place::ON_WRITE, new).await);
+        found = Some(place::find(state.places.as_deref(), Some(place::ON_WRITE), new).await);
     };
     let before = &listing.body;
     let step = Step::Edit {
@@ -343,16 +296,8 @@ pub(crate) async fn edit(
         ..listing.next(to, body)
     };
     let write = by_member("edit", &caller, &written_as);
-    commit_in(
-        &mut tx,
-        &state.contract,
-        Some(&listing),
-        &next,
-        None,
-        &write,
-    )
-    .await?;
-    tx.commit().await?;
+    commit_in(&mut tx, &state.contract, Some(&listing), &next, &write).await?;
+    commit(tx).await?;
     written(&state, listing_id, Some(caller.member_id)).await
 }
 
@@ -409,16 +354,8 @@ async fn take(
     }
     let next = listing.stepped(step, to);
     let write = by_member(action, caller, &written_as);
-    commit_in(
-        &mut tx,
-        &state.contract,
-        Some(&listing),
-        &next,
-        None,
-        &write,
-    )
-    .await?;
-    tx.commit().await?;
+    commit_in(&mut tx, &state.contract, Some(&listing), &next, &write).await?;
+    commit(tx).await?;
     written(state, listing_id, Some(member)).await
 }
 
@@ -626,8 +563,8 @@ pub async fn ended_by_program(
         beside: None,
     };
     let next = listing.stepped(step, to);
-    commit_in(&mut tx, contract, Some(&listing), &next, None, &write).await?;
-    tx.commit().await?;
+    commit_in(&mut tx, contract, Some(&listing), &next, &write).await?;
+    commit(tx).await?;
     Ok(true)
 }
 

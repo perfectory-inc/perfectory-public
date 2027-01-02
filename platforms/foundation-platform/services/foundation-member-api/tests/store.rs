@@ -17,6 +17,7 @@ use foundation_member_api::{
     identity,
     link::Logins,
     membership::Role,
+    openapi_document,
     organization::Kind,
     papers::{Area, PaperStore as _},
     schema,
@@ -267,7 +268,7 @@ async fn a_member_keeps_interests_and_reads_their_notifications() -> TestResult 
         queries.drop_interest(&pool, fan, "parcel", "place-synthetic-1").await?;
         assert_eq!(queries.interests(&pool, fan, Some("parcel")).await?, serde_json::json!([]));
 
-        // Every kind the contract names is one the store keeps; one person's news about one target is kept once.
+        // Every kind the document names is one the store keeps; one person's news about one target is kept once.
         let tell = |kind: String| {
             sqlx::query(
                 "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id) \
@@ -280,8 +281,8 @@ async fn a_member_keeps_interests_and_reads_their_notifications() -> TestResult 
             .bind(Uuid::from_u128(1).to_string())
             .execute(&admin)
         };
-        let schema = schema()?;
-        let kinds = schema["$defs"]["Notification"]["properties"]["kind"]["enum"]
+        let document = openapi_document()?;
+        let kinds = document["components"]["schemas"]["Notification"]["properties"]["kind"]["enum"]
             .as_array()
             .ok_or("no notification kinds")?;
         for kind in kinds {
@@ -416,8 +417,7 @@ async fn an_action_asks_only_its_kinds_until_consented_and_a_minor_version_carri
 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
-async fn a_member_consents_to_the_current_terms_and_a_recipient_sees_only_those_who_did(
-) -> TestResult {
+async fn a_member_consents_to_the_current_terms_alone() -> TestResult {
     run_in_production_database("member_consent", |admin| async move {
         let pool = login(&admin, "foundation_member").await?;
         rows::publish(&admin, &synthetic_terms()).await?;
@@ -460,11 +460,11 @@ async fn a_member_consents_to_the_current_terms_and_a_recipient_sees_only_those_
         assert_eq!(mine[0]["terms_id"], "third-party-now");
         assert_eq!(mine[0]["given"], true);
 
-        // The canary, made once however often the service starts, opens with its key and, consenting, is no one's
-        // recipient.
+        // The canary, made once however often the service starts, opens with its key and consents.
         canary::make(&pool, &TestVault).await?;
         canary::make(&pool, &TestVault).await?;
         canary::check(&admin, &TestVault).await?;
+        assert_eq!(rows::not_the_newest(&admin).await?, 0);
         let the_canary = canary::id(&pool).await?;
         let canaries: i64 = sqlx::query_scalar("SELECT count(*) FROM member.contact_version WHERE member_id = $1")
             .bind(the_canary)
@@ -473,21 +473,10 @@ async fn a_member_consents_to_the_current_terms_and_a_recipient_sees_only_those_
         assert_eq!(canaries, 1);
         assert!(recorded(queries.consent(&pool, the_canary, &consent("third-party-now", true)).await?));
 
-        let seen = queries.recipient_contacts(&pool, &TestVault, "recipient-b").await?;
-        assert_eq!(seen.len(), 1);
-        assert_eq!(seen[0]["member_id"], consenting.to_string());
-        assert_eq!(seen[0]["name"], "합성 회원");
-        // Listed only by a version that is not current yet: sees no one, and nothing is audited.
-        assert!(queries.recipient_contacts(&pool, &TestVault, "recipient-c").await?.is_empty());
-        let audited: Vec<(String, serde_json::Value)> = sqlx::query_as(
-            "SELECT action, after FROM audit.event WHERE source = 'member' AND action IN ('customer.read', 'member.consent') \
-             ORDER BY occurred_at, event_id",
-        )
-        .fetch_all(&admin)
-        .await?;
-        assert_eq!(audited.iter().filter(|(action, _)| action == "member.consent").count(), 5);
-        let read = audited.iter().find(|(action, _)| action == "customer.read").ok_or("no read")?;
-        assert_eq!(read.1["member_ids"], serde_json::json!([consenting.to_string()]));
+        let audited: i64 = sqlx::query_scalar("SELECT count(*) FROM audit.event WHERE source = 'member' AND action = 'member.consent'")
+            .fetch_one(&admin)
+            .await?;
+        assert_eq!(audited, 5);
         Ok(())
     })
     .await
@@ -672,8 +661,8 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
         .await?;
         sqlx::raw_sql(&format!(
             "INSERT INTO member.deal_notice (version, organization_id, recipient_id, fee_percent) VALUES (1, '{business}', 'recipient-a', 0.5);
-             INSERT INTO member.deal_request (request_id, member_id, version, purpose, conditions, status, notice_version, terms_id, idempotency_key)
-             VALUES ('{0}', '{leaving}', 1, 'own_use', '{{}}', 'received', 1, 'third-party-1', '{0}');
+             INSERT INTO member.deal_request (request_id, member_id, version, purpose, conditions, status, notice_version, terms_id)
+             VALUES ('{0}', '{leaving}', 1, 'own_use', '{{}}', 'received', 1, 'third-party-1');
              INSERT INTO member.deal_request_step (request_id, version, step_id, kind, actor) VALUES ('{0}', 1, '{0}', 'asked', 'member');
              INSERT INTO member.deal_offer (request_id, listing_id, sent, sent_at) VALUES ('{0}', '{0}', true, now());
              INSERT INTO member.alias (member_id, name) VALUES ('{leaving}', '합성 별명'), ('{staying}', '합성 별명');
@@ -800,10 +789,7 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
         assert_eq!(kept, [(leaving, "ab".repeat(32))], "the leaving's CI HMAC stays for the rejoin check");
 
         // A restored store forgot the leaving: the run appends it again, and deletes nothing more the second time.
-        sqlx::query("DELETE FROM member.member_version WHERE member_id = $1 AND version = 2")
-            .bind(leaving)
-            .execute(&admin)
-            .await?;
+        rows::forget(&admin, leaving).await?;
         let lines = erasure::settle(&stores, &[leaving], &terms).await?;
         assert_eq!(ledger.steps(leaving), [Step::Left, Step::Erasing], "its erasing is recorded once");
         assert_eq!(keys.taken(), [leaving], "a key a restore could not bring back is deleted again all the same");
@@ -818,6 +804,7 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
         .fetch_all(&admin)
         .await?;
         assert_eq!(events, ["member member.withdraw", "erasure member.leave"]);
+        assert_eq!(rows::not_the_newest(&admin).await?, 0, "a contact goes with its history");
 
         // The staying one's photo, uploaded and never sent, stays a day and then goes with its files.
         let keep = [("consent_record", 1095), ("rejoin_check", 365), ("ownership_document", 30), ("access_record", 730), ("dispute_record", 1095)]
@@ -835,6 +822,21 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
             assert_eq!((papers.names(Area::Said).len(), rows), (files, i64::from(files > 0)), "{age}");
         }
 
+        // Their notifications go after a year, unread ones too.
+        sqlx::query(
+            "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id, recorded_at) \
+             SELECT gen_random_uuid(), $1, 'business_number_merged', 'business', days::text, now() - make_interval(days => days) \
+             FROM unnest(ARRAY[364, 366]) days",
+        )
+        .bind(staying)
+        .execute(&admin)
+        .await?;
+        erasure::end_past(&eraser, &papers, &keep).await?;
+        let told: Vec<String> = sqlx::query_scalar("SELECT target_id FROM member.notification WHERE member_id = $1")
+            .bind(staying)
+            .fetch_all(&admin)
+            .await?;
+        assert_eq!(told, ["364"]);
         // Until the other side leaves too, and their words were the last in it.
         let talks = || async {
             sqlx::query_scalar::<_, i64>("SELECT count(*) FROM member.conversation").fetch_one(&admin).await
@@ -1025,19 +1027,19 @@ async fn wrong_passwords_are_counted_by_every_copy_together() -> TestResult {
         ];
         let (name, another) = ([7; 32], [8; 32]);
         for copy in copies.iter().cycle().take(20) {
-            assert_eq!(copy.tried(&name).await?, Ok(()));
+            assert_eq!(copy.tried(&name, 10).await?, Ok(()));
             copy.not_wrong(&name).await?;
         }
         for copy in copies.iter().cycle().take(10) {
-            assert_eq!(copy.tried(&name).await?, Ok(()));
+            assert_eq!(copy.tried(&name, 10).await?, Ok(()));
         }
         for copy in &copies {
             assert_eq!(
-                copy.tried(&name).await?,
+                copy.tried(&name, 10).await?,
                 Err(Turned::Resting),
                 "it rests at both"
             );
-            assert_eq!(copy.tried(&another).await?, Ok(()));
+            assert_eq!(copy.tried(&another, 10).await?, Ok(()));
         }
         Ok(())
     })
@@ -1070,6 +1072,7 @@ async fn every_table_that_names_a_member_is_erased_or_kept_for_a_reason() -> Tes
             // The mark of a test member, no person's.
             "synthetic_member",
             // They go with the newest version or answer they are.
+            "contact",
             "membership",
             "interest",
             "consent_answer",
@@ -1086,25 +1089,15 @@ async fn every_table_that_names_a_member_is_erased_or_kept_for_a_reason() -> Tes
 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
-async fn staff_find_a_member_by_their_phone_or_email_and_the_lookup_is_audited() -> TestResult {
+async fn staff_find_a_member_by_their_phone_or_email() -> TestResult {
     run_in_production_database("member_staff_lookup", |admin| async move {
         let pool = login(&admin, "foundation_member").await?;
         let queries = Queries::from_contract(&schema()?)?;
         let here = member(&admin, "synthetic-here", false).await?;
         member(&admin, "synthetic-gone", true).await?;
         for contact in ["010-0000-0000", "Synthetic-Here@example.com"] {
-            let found = queries.staff_lookup(&pool, &TestVault, "staff-1", contact).await?;
+            let found = queries.staff_lookup(&pool, &TestVault, contact).await?;
             assert_eq!(found, [here], "a member who left is not found");
-        }
-        let audited: Vec<(String, String, String)> = sqlx::query_as(
-            "SELECT action, actor_subject, object_id || after::text FROM audit.event WHERE source = 'member'",
-        )
-        .fetch_all(&admin)
-        .await?;
-        assert_eq!(audited.len(), 2);
-        for (action, actor, kept) in &audited {
-            assert_eq!((action.as_str(), actor.as_str()), ("staff.member_lookup", "staff:staff-1"));
-            assert!(!kept.contains("0000-0000") && !kept.contains('@'), "what was looked for is not kept");
         }
         Ok(())
     })

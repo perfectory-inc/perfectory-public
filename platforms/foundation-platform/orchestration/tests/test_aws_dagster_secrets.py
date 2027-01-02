@@ -35,12 +35,9 @@ ONE_OFF = ("aws_ecs_task_definition.database_bootstrap", "aws_ecs_task_definitio
            "data.aws_iam_policy_document.one_off_execution", "aws_iam_role.one_off_execution",
            "aws_iam_role_policy.one_off_execution", "local.one_off_secrets", "local.master_password",
            "local.migrator_password",
-           # identity's migrate task (identity.tf) opens and finalizes its database as the master, as foundation's does.
            # Gongzzang's migrate task (gongzzang.tf) makes its logins and database and opens it as the master.
            "aws_ecs_task_definition.gongzzang_migrate", "data.aws_iam_policy_document.gongzzang_migrate_execution",
-           "aws_iam_role_policy.gongzzang_migrate_execution",
-           "aws_ecs_task_definition.identity_migrate", "data.aws_iam_policy_document.identity_execution",
-           "aws_iam_role_policy.identity_execution", "local.identity_execution_secrets")
+           "aws_iam_role_policy.gongzzang_migrate_execution")
 # dagster-aws 0.29.27 EcsRunLauncher.__init__: "Task definition prefix must be no more than 16 characters".
 # The release's image check builds the launcher from dagster.yaml with the library itself (scripts/deploy/image_checks.py).
 LAUNCHER_PREFIX_LIMIT = 16

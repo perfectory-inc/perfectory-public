@@ -33,9 +33,9 @@ VALUES ('99999999-0000-7000-8000-000000000004', '99999999-0000-7000-8000-0000000
         'business-documents/attorney', repeat('b', 64), 'image/png', 1);
 INSERT INTO member.deal_notice (version, organization_id, recipient_id, fee_percent)
 VALUES (1, '99999999-0000-7000-8000-000000000003', 'recipient-a', 0.5);
-INSERT INTO member.deal_request (request_id, member_id, version, purpose, conditions, status, notice_version, terms_id, idempotency_key)
+INSERT INTO member.deal_request (request_id, member_id, version, purpose, conditions, status, notice_version, terms_id)
 VALUES ('99999999-0000-7000-8000-000000000006', '99999999-0000-7000-8000-000000000001', 1, 'own_use', '{}', 'received', 1,
-        'third-party-1', '99999999-0000-7000-8000-000000000006');";
+        'third-party-1');";
 
 /// A store with [`WAITING`] in it, who has not left, and what the erasure run works with.
 struct World {
@@ -107,14 +107,7 @@ impl World {
 
     /// Takes [`WAITING`]'s newest version back, as a restore or a write that failed after the ledger's would.
     async fn forget(&self) -> sqlx::Result<()> {
-        sqlx::query(
-            "DELETE FROM member.member_version WHERE member_id = $1 AND version = \
-                     (SELECT max(version) FROM member.member_version WHERE member_id = $1)",
-        )
-        .bind(WAITING)
-        .execute(&self.admin)
-        .await?;
-        Ok(())
+        rows::forget(&self.admin, WAITING).await
     }
 }
 

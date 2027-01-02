@@ -1,15 +1,12 @@
 //! The routes of papers: a member's own, and staff's.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
-use axum::{
-    extract::State as Extracted,
-    http::{HeaderMap, StatusCode},
-};
+use axum::{extract::State as Extracted, http::StatusCode};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use service_shell::{Bytes, Caller, Json, Member, Page, PageQuery, Path, Query, Staff};
+use service_shell::{commit, Bytes, Caller, Json, Member, Page, PageQuery, Path, Query, Staff};
 use sqlx::PgConnection;
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -22,11 +19,7 @@ use super::{
     Field, Kind, Masking, MaskingWait, State, Statement, UnreadReason,
 };
 use crate::{
-    audit, contract,
-    identity::compact,
-    refusal::Reason,
-    staff::{is_member, looked, tell_of_many},
-    Answer, AppState,
+    audit, contract, identity::compact, refusal::Reason, staff::is_member, Answer, AppState,
 };
 
 /// 올리는 서류.
@@ -117,7 +110,7 @@ impl CertificateReading {
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct StaffDocumentFilter {
-    /// `attention` 은 볼 것만: 읽지 못함, 일부 못 읽음, 직원이 번호를 가려야 함. 없으면 `attention`, 신청이나 매물을 주면 `all`.
+    /// `attention` 은 볼 것만: 직원이 번호를 가려야 하는 서류와, 기다리는 신청이나 심사 중인 매물에 붙었는데 읽지 못했거나 일부 못 읽은 서류. 없으면 `attention`, 신청이나 매물을 주면 `all`.
     #[param(inline)]
     pub show: Option<Show>,
     /// 갈래.
@@ -380,10 +373,9 @@ pub(crate) async fn upload(
     Extracted(state): Extracted<AppState>,
     caller: Caller<Member>,
     Query(to): Query<Upload>,
-    headers: HeaderMap,
     Bytes(file): Bytes,
 ) -> Answer<Json<MyDocument>> {
-    let document_id = upload::upload(&state, caller.member_id, to, &headers, &file).await?;
+    let document_id = upload::upload(&state, caller.member_id, to, &file).await?;
     Ok(Json(theirs(&state, caller.member_id, document_id).await?))
 }
 
@@ -439,7 +431,7 @@ async fn theirs(state: &AppState, member_id: Uuid, document_id: Uuid) -> Answer<
 )]
 pub(crate) async fn staff_list(
     Extracted(state): Extracted<AppState>,
-    caller: Caller<Staff>,
+    _: Caller<Staff>,
     Query(filter): Query<StaffDocumentFilter>,
     Query(page): Query<PageQuery>,
 ) -> Answer<Json<StaffDocumentPage>> {
@@ -452,12 +444,6 @@ pub(crate) async fn staff_list(
     } else {
         (None, None)
     };
-    if !shown.items.is_empty() {
-        let members: BTreeSet<Uuid> = shown.items.iter().map(|row| row.member_id).collect();
-        let seen = json!({ "filter": filter, "member_ids": members });
-        let (staff, action) = (&caller.staff_id, "staff.documents_read");
-        looked(&state.pool, staff, action, "documents", &seen).await?;
-    }
     Ok(Json(StaffDocumentPage {
         page: shown,
         attention,
@@ -477,32 +463,30 @@ pub(crate) async fn staff_list(
 )]
 pub(crate) async fn staff_one(
     Extracted(state): Extracted<AppState>,
-    caller: Caller<Staff>,
+    _: Caller<Staff>,
     Path(document_id): Path<Uuid>,
 ) -> Answer<Json<StaffDocument>> {
-    Ok(Json(seen(&state, document_id, &caller.staff_id).await?))
+    Ok(Json(seen(&state, document_id).await?))
 }
 
-/// The paper `document_id` opened by the staff member `staff_id`, their look audited.
-async fn seen(state: &AppState, document_id: Uuid, staff_id: &str) -> Answer<StaffDocument> {
-    let one = opened(state, Which::One(document_id)).await?.pop();
-    let one = one.ok_or(Reason::NoSuchDocument)?;
-    let member_id = one.row.member_id;
-    let what = json!({ "document_ids": [document_id], "member_id": member_id });
-    let (action, member) = ("staff.document_view", member_id.to_string());
-    looked(&state.pool, staff_id, action, &member, &what).await?;
-    Ok(one)
+/// The paper `document_id` as staff see it.
+async fn seen(state: &AppState, document_id: Uuid) -> Answer<StaffDocument> {
+    let one = opened(state, Which::One(document_id), &PageQuery::default()).await?;
+    let one = one.items.into_iter().next();
+    Ok(one.ok_or(Reason::NoSuchDocument)?)
 }
 
-/// The papers `which` names as staff see them, each value beside what we know.
-async fn opened(state: &AppState, which: Which) -> anyhow::Result<Vec<StaffDocument>> {
+/// The `page` of the papers `which` names as staff see them, each value beside what we know.
+async fn opened(state: &AppState, which: Which, page: &PageQuery) -> Answer<Page<StaffDocument>> {
     let vault = state.vault.as_ref();
     let only = match which {
         Which::Listing(listing_id) => Some(listing_id),
         Which::One(_) | Which::Member(_) => None,
     };
     let mut papers = Vec::new();
-    for paper in store::open(&state.pool, vault, which).await? {
+    let rows = store::listed(&state.pool, vault, which, page.after()?, page.read()).await?;
+    let listed = page.page(rows, store::Listed::document_id);
+    for paper in store::open(&state.pool, vault, listed.items).await? {
         let store::Opened {
             row,
             object_key,
@@ -527,7 +511,10 @@ async fn opened(state: &AppState, which: Which) -> anyhow::Result<Vec<StaffDocum
             reads_left_today: u8::try_from(left.max(0)).unwrap_or(u8::MAX),
         });
     }
-    Ok(papers)
+    Ok(Page {
+        items: papers,
+        next_page_token: listed.next_page_token,
+    })
 }
 
 /// The fields a paper of `kind` shows, in the order staff see them.
@@ -669,72 +656,60 @@ pub(crate) async fn staff_mask(
     Json(MaskRegions { regions }): Json<MaskRegions>,
 ) -> Answer<Json<StaffDocument>> {
     mask::paint(&state, document_id, &regions, &caller.staff_id).await?;
-    Ok(Json(seen(&state, document_id, &caller.staff_id).await?))
+    Ok(Json(seen(&state, document_id).await?))
 }
 
-/// 직원이 회원 하나의 서류들을 연다, 새것부터 100장.
+/// 직원이 회원 하나의 서류들을 연다, 새것부터.
 #[utoipa::path(
     get,
     path = "/v1/staff/members/{member_id}/documents",
     operation_id = "staffMemberDocuments",
+    params(("member_id" = Uuid, Path, description = "회원."), PageQuery),
     responses(
-        (status = 200, description = "서류들.", body = [StaffDocument]),
+        (status = 200, description = "서류 한 쪽.", body = Page<StaffDocument>),
         (status = 404, description = "그런 회원이 없거나 탈퇴했다."),
     )
 )]
 pub(crate) async fn staff_of_member(
     Extracted(state): Extracted<AppState>,
-    caller: Caller<Staff>,
+    _: Caller<Staff>,
     Path(member_id): Path<Uuid>,
-) -> Answer<Json<Vec<StaffDocument>>> {
+    Query(page): Query<PageQuery>,
+) -> Answer<Json<Page<StaffDocument>>> {
     let mut reads = state.pool.acquire().await?;
     let is_member = is_member(&mut reads, member_id).await?;
     drop(reads);
     if !is_member {
         return Err(Reason::NoSuchMember.into());
     }
-    let papers = opened(&state, Which::Member(member_id)).await?;
-    let what = json!({ "document_ids": ids(&papers), "member_id": member_id });
-    let (staff, action) = (&caller.staff_id, "staff.document_view");
-    looked(&state.pool, staff, action, &member_id.to_string(), &what).await?;
-    Ok(Json(papers))
+    Ok(Json(opened(&state, Which::Member(member_id), &page).await?))
 }
 
-fn ids<'a>(papers: impl IntoIterator<Item = &'a StaffDocument>) -> Vec<Uuid> {
-    papers
-        .into_iter()
-        .map(|paper| paper.row.document_id)
-        .collect()
-}
-
-/// 직원이 직거래 매물의 소유 확인 서류들을 연다, 새것부터 100장. 견준 것은 이 매물의 것만 싣는다. 여기서 등기부를 열어야 매물을 게시할 수 있다. 결정은 직원이 하고, 볼 때마다 감사한다.
+/// 직원이 직거래 매물의 소유 확인 서류들을 연다, 새것부터. 견준 것은 이 매물의 것만 싣는다. 여기서 등기부를 열어야 매물을 게시할 수 있다. 결정은 직원이 하고, 볼 때마다 감사한다.
 #[utoipa::path(
     get,
     path = "/v1/staff/listings/{listing_id}/ownership",
     operation_id = "staffListingOwnership",
-    responses((status = 200, description = "그 매물에 붙은 서류들.", body = [StaffDocument]))
+    params(("listing_id" = Uuid, Path, description = "매물."), PageQuery),
+    responses((status = 200, description = "그 매물에 붙은 서류 한 쪽.", body = Page<StaffDocument>))
 )]
 pub(crate) async fn staff_ownership(
     Extracted(state): Extracted<AppState>,
     caller: Caller<Staff>,
     Path(listing_id): Path<Uuid>,
-) -> Answer<Json<Vec<StaffDocument>>> {
-    let papers = opened(&state, Which::Listing(listing_id)).await?;
+    Query(page): Query<PageQuery>,
+) -> Answer<Json<Page<StaffDocument>>> {
+    let papers = opened(&state, Which::Listing(listing_id), &page).await?;
     // One with no page to show yet was not looked at.
-    let shown = ids(papers.iter().filter(|paper| !paper.pages.is_empty()));
-    let whose: BTreeSet<Uuid> = papers.iter().map(|paper| paper.row.member_id).collect();
+    let shown: Vec<Uuid> = papers
+        .items
+        .iter()
+        .filter(|paper| !paper.pages.is_empty())
+        .map(|paper| paper.row.document_id)
+        .collect();
     let mut tx = state.pool.begin().await?;
     store::looked(&mut tx, &shown, listing_id, &caller.staff_id).await?;
-    audit(
-        &mut tx,
-        "staff.document_view",
-        &format!("staff:{}", caller.staff_id),
-        &listing_id.to_string(),
-        &json!({ "listing_id": listing_id, "document_ids": ids(&papers), "member_ids": whose }),
-    )
-    .await?;
-    tx.commit().await?;
-    tell_of_many(&state.pool, &caller.staff_id).await;
+    commit(tx).await?;
     Ok(Json(papers))
 }
 

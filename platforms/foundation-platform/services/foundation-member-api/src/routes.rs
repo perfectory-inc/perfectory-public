@@ -7,16 +7,16 @@ use async_trait::async_trait;
 use axum::{extract::DefaultBodyLimit, extract::FromRef, Router};
 use serde_json::Value;
 use service_shell::{
-    routes, Api, Behind, Identities, Limits, Member, MemberEvenSuspended, Members, Public, Service,
-    SignedIn, Staff, Standing, UtoipaMethodRouterExt as _, WithPass,
+    routes, Api, At, Behind, Identities, Joined, Limits, Member, MemberEvenSuspended, Members,
+    Public, Service, SignedIn, Staff, Standing, UtoipaMethodRouterExt as _, WithPass,
 };
 use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
     access, account, claim, consent, contract, conversation, deal, document, enumerated, erasure,
-    identity, inbox, inquiry, live, me, membership, organization, schema, sign_in, staff,
-    suspension, AppState,
+    hosted_sign_in, identity, inbox, inquiry, live, me, membership, organization, papers::Takes,
+    schema, sign_in, staff, staff_waiting, suspension, AppState,
 };
 
 /// The product's web, which signs members in on its own screens.
@@ -103,13 +103,8 @@ impl Members for StoredMembers {
     }
 }
 
-/// The most a photo's or a paper's body may be.
-const fn photo() -> DefaultBodyLimit {
-    DefaultBodyLimit::max(document::upload::MAX_BYTES)
-}
-
 /// `api` with the routes of a member's conversations; apart, for one function's stack holds only so many.
-fn with_conversations(api: Api<AppState>) -> Api<AppState> {
+fn with_conversations(api: Api<AppState>, photo: DefaultBodyLimit) -> Api<AppState> {
     api.route(MemberEvenSuspended, routes!(conversation::http::mine))
         .route(MemberEvenSuspended, routes!(conversation::http::my_one))
         .route(MemberEvenSuspended, routes!(conversation::http::messages))
@@ -126,7 +121,7 @@ fn with_conversations(api: Api<AppState>) -> Api<AppState> {
         .route_within(
             TAKES_A_PHOTO,
             Member,
-            routes!(conversation::photo::upload).layer(photo()),
+            routes!(conversation::photo::upload).layer(photo),
         )
         .route(MemberEvenSuspended, routes!(conversation::photo::mine))
         .route(Member, routes!(conversation::http::close))
@@ -161,7 +156,11 @@ fn with_organizations(api: Api<AppState>) -> Api<AppState> {
 }
 
 /// `api` with the routes of the staff who work the requests, and of their conversations; apart for the same reason.
-fn with_staff_deals(api: Api<AppState>, doors: &StaffDoors) -> Api<AppState> {
+fn with_staff_deals(
+    api: Api<AppState>,
+    doors: &StaffDoors,
+    photo: DefaultBodyLimit,
+) -> Api<AppState> {
     api.route(doors.managers.clone(), routes!(deal::assignee::list))
         .route(doors.managers.clone(), routes!(deal::assignee::release))
         .route(doors.deals.clone(), routes!(deal::staff::list))
@@ -175,10 +174,22 @@ fn with_staff_deals(api: Api<AppState>, doors: &StaffDoors) -> Api<AppState> {
         .route(doors.deals.clone(), routes!(conversation::staff::messages))
         .route(doors.deals.clone(), routes!(conversation::staff::search))
         .route(doors.deals.clone(), routes!(conversation::photo::staffs))
-        .route(doors.deals.clone(), routes!(live::staff))
+        .route(
+            doors
+                .deals
+                .clone()
+                .unrecorded("바뀐 대화의 번호만 알리고, 그 대화는 읽을 때 남는다"),
+            routes!(live::staff),
+        )
         .route(doors.agents.clone(), routes!(conversation::staff::say))
         .route(doors.agents.clone(), routes!(conversation::staff::unsay))
-        .route(doors.agents.clone(), routes!(conversation::typing::staffs))
+        .route(
+            doors
+                .agents
+                .clone()
+                .unrecorded("입력하는 중이라고 알릴 뿐이고 답에 아무것도 없다"),
+            routes!(conversation::typing::staffs),
+        )
         .route(doors.agents.clone(), routes!(conversation::saved::staffs))
         .route(
             doors.agents.clone(),
@@ -196,7 +207,7 @@ fn with_staff_deals(api: Api<AppState>, doors: &StaffDoors) -> Api<AppState> {
         .route_within(
             TAKES_A_PHOTO,
             doors.agents.clone(),
-            routes!(conversation::photo::staff_upload).layer(photo()),
+            routes!(conversation::photo::staff_upload).layer(photo),
         )
         .route(
             doors.agents.clone(),
@@ -235,9 +246,16 @@ fn with_suspensions(api: Api<AppState>, doors: &StaffDoors) -> Api<AppState> {
 fn api(contract: &Value) -> anyhow::Result<Api<AppState>> {
     let staff_doors = StaffDoors::from_contract(contract)?;
     let public = |because| Public { because };
+    let anyone_of_them = Joined {
+        even_suspended: true,
+    };
+    let at_most =
+        |upload| Takes::of(contract, upload).map(|takes| DefaultBodyLimit::max(takes.max_bytes));
+    let (paper, photo) = (at_most("paper_upload")?, at_most("photo_upload")?);
     let apart = with_staff_deals(
-        with_organizations(with_conversations(Api::new())),
+        with_organizations(with_conversations(Api::new(), photo)),
         &staff_doors,
+        photo,
     );
     let apart = with_suspensions(apart, &staff_doors);
     Ok(apart
@@ -245,18 +263,20 @@ fn api(contract: &Value) -> anyhow::Result<Api<AppState>> {
         .route(SignedIn, routes!(me::standing))
         .route_within(ASKS_OTHERS, SignedIn, routes!(me::come_back))
         .route_within(ASKS_OTHERS, SignedIn, routes!(crate::sign_up))
-        .route(SignedIn, routes!(crate::me_id))
         .route_within(ASKS_OTHERS, SignedIn, routes!(identity::start))
-        // A member, suspended or not: what is theirs to see and to end.
-        .route(MemberEvenSuspended, routes!(crate::me))
-        .route(MemberEvenSuspended, routes!(erasure::leave))
-        .route(MemberEvenSuspended, routes!(consent::my_action_terms))
-        .route(
-            MemberEvenSuspended,
-            routes!(consent::consents, consent::consent),
+        // A member, verified or not and suspended or not: who they are, what they agree to, and leaving.
+        .route(anyone_of_them, routes!(crate::me))
+        .route(anyone_of_them, routes!(erasure::leave))
+        .route(anyone_of_them, routes!(consent::my_action_terms))
+        .route(anyone_of_them, routes!(consent::consents, consent::consent))
+        .route_within(
+            ASKS_OTHERS,
+            Joined {
+                even_suspended: false,
+            },
+            routes!(identity::record_verification),
         )
         // A member who may act.
-        .route_within(ASKS_OTHERS, Member, routes!(identity::record_verification))
         .route_within(
             ASKS_OTHERS,
             Member,
@@ -267,7 +287,7 @@ fn api(contract: &Value) -> anyhow::Result<Api<AppState>> {
         .route_within(
             TAKES_A_PHOTO,
             Member,
-            routes!(document::http::upload).layer(photo()),
+            routes!(document::http::upload).layer(paper),
         )
         .route(Member, routes!(document::http::mine))
         .route(Member, routes!(inbox::interests))
@@ -317,6 +337,11 @@ fn api(contract: &Value) -> anyhow::Result<Api<AppState>> {
         )
         // Staff.
         .route(staff_doors.any, routes!(staff::session))
+        .route_within(
+            ASKS_OTHERS,
+            Staff::any().unrecorded("몇이 기다리는지 수만 답한다"),
+            routes!(staff_waiting::count),
+        )
         .route(
             staff_doors.terms.clone(),
             routes!(consent::drafts, consent::new_draft),
@@ -382,8 +407,13 @@ fn api(contract: &Value) -> anyhow::Result<Api<AppState>> {
         )
         .route_within(
             ASKS_OTHERS,
-            staff_doors.inquiry,
+            staff_doors.inquiry.clone(),
             routes!(inquiry::staff_read),
+        )
+        .route_within(
+            ASKS_OTHERS,
+            staff_doors.inquiry,
+            routes!(inquiry::staff_done),
         )
         // Our own services.
         .route_within(ASKS_OTHERS, Service(GONGZZANG), routes!(sign_in::options))
@@ -402,12 +432,22 @@ fn api(contract: &Value) -> anyhow::Result<Api<AppState>> {
         .route(Service(LISTING), routes!(document::http::ownership_opened)))
 }
 
+/// What is served and is in no document.
+fn beside() -> Api<AppState> {
+    let door = Public {
+        because: "Zitadel signs what it says, its body with it, and no door reads a body",
+    };
+    Api::new().route(door, routes!(hosted_sign_in::hear))
+}
+
 /// The service, its callers known by `identities`.
 ///
 /// # Errors
 /// The contract names no roles for a staff route, or `identities` lack what a door asks.
 pub fn router(state: &AppState, identities: Identities) -> anyhow::Result<Router> {
-    api(&schema()?)?.router(state, identities, Limits::default())
+    api(&schema()?)?
+        .beside(beside())
+        .router(state, identities, Limits::default())
 }
 
 /// The member API's `OpenAPI` 3.1 document (`generated/openapi/member.v1.json`).
@@ -416,7 +456,7 @@ pub fn router(state: &AppState, identities: Identities) -> anyhow::Result<Router
 /// The contract is not JSON, or defines no resource a route names.
 pub fn openapi_document() -> anyhow::Result<Value> {
     let contract = schema()?;
-    let document = serde_json::to_value(api(&contract)?.openapi())
+    let document = serde_json::to_value(api(&contract)?.openapi(At::Edge))
         .context("the routes' document is not JSON")?;
     contract::document(document, &contract)
 }

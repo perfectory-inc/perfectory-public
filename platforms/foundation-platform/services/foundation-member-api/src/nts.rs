@@ -71,14 +71,14 @@ pub trait BusinessRegistry: Send + Sync {
     async fn validate(&self, asked: &Asked<'_>) -> anyhow::Result<Registered>;
 
     /// [`Self::validate`] of each of `rows`, in their order, by one call where the record takes many, waited for at most
-    /// `within`.
+    /// `within`, or as long as the record may take.
     ///
     /// # Errors
     /// The record could not be asked, or answered what it does not document.
     async fn validate_each(
         &self,
         rows: &[Asked<'_>],
-        _within: Duration,
+        _within: Option<Duration>,
     ) -> anyhow::Result<Vec<Registered>> {
         let mut found = Vec::with_capacity(rows.len());
         for asked in rows {
@@ -103,9 +103,6 @@ pub const NTS_VALIDATE_URL: &str = "https://api.odcloud.kr/api/nts-businessman/v
 /// The longest a member's claim waits for the tax office: past it the claim is kept to ask again, never refused.
 pub const ANSWER_WITHIN: Duration = Duration::from_secs(5);
 
-/// The longest a claim nobody watches waits for it.
-pub const ANSWER_LATE_WITHIN: Duration = Duration::from_secs(20);
-
 impl NtsRegistry {
     /// The registry at `url` with the data.go.kr service key.
     ///
@@ -113,7 +110,7 @@ impl NtsRegistry {
     /// The HTTP client cannot be built.
     pub fn new(url: &str, service_key: String) -> anyhow::Result<Self> {
         Ok(Self {
-            client: reqwest::Client::builder().timeout(ANSWER_WITHIN).build()?,
+            client: service_shell::outward(crate::SERVICE, "api.odcloud.kr")?.build()?,
             url: url.to_owned(),
             service_key,
             rate: ProviderRate::new("nts-businessman"),
@@ -122,16 +119,22 @@ impl NtsRegistry {
 }
 
 impl NtsRegistry {
-    /// Posts `body` to the operation at `url` and reads its JSON answer, waited for at most `within`.
-    async fn ask(&self, url: &str, body: &Value, within: Duration) -> anyhow::Result<Value> {
-        let sent = self
+    /// Posts `body` to the operation at `url` and reads its JSON answer, waited for at most `within` where someone waits on it.
+    async fn ask(
+        &self,
+        url: &str,
+        body: &Value,
+        within: Option<Duration>,
+    ) -> anyhow::Result<Value> {
+        let mut asked = self
             .client
             .post(url)
-            .timeout(within)
             .query(&[("serviceKey", self.service_key.as_str())])
-            .json(body)
-            .send()
-            .await;
+            .json(body);
+        if let Some(within) = within {
+            asked = asked.timeout(within);
+        }
+        let sent = asked.send().await;
         record_response(&self.rate, &sent);
         // Never the error's text: its URL carries the service key.
         let response = sent.map_err(|error| {
@@ -157,13 +160,13 @@ impl NtsRegistry {
 impl BusinessRegistry for NtsRegistry {
     async fn validate(&self, asked: &Asked<'_>) -> anyhow::Result<Registered> {
         let body = json!({ "businesses": [row(asked)] });
-        registered(&self.ask(&self.url, &body, ANSWER_WITHIN).await?)
+        registered(&self.ask(&self.url, &body, Some(ANSWER_WITHIN)).await?)
     }
 
     async fn validate_each(
         &self,
         rows: &[Asked<'_>],
-        within: Duration,
+        within: Option<Duration>,
     ) -> anyhow::Result<Vec<Registered>> {
         let sent: Vec<Value> = rows.iter().map(row).collect();
         let body = json!({ "businesses": sent });
@@ -292,7 +295,7 @@ impl BusinessStatus for NtsRegistry {
             anyhow::bail!("the tax office asked to slow down");
         }
         let body = json!({ "b_no": numbers });
-        standings(&self.ask(NTS_STATUS_URL, &body, ANSWER_WITHIN).await?)
+        standings(&self.ask(NTS_STATUS_URL, &body, Some(ANSWER_WITHIN)).await?)
     }
 
     async fn statuses_now(
@@ -306,7 +309,7 @@ impl BusinessStatus for NtsRegistry {
         let body = json!({ "b_no": numbers });
         standings(
             &self
-                .ask(NTS_STATUS_URL, &body, LISTING_WAITS_WITHIN)
+                .ask(NTS_STATUS_URL, &body, Some(LISTING_WAITS_WITHIN))
                 .await?,
         )
     }

@@ -98,7 +98,7 @@ pub enum Reason {
     EmailInvalid,
     /// The new password is not one the members' policy takes.
     PasswordWeak,
-    /// The new password is one of the most used.
+    /// The new password is one of the most used, or only our own name.
     PasswordCommon,
     /// Another member holds the e-mail.
     EmailTaken,
@@ -196,8 +196,6 @@ pub enum Reason {
     NotAPhoto,
     /// No such photo was sent in the conversation.
     NoSuchPhoto,
-    /// Another message was written with the same key.
-    MessageDiffers,
     /// No such message in the conversation, or not one the caller wrote.
     NoSuchMessage,
     /// The message is more than a day old.
@@ -397,7 +395,7 @@ impl Reason {
             Self::PasswordCommon => (
                 INVALID,
                 "password_common",
-                "너무 흔한 비밀번호예요. 다른 비밀번호로 정해 주세요.",
+                "많이 쓰이거나 서비스 이름으로 된 비밀번호라 남이 쉽게 맞힐 수 있어요. 다른 비밀번호로 정해 주세요.",
             ),
             Self::EmailTaken => (
                 CONFLICT,
@@ -583,11 +581,6 @@ impl Reason {
                 "사진으로 열리지 않는 파일입니다. JPG·PNG·WebP 사진을 골라 주세요.",
             ),
             Self::NoSuchPhoto => (MISSING, "no_such_photo", "그런 사진이 없습니다."),
-            Self::MessageDiffers => (
-                CONFLICT,
-                "message_differs",
-                "이미 다른 글을 보냈습니다. 새로 고쳐 확인해 주세요.",
-            ),
             Self::NoSuchMessage => (MISSING, "no_such_message", "그런 글이 없습니다."),
             Self::UnsendTooLate => (
                 CONFLICT,

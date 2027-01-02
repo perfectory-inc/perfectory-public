@@ -1,17 +1,15 @@
 //! The audit record, read by account, object and time, and exported.
 //!
-//! Every route is staff-only as `foundation.operations:audit_read`. The order is always `seq`, the
-//! record's own: a filter by time selects rows but never reorders them, so an event imported late
+//! The order is always `seq`, the record's own: a filter by time selects rows but never reorders them, so an event imported late
 //! is still found where the record put it. A page's `seq` cursor only pages the screen; an export's
 //! cursor is the snapshot it was read in, so the next export from it misses no row committed late.
 //! An export is itself recorded, as `audit.exported`.
 
-use std::sync::Arc;
-
-use axum::extract::{Extension, Query, State};
-use axum::http::{header, HeaderValue, StatusCode};
-use axum::response::{IntoResponse, Response};
-use axum::Json;
+use axum::{
+    extract::State,
+    http::{header, HeaderValue, StatusCode},
+    response::{IntoResponse, Response},
+};
 use catalog_application::ports::{
     AuditAppend, AuditDigest, AuditEvent, AuditEventFilter, AuditExport, AuditStoreError,
 };
@@ -19,14 +17,14 @@ use chrono::{DateTime, Utc};
 use foundation_contracts::data_catalog::{
     AuditDigestView, AuditEventPage, AuditEventView, AuditImportSource, AuditImportStatusPage,
 };
-use foundation_contracts::error::ApiErrorResponse;
 use serde::Deserialize;
 use serde_json::json;
+use service_shell::{request::answering, Caller, Json, Problem, Query, Staff};
 use utoipa::IntoParams;
 use uuid::Uuid;
 
-use super::{ApiError, AppState};
-use crate::identity_authorization::AuthorizedPrincipal;
+use super::super::{bad_query, Answer};
+use crate::state::AppState;
 
 /// Rows one page answers by default and at most.
 const PAGE_DEFAULT: u32 = 100;
@@ -39,7 +37,7 @@ const EXPORT_MAX: u32 = 50_000;
 #[derive(Debug, Default, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub(super) struct AuditEventQuery {
-    /// The staff account that acted: its id, or `me` for the signed-in account.
+    /// Who acted: the number they sign in as, the account id an event of before names, or `me`.
     actor: Option<String>,
     /// The source's id of the actor, e.g. `github:123` or `unix:1000@ai-server`.
     actor_external: Option<String>,
@@ -71,7 +69,7 @@ pub(super) struct AuditEventQuery {
 pub(super) struct AuditExportQuery {
     /// `jsonl` (JSON Lines, the default) or `csv`.
     format: Option<String>,
-    /// The staff account that acted: its id, or `me` for the signed-in account.
+    /// Who acted: the number they sign in as, the account id an event of before names, or `me`.
     actor: Option<String>,
     /// The source's id of the actor.
     actor_external: Option<String>,
@@ -95,45 +93,44 @@ pub(super) struct AuditExportQuery {
     after: Option<String>,
 }
 
-fn parse_uuid(name: &str, value: &str) -> Result<Uuid, ApiError> {
-    Uuid::parse_str(value).map_err(|_| ApiError::BadRequest(format!("{name} is not a UUID")))
+fn parse_uuid(name: &str, value: &str) -> Answer<Uuid> {
+    Uuid::parse_str(value).map_err(|_| bad_query(name, "UUID 가 아닙니다."))
 }
 
-fn word(name: &str, value: Option<&String>) -> Result<Option<String>, ApiError> {
+fn word(name: &str, value: Option<&String>) -> Answer<Option<String>> {
     match value.map(|value| value.trim()) {
         None | Some("") => Ok(None),
         Some(value) if value.len() <= 300 && !value.chars().any(char::is_control) => {
             Ok(Some(value.to_owned()))
         }
-        Some(_) => Err(ApiError::BadRequest(format!(
-            "{name} must be one line of at most 300 bytes"
-        ))),
+        Some(_) => Err(bad_query(name, "한 줄로 300바이트까지입니다.")),
     }
 }
 
 impl AuditEventQuery {
-    fn filter(&self, principal: &AuthorizedPrincipal) -> Result<AuditEventFilter, ApiError> {
+    fn filter(&self, me: &str) -> Answer<AuditEventFilter> {
         let limit = self.limit.unwrap_or(PAGE_DEFAULT);
         if limit == 0 || limit > PAGE_MAX {
-            return Err(ApiError::BadRequest(format!(
-                "limit must be between 1 and {PAGE_MAX}"
-            )));
+            return Err(bad_query("limit", "1에서 500까지입니다."));
         }
         if let (Some(from), Some(to)) = (self.from, self.to) {
             if from >= to {
-                return Err(ApiError::BadRequest("from must be before to".to_owned()));
+                return Err(bad_query("from", "끝보다 앞이어야 합니다."));
             }
         }
-        let actor_staff_id = match self.actor.as_deref().map(str::trim) {
+        let actor = match self.actor.as_deref().map(str::trim) {
             None | Some("") => None,
-            Some("me") => Some(principal.principal_id),
-            Some(id) => Some(parse_uuid("actor", id)?),
+            Some("me") => Some(me.to_owned()),
+            Some(number) if number.len() <= 20 && number.bytes().all(|b| b.is_ascii_digit()) => {
+                Some(number.to_owned())
+            }
+            Some(id) => Some(parse_uuid("actor", id)?.to_string()),
         };
         let change_id = word("change_id", self.change_id.as_ref())?
             .map(|id| parse_uuid("change_id", &id))
             .transpose()?;
         Ok(AuditEventFilter {
-            actor_staff_id,
+            actor,
             actor_external: word("actor_external", self.actor_external.as_ref())?,
             object_type: word("object_type", self.object_type.as_ref())?,
             object_id_prefix: word("object_id", self.object_id.as_ref())?,
@@ -152,7 +149,7 @@ impl AuditEventQuery {
 
 /// A `pg_snapshot` as text, `xmin:xmax:xip,...` (PostgreSQL 17 「Snapshot Information
 /// Functions」): checked here so that a bad cursor is a 400, not a database error.
-fn snapshot_cursor(value: Option<&String>) -> Result<Option<String>, ApiError> {
+fn snapshot_cursor(value: Option<&String>) -> Answer<Option<String>> {
     let Some(value) = word("after", value)? else {
         return Ok(None);
     };
@@ -166,15 +163,17 @@ fn snapshot_cursor(value: Option<&String>) -> Result<Option<String>, ApiError> {
     if well_formed {
         Ok(Some(value))
     } else {
-        Err(ApiError::BadRequest(
-            "after must be the cursor of an earlier export".to_owned(),
-        ))
+        Err(bad_query("after", "앞서 내보낸 것의 커서가 아닙니다."))
     }
 }
 
-fn store_unavailable(error: &AuditStoreError) -> ApiError {
-    tracing::error!(error = %error, "audit chain unavailable");
-    ApiError::Unavailable("the audit chain is unavailable; ask again".to_owned())
+fn store_unavailable(error: &AuditStoreError) -> Problem {
+    Problem::new(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "audit_unavailable",
+        "지금은 감사 기록을 읽거나 쓸 수 없습니다. 잠시 뒤 다시 해 주세요.",
+    )
+    .caused_by(error.to_string())
 }
 
 fn view(event: AuditEvent) -> AuditEventView {
@@ -203,6 +202,7 @@ fn view(event: AuditEvent) -> AuditEventView {
         result: event.result,
         error: event.error,
         change_id: event.change_id.map(|id| id.to_string()),
+        request_id: event.request_id,
         txid: event.txid,
     }
 }
@@ -229,18 +229,14 @@ fn digest_view(digest: AuditDigest) -> AuditDigestView {
     params(AuditEventQuery),
     responses(
         (status = 200, body = AuditEventPage),
-        (status = 400, description = "A limit outside 1..=500, an actor or change id that is not a UUID (or `me`), a filter longer than one line of 300 bytes, or a `from` not before `to`", body = ApiErrorResponse),
-        (status = 401, description = "No staff identity"),
-        (status = 403, description = "Principal may not read the audit chain"),
-        (status = 503, description = "The audit chain could not be read", body = ApiErrorResponse),
     )
 )]
 pub(super) async fn audit_events(
-    State(state): State<Arc<AppState>>,
-    Extension(principal): Extension<AuthorizedPrincipal>,
+    caller: Caller<Staff>,
+    State(state): State<AppState>,
     Query(query): Query<AuditEventQuery>,
-) -> Result<Json<AuditEventPage>, ApiError> {
-    let filter = query.filter(&principal)?;
+) -> Answer<Json<AuditEventPage>> {
+    let filter = query.filter(&caller.staff_id)?;
     let events = state
         .audit_events
         .page(&filter)
@@ -254,7 +250,7 @@ pub(super) async fn audit_events(
     }))
 }
 
-const CSV_COLUMNS: [&str; 25] = [
+const CSV_COLUMNS: [&str; 26] = [
     "seq",
     "event_id",
     "occurred_at",
@@ -279,10 +275,11 @@ const CSV_COLUMNS: [&str; 25] = [
     "result",
     "error",
     "change_id",
+    "request_id",
     "txid",
 ];
 
-fn csv_fields(event: &AuditEventView) -> [String; 25] {
+fn csv_fields(event: &AuditEventView) -> [String; 26] {
     let text = |value: &Option<String>| value.clone().unwrap_or_default();
     let json = |value: &Option<serde_json::Value>| {
         value.as_ref().map(ToString::to_string).unwrap_or_default()
@@ -312,6 +309,7 @@ fn csv_fields(event: &AuditEventView) -> [String; 25] {
         event.result.clone(),
         text(&event.error),
         text(&event.change_id),
+        text(&event.request_id),
         event.txid.clone(),
     ]
 }
@@ -330,25 +328,18 @@ fn csv_fields(event: &AuditEventView) -> [String; 25] {
     params(AuditExportQuery),
     responses(
         (status = 200, description = "`application/x-ndjson` or `text/csv`, oldest first", content_type = "application/x-ndjson", body = String),
-        (status = 400, description = "An unknown format, an actor or change id that is not a UUID (or `me`), an `after` that is not an export's cursor, a filter longer than one line of 300 bytes, or a `from` not before `to`", body = ApiErrorResponse),
-        (status = 401, description = "No staff identity"),
-        (status = 403, description = "Principal may not read the audit chain"),
-        (status = 422, description = "More than 50,000 events; narrow the filters", body = ApiErrorResponse),
-        (status = 503, description = "The audit chain could not be read, or the export could not be recorded", body = ApiErrorResponse),
     )
 )]
 pub(super) async fn export_audit_events(
-    State(state): State<Arc<AppState>>,
-    Extension(principal): Extension<AuthorizedPrincipal>,
+    caller: Caller<Staff>,
+    State(state): State<AppState>,
     Query(query): Query<AuditExportQuery>,
-) -> Result<Response, ApiError> {
+) -> Answer<Response> {
     let csv = match query.format.as_deref().map(str::trim) {
         None | Some("" | "jsonl") => false,
         Some("csv") => true,
         Some(_) => {
-            return Err(ApiError::BadRequest(
-                "format must be jsonl or csv".to_owned(),
-            ))
+            return Err(bad_query("format", "jsonl 이나 csv 입니다."));
         }
     };
     let page = AuditEventQuery {
@@ -365,7 +356,7 @@ pub(super) async fn export_audit_events(
         before_seq: None,
         limit: Some(PAGE_MAX),
     };
-    let mut filter = page.filter(&principal)?;
+    let mut filter = page.filter(&caller.staff_id)?;
     filter.after_snapshot = snapshot_cursor(query.after.as_ref())?;
     let AuditExport {
         events,
@@ -378,15 +369,23 @@ pub(super) async fn export_audit_events(
         .await
         .map_err(|error| store_unavailable(&error))?;
     if events.len() > EXPORT_MAX as usize {
-        return Err(ApiError::Unprocessable(format!(
-            "more than {EXPORT_MAX} events; narrow the filters"
-        )));
+        return Err(Problem::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "too_many_events",
+            "한 번에 50,000건까지 내보냅니다. 고르는 조건을 좁혀 주세요.",
+        ));
     }
     let events: Vec<AuditEventView> = events.into_iter().map(view).collect();
 
     let export_id = Uuid::new_v4();
     record_export(
-        &state, &principal, &filter, &events, csv, export_id, &cursor,
+        &state,
+        &caller.staff_id,
+        &filter,
+        &events,
+        csv,
+        export_id,
+        &cursor,
     )
     .await?;
 
@@ -422,16 +421,16 @@ struct ExportTrailer {
 /// cannot be recorded is not given.
 async fn record_export(
     state: &AppState,
-    principal: &AuthorizedPrincipal,
+    who: &str,
     filter: &AuditEventFilter,
     events: &[AuditEventView],
     csv: bool,
     export_id: Uuid,
     cursor: &str,
-) -> Result<(), ApiError> {
+) -> Answer<()> {
     let filters = json!({
         "format": if csv { "csv" } else { "jsonl" },
-        "actor_staff_id": filter.actor_staff_id.map(|id| id.to_string()),
+        "actor": filter.actor,
         "actor_external": filter.actor_external,
         "object_type": filter.object_type,
         "object_id": filter.object_id_prefix,
@@ -466,8 +465,7 @@ async fn record_export(
             action: "audit.exported".to_owned(),
             operation: "access".to_owned(),
             actor_kind: "staff".to_owned(),
-            actor_staff_id: Some(principal.principal_id),
-            actor_subject: None,
+            actor_subject: Some(who.to_owned()),
             object_type: "audit".to_owned(),
             object_id: "events".to_owned(),
             before: None,
@@ -477,6 +475,7 @@ async fn record_export(
             result: "succeeded".to_owned(),
             error: None,
             change_id: None,
+            request_id: answering(),
         })
         .await
         .map_err(|error| store_unavailable(&error))?;
@@ -488,11 +487,11 @@ fn export_body(
     events: &[AuditEventView],
     trailer: &ExportTrailer,
     csv: bool,
-) -> Result<(&'static str, &'static str, String), ApiError> {
+) -> Answer<(&'static str, &'static str, String)> {
     Ok(if csv {
         // The `csv` crate quotes a field only when it holds a comma, a quote or a line break.
         let unwritten =
-            |error: &dyn std::fmt::Display| ApiError::Internal(format!("the CSV export: {error}"));
+            |error: &dyn std::fmt::Display| Problem::internal(format!("the CSV export: {error}"));
         let mut table = csv::Writer::from_writer(Vec::new());
         table
             .write_record(CSV_COLUMNS)
@@ -509,7 +508,7 @@ fn export_body(
         let mut body = String::new();
         for event in events {
             body.push_str(&serde_json::to_string(event).map_err(|error| {
-                ApiError::Internal(format!("an audit event did not serialize: {error}"))
+                Problem::internal(format!("an audit event did not serialize: {error}"))
             })?);
             body.push('\n');
         }
@@ -532,14 +531,11 @@ fn export_body(
     operation_id = "auditImportStatus",
     responses(
         (status = 200, body = AuditImportStatusPage),
-        (status = 401, description = "No staff identity"),
-        (status = 403, description = "Principal may not read the audit chain"),
-        (status = 503, description = "The audit chain could not be read", body = ApiErrorResponse),
     )
 )]
 pub(super) async fn audit_import_status(
-    State(state): State<Arc<AppState>>,
-) -> Result<Json<AuditImportStatusPage>, ApiError> {
+    State(state): State<AppState>,
+) -> Answer<Json<AuditImportStatusPage>> {
     let sources = state
         .audit_events
         .import_status()
@@ -597,7 +593,7 @@ mod tests {
         assert_eq!(
             body,
             format!(
-                "{}\n7,e,2026-12-03T00:00:00+00:00,2026-12-03T00:00:01+00:00,plain,\"a,b\",\"say \"\"hi\"\"\",\"two\nlines\",staff,,,,true,,t,o,,,,,,ok,,,9\n",
+                "{}\n7,e,2026-12-03T00:00:00+00:00,2026-12-03T00:00:01+00:00,plain,\"a,b\",\"say \"\"hi\"\"\",\"two\nlines\",staff,,,,true,,t,o,,,,,,ok,,,,9\n",
                 CSV_COLUMNS.join(",")
             )
         );

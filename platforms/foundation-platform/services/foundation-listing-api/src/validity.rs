@@ -9,7 +9,7 @@ use axum::extract::State as Shared;
 use chrono::{Duration, NaiveDate};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use service_shell::{Caller, Duty, Json, Member, Path, Violation};
+use service_shell::{commit, Caller, Duty, Json, Member, Path, Violation};
 use sqlx::{types::Json as Stored, Acquire, PgConnection, Postgres};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -244,7 +244,7 @@ pub(crate) async fn still(
     } else {
         None
     };
-    tx.commit().await?;
+    commit(tx).await?;
     photo::mark_one(&state, listing_id).await;
     Ok(Json(Answered {
         ask_next_on,
@@ -312,7 +312,7 @@ pub(crate) async fn all_still(
             });
         }
     }
-    tx.commit().await?;
+    commit(tx).await?;
     Ok(Json(done))
 }
 
@@ -368,6 +368,6 @@ pub async fn ask(
     .execute(&mut *tx)
     .await?
     .rows_affected();
-    tx.commit().await?;
+    commit(tx).await?;
     Ok(Asked { asked, lapsed })
 }

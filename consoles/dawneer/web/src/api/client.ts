@@ -7,7 +7,7 @@ import type { components as PublishedComponents } from "./complexes";
 import type { components as DataComponents } from "./data";
 import type { components as DataCatalogComponents } from "./data-catalog";
 import type { components } from "./foundation";
-import type { components as IdentityComponents } from "./identity";
+import type { components as StaffComponents } from "./staff-accounts";
 import type { components as ListingComponents } from "./listing";
 import type { components as MemberComponents } from "./member";
 import { type DocumentFilter, documentQuery } from "../lib/documents";
@@ -144,7 +144,7 @@ type Page<Item> = { items: Item[]; next_page_token?: string | null };
 /** What a code asked for stands for today. */
 export type FoundRegion = DataComponents["schemas"]["FoundRegion"];
 
-type StaffSchemas = IdentityComponents["schemas"];
+type StaffSchemas = StaffComponents["schemas"];
 /** A role of the platform's project, with the name staff know it by. */
 export type StaffRole = StaffSchemas["StaffRole"];
 /** A staff member's account at the issuer and the roles it holds now. */
@@ -180,6 +180,8 @@ export interface SessionInfo {
 	email: string;
 	/** The platform project's roles the person holds. */
 	roles: string[];
+	/** What they can do: the names (`operationId`) of the routes that answer them. */
+	can: string[];
 	csrf: string;
 	/** The member site's origin, where a listing's own page is. */
 	gongzzang: string;
@@ -272,8 +274,9 @@ export class DawneerClient {
 			if (!headers.has("content-type"))
 				headers.set("content-type", "application/json");
 		}
-		if (init.idempotencyKey)
-			headers.set("idempotency-key", init.idempotencyKey);
+		// One whose answer was lost on the way is sent again and done once.
+		if (method === "POST")
+			headers.set("idempotency-key", init.idempotencyKey ?? crypto.randomUUID());
 		const response = await asked(headers, () =>
 			this.fetchImpl(`/api/${api}/${path}`, {
 				...init,
@@ -599,20 +602,16 @@ export class DawneerClient {
 
 	/** Every document of a member's, newest first, each opened as [`staffDocument`] opens one. */
 	staffMemberDocuments(memberId: string): Promise<StaffDocument[]> {
-		return this.call(
+		return this.every(
 			`staff/members/${encodeURIComponent(memberId)}/documents`,
-			{},
-			"member",
 		);
 	}
 
 	/** The documents a direct listing's lister put on it, newest first, compared with this listing alone. Opening its
 	 * title deed here is what lets it be published. */
 	staffListingOwnership(listingId: string): Promise<StaffDocument[]> {
-		return this.call(
+		return this.every(
 			`staff/listings/${encodeURIComponent(listingId)}/ownership`,
-			{},
-			"member",
 		);
 	}
 
@@ -1041,6 +1040,22 @@ export class DawneerClient {
 		return this.call(`staff/conversations/${encodeURIComponent(id)}/typing`, { method: "POST" }, "member");
 	}
 
+	/** Every item of the member service's list at `path`, a page after a page. */
+	private async every<T>(path: string): Promise<T[]> {
+		const items: T[] = [];
+		let next: string | null = null;
+		do {
+			const query: string = next
+				? `?${new URLSearchParams({ page_token: next })}`
+				: "";
+			const page: { items: T[]; next_page_token: string | null } =
+				await this.call(`${path}${query}`, {}, "member");
+			items.push(...page.items);
+			next = page.next_page_token;
+		} while (next);
+		return items;
+	}
+
 	/** A write of the member API that asking again, while no answer came, does once. */
 	private async once<T>(
 		path: string,
@@ -1179,7 +1194,7 @@ export class DawneerClient {
 	}
 }
 
-/** The identity service takes a reason of one line; staff may write it on several. */
+/** The staff service takes a reason of one line; staff may write it on several. */
 const oneLined = <T extends { reason: string }>(change: T): T => ({
 	...change,
 	reason: change.reason.trim().replace(/\s+/g, " "),

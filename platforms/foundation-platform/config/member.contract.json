@@ -32,6 +32,12 @@
       "read_again_per_day": 50,
       "reason": "The pages Textract reads in a day, every member's papers together: what bounds the money however many members send papers. A page is 0.0015 USD, a page painted over is read up to three times more, so 500 is 0.75 USD and at most 3: abuse going on for a month stays under a fifth of the account's cap. From four fifths of it each reading says one ERROR line, which alarms (aws-platform.contract.json alarms.logged_errors). read_pages_per_member is one member's share of it, some ten title deeds, so none of them alone uses it up. Past either an upload stands and is read by itself once the day has room. read_again_per_paper and read_again_per_day bound how often staff have one paper, and all papers together, read again in a day (429 past either): a reading that failed three times the same way is staff's to look at."
     },
+    "paper_upload": { "media_types": ["image/jpeg", "image/png", "application/pdf"], "max_bytes": 10485760 },
+    "paper_upload_reason": "What a member may upload as a paper (POST /v1/me/documents), and what an old member's paper is imported as. A file is what its first bytes say, never what its request says: another kind is 415, one that then does not open is 422. max_bytes is the largest page Textract takes, and past it the service answers 413 without reading on; how many pages a paper holds is certificates.pages and business_documents.pages. The two webs relay no file larger, and their tests hold them to these.",
+    "photo_upload": { "media_types": ["image/jpeg", "image/png", "image/webp"], "max_bytes": 10485760 },
+    "photo_upload_reason": "What a member or an agent may upload as a photo of a conversation (POST …/conversations/{conversation_id}/photos), known by its first bytes as a paper is. Each is drawn again and not kept as it came.",
+    "inquiry_mail": { "max_bytes": 10485760, "of_place": "장소 번호" },
+    "inquiry_mail_reason": "The largest mail to the inquiry address that staff open in the console: a larger one is listed as too_large and stays in its bucket. Whatever its kind, a mail is shown as text alone, never its HTML, and an attachment by its name and size, never opened; one Amazon SES did not pass as free of a virus is not opened at all. A customer who says that what we show of a land or its buildings is wrong writes a mail like any other: the screen begins it with a subject that holds of_place and the place id after it (\"가상동 603 정보가 달라요 (장소 번호 <place_id>)\"), and the list says which place.",
     "broker_office": {
       "sector_words": ["부동산중개"],
       "trade_name_words": ["공인중개사사무소", "부동산중개"],
@@ -128,16 +134,6 @@
         "handle": { "description": "이 로그인과 본인인증 창에 봉인된 값(10분, 암호문이라 읽을 수 있는 개인 값이 없다). 창이 돌려준 web_transaction_id 와 \".\" 로 이어 identity_token 으로 보낸다.", "type": "string", "x-member": { "pii": "none" } }
       }
     },
-    "MemberRef": {
-      "description": "회원 id 하나. 개인 값이 없다.",
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["member_id", "identity_verified"],
-      "properties": {
-        "member_id": { "description": "회원 id (UUID v7).", "type": "string", "format": "uuid", "x-member": { "pii": "none" } },
-        "identity_verified": { "description": "본인인증을 가졌나. false 면 옛 공짱에서 CI 없이 가져온 회원이고, 웹이 다음 로그인 때 본인인증(POST /v1/me/identity)을 한 번 받는다.", "type": "boolean", "x-member": { "pii": "none" } }
-      }
-    },
     "NewMember": {
       "description": "가입: 로그인 토큰의 사람을 회원으로 만든다.",
       "type": "object",
@@ -168,7 +164,9 @@
       "required": ["notification_id", "kind", "target_kind", "target_id", "detail", "read_at", "created_at"],
       "properties": {
         "notification_id": { "description": "알림 id (UUID v7).", "type": "string", "format": "uuid", "x-member": { "pii": "none" } },
-        "kind": { "description": "알림 종류: 매물 승인, 매물 반려, 내 신고의 결정이 나옴, 내 매물이 신고로 내려감, 신고로 경고받음, 신고로 게시가 막힘, 다른 사람이 국세청이나 직원의 확인으로 내 사업자를 이어받아 내가 빠짐(대상은 그 사업자), 국세청 기록에서 내 사업자번호가 본점 번호로 합쳐져 본점 번호로 다시 인증해야 함(대상은 그 사업자, 한 번만. 소속과 매물은 그대로다), 내 인증 신청을 직원이나 명부, 국세청이 받음, 거절함(대상은 그 신청), 내 의뢰가 접수됨, 새 의뢰가 들어옴(의뢰를 받는 중개법인의 구성원), 담당자가 매물을 보냄, 의뢰한 회원이 받은 매물에 답함(중개법인의 구성원), 내 의뢰를 맡을 중개법인이나 거기에 넘기는 것이 바뀌어 다시 동의해야 함, 중개를 맡긴 매물을 올린 사업자가 그 중개법인의 연락을 그만 받기로 함(맡긴 회원과 중개법인의 구성원), 중개를 맡긴 내 매물을 계약대로 중개법인이 맡음, 맡겼던 매물이 내 매물로 돌아옴, 계약이 남은 매도자가 의뢰를 그만둠(중개법인의 구성원), 활동지역에 새 매수 의뢰가 있음(지역 중개사무소의 구성원), 지역 중개사무소가 의뢰에 매물을 제안함(중개법인의 구성원), 우리 사무소가 제안한 매물을 담당자가 매수자에게 보냄(그 사무소의 구성원), 공개된 매물을 아직 내놓고 있는지 물음(직거래는 담당하는 회원에게 매물마다, 중개 매물은 그 사무소의 구성원에게 하루에 하나), 물었는데 오래 답이 없어 매물이 안 보이게 됨(같음), 직원이 내 매물을 내림, 직원이 내린 것을 거두어 매물이 돌아옴, 신고로 막힌 게시를 직원이 풀어 줌(막혔던 구성원 모두), 공장을 아직 찾는지 물음(의뢰한 회원에게, 답할 때까지 한 번), 나누는 대화에 새 글이 옴(그 대화를 읽을 때까지 한 번), 정해진 방문 약속이 하루 남음, 한 시간 남음(양쪽에 한 번씩).", "enum": ["listing_approved", "listing_rejected", "listing_report_decided", "listing_taken_down", "listing_warned", "posting_restricted", "business_taken_over", "business_number_merged", "business_claim_approved", "business_claim_refused", "deal_request_received", "deal_request_new", "deal_listing_sent", "deal_answered", "deal_must_agree_again", "deal_seller_refused", "listing_entrusted", "listing_given_back", "deal_seller_withdrew", "deal_lead_new", "deal_proposed", "deal_proposal_sent", "listing_asked", "listing_lapsed", "listing_removed", "listing_restored", "posting_restriction_lifted", "deal_still_looking", "conversation_message", "visit_in_a_day", "visit_in_an_hour"], "x-member": { "pii": "none" } },
+        "kind": { "$comment": "값과 뜻, 누구에게 가는지는 회원 서비스의 src/tell.rs 표 하나가 정하고 규격에 실린다.",
+          "type": "string",
+          "x-member": { "pii": "none" } },
         "target_kind": { "description": "알림이 가리키는 대상의 종류(Interest 의 다섯과, 사업자 business: 대상 id 는 사업자 id, 사업자 인증 신청 business_claim: 대상 id 는 claim_id, 의뢰 deal_request: 대상 id 는 request_id, 사무소가 받은 의뢰 deal_lead: 대상 id 는 lead_id, 중개사무소 brokerage: 대상 id 는 organization_id, 대화 conversation: 대상 id 는 conversation_id).", "enum": ["listing", "parcel", "court_auction", "manufacturer", "industrial_complex", "business", "business_claim", "deal_request", "deal_lead", "brokerage", "conversation"], "x-member": { "pii": "none" } },
         "target_id": { "description": "알림이 가리키는 대상의 id.", "type": "string", "minLength": 1, "maxLength": 64, "x-member": { "pii": "none" } },
         "detail": {
@@ -188,6 +186,8 @@
             "told": { "description": "반려·직원의 내림·게시 제한: 직원이 회원에게 적은 까닭, 적은 그대로. 반려와 내림은 매물에도 같은 글이 있다.", "type": "string" },
             "until": { "description": "게시 제한이 끝나는 때.", "type": "string", "format": "date-time" },
             "count": { "description": "사무소에 묻거나 알린 매물의 수. 매물 하나의 알림에는 없다.", "type": "integer", "minimum": 1 },
+            "place": { "description": "소속이 바뀜: 직원이 넣음, 대표가 역할을 바꿈, 대표가 내보냄, 직원이 끝냄, 폐업해 끝남, 중개사무소로 확인돼 사업자로서는 끝남.", "enum": ["joined", "role_set", "removed_by_representative", "removed_by_staff", "closed", "broker_office"] },
+            "role": { "description": "소속이 바뀜: 넣거나 바꾼 역할(Membership 의 role). 소속이 끝났으면 없다.", "enum": ["representative", "broker", "assistant"] },
             "verified_by": { "description": "무엇으로 확인됐나: 국세청(nts: 사업자를 이어받음, 직원 없이 정해진 사업자의 신청), 직원의 서류 확인(staff), 중개사 명부(roster: 명부에 오르기를 기다리던 중개사무소의 신청). 직원이 정한 신청의 알림에는 없다.", "enum": ["nts", "staff", "roster"] }
           }
         },
@@ -239,7 +239,7 @@
       "description": "문의함 목록의 메일 하나.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["inquiry_id", "received_at", "size_bytes", "spam", "blocked", "from_name", "from_address", "subject"],
+      "required": ["inquiry_id", "received_at", "size_bytes", "spam", "blocked", "from_name", "from_address", "subject", "place_id", "done_at", "done_by_staff_id"],
       "properties": {
         "inquiry_id": { "description": "메일 id (SES 가 붙인 것).", "type": "string", "x-member": { "pii": "none" } },
         "received_at": { "description": "받은 때.", "type": "string", "format": "date-time", "x-member": { "pii": "none" } },
@@ -248,7 +248,10 @@
         "blocked": { "description": "내용을 싣지 않는 까닭: virus 바이러스 검사를 통과하지 못함, too_large 너무 큼. 없으면 null.", "enum": ["virus", "too_large", null], "x-member": { "pii": "none" } },
         "from_name": { "description": "보낸 사람이 적은 이름. 없으면 null.", "type": ["string", "null"], "x-member": { "pii": "contact" } },
         "from_address": { "description": "보낸 주소. 없으면 null.", "type": ["string", "null"], "x-member": { "pii": "contact" } },
-        "subject": { "description": "제목. 없으면 null.", "type": ["string", "null"], "x-member": { "pii": "sensitive" } }
+        "subject": { "description": "제목. 없으면 null.", "type": ["string", "null"], "x-member": { "pii": "sensitive" } },
+        "place_id": { "description": "값이 틀렸다고 알린 땅의 장소 번호: 제목에 적힌 「장소 번호 <번호>」. 그런 문의가 아니면 null.", "type": ["string", "null"], "format": "uuid", "x-member": { "pii": "none" } },
+        "done_at": { "description": "직원이 끝냈다고 적은 때. 끝내지 않았으면 null.", "type": ["string", "null"], "format": "date-time", "x-member": { "pii": "none" } },
+        "done_by_staff_id": { "description": "끝냈다고 적은 직원의 id. 끝내지 않았으면 null.", "type": ["string", "null"], "x-member": { "pii": "none" } }
       }
     },
     "StaffInquiryPage": {
@@ -265,7 +268,7 @@
       "description": "직원이 연 메일 하나. 원문은 버킷에만 있고 보관 기간이 지나면 지워진다.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["inquiry_id", "received_at", "size_bytes", "spam", "blocked", "from_name", "from_address", "subject", "text", "attachments"],
+      "required": ["inquiry_id", "received_at", "size_bytes", "spam", "blocked", "from_name", "from_address", "subject", "place_id", "done_at", "done_by_staff_id", "text", "attachments"],
       "properties": {
         "inquiry_id": { "description": "메일 id (SES 가 붙인 것).", "type": "string", "x-member": { "pii": "none" } },
         "received_at": { "description": "받은 때.", "type": "string", "format": "date-time", "x-member": { "pii": "none" } },
@@ -275,6 +278,9 @@
         "from_name": { "description": "보낸 사람이 적은 이름. 없으면 null.", "type": ["string", "null"], "x-member": { "pii": "contact" } },
         "from_address": { "description": "보낸 주소. 없으면 null.", "type": ["string", "null"], "x-member": { "pii": "contact" } },
         "subject": { "description": "제목. 없으면 null.", "type": ["string", "null"], "x-member": { "pii": "sensitive" } },
+        "place_id": { "description": "값이 틀렸다고 알린 땅의 장소 번호: 제목에 적힌 「장소 번호 <번호>」. 그런 문의가 아니면 null.", "type": ["string", "null"], "format": "uuid", "x-member": { "pii": "none" } },
+        "done_at": { "description": "직원이 끝냈다고 적은 때. 끝내지 않았으면 null.", "type": ["string", "null"], "format": "date-time", "x-member": { "pii": "none" } },
+        "done_by_staff_id": { "description": "끝냈다고 적은 직원의 id. 끝내지 않았으면 null.", "type": ["string", "null"], "x-member": { "pii": "none" } },
         "text": { "description": "본문의 글자(HTML 뿐이면 글자로 바꾼 것). blocked 이거나 글자가 없으면 null.", "type": ["string", "null"], "x-member": { "pii": "sensitive" } },
         "attachments": { "description": "첨부들, 이름과 크기만. blocked 이면 비어 있다.", "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["name", "size_bytes"], "properties": { "name": { "description": "첨부 이름. 없으면 null.", "type": ["string", "null"] }, "size_bytes": { "description": "첨부 크기(바이트).", "type": "integer" } } }, "x-member": { "pii": "sensitive" } }
       }

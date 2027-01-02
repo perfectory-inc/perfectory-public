@@ -2,7 +2,7 @@
 # One member's way through the images a release ships: sign in, list with a photo, staff approve, the public sees it, and
 # leave, until nothing of theirs is anywhere. Then the way of each lane of lanes/ through them (lanes/run.py). Not beside
 # it: a container that starts changes the host's network, and Chrome drops the requests it has open (ERR_NETWORK_CHANGED).
-#   e2e/run.sh <images.json>     name -> image reference of runtime, code-location, member-api, listing-api, identity,
+#   e2e/run.sh <images.json>     name -> image reference of runtime, code-location, member-api, listing-api,
 #                                identity-config, console, gongzzang-web, matching and documents (scripts/deploy/images.py
 #                                writes it)
 # Every setting's value comes from the contract AWS runs on. Leaves the stack up when a step fails, for its logs.
@@ -28,7 +28,7 @@ name_image() {
   [[ "$2" != *@* ]] || bash "$root/scripts/ci/docker-pull.sh" "$2"
   docker tag "$2" "e2e-$1:local"
 }
-for name in runtime code-location member-api listing-api identity identity-config console gongzzang-web; do
+for name in runtime code-location member-api listing-api identity-config console gongzzang-web; do
   reference="$(image "$name")"
   name_image "$name" "$reference"
 done
@@ -37,11 +37,19 @@ for name in zitadel zitadel-login; do
   reference="$(pinned "$mirrored")"
   name_image "$name" "$reference"
 done
+# The login server's own program, for its copies (compose.yml).
+holder="$(docker create e2e-zitadel:local)"
+docker cp "$holder:/app/zitadel" "$RUN/zitadel"; docker rm "$holder" >/dev/null; chmod a+rx "$RUN/zitadel"
 # Each service's access key at AWS's stand-in is its name (role-tokens.mjs).
 export LISTING_ACCESS_KEY=listing-api WEB_ACCESS_KEY=gongzzang-web
 # What only the sign-in's configuration makes, until it has.
-export ADMIN_TOKEN=none LOGIN_TOKEN=none MEMBER_IMPORT_TOKEN=none MEMBER_LINK_TOKEN=none SIGN_IN_TOKEN=none CONSOLE_CLIENT_SECRET=none STAFF_RIGHTS=none
+export ADMIN_TOKEN=none LOGIN_TOKEN=none MEMBER_IMPORT_TOKEN=none MEMBER_LINK_TOKEN=none SIGN_IN_TOKEN=none HOSTED_SIGN_IN_KEY=none CONSOLE_CLIENT_SECRET=none GONGZZANG_CLIENT_SECRET=none STAFF_RIGHTS=none
 REGION="$(contract .region)"
+HOSTED_SIGN_IN_ADDRESS="$(contract .identity.hosted_sign_in.address)"
+HOSTED_SIGN_IN_PORT="$(contract .identity.hosted_sign_in.port)"
+HOSTED_SIGN_IN_WITHIN="$(contract .identity.hosted_sign_in.within_seconds)"
+HOSTED_SIGN_IN_DENIED="$(contract '.identity.hosted_sign_in.denied | join(",")')"
+export HOSTED_SIGN_IN_ADDRESS HOSTED_SIGN_IN_PORT HOSTED_SIGN_IN_WITHIN HOSTED_SIGN_IN_DENIED
 MEMBER_KEYS_BUCKET="$(contract .member_api.contact_keys.bucket)"
 MEMBER_PAPERS_BUCKET="$(contract .member_api.papers.bucket)"
 WORK_BUCKET="$(contract .collect.work_store.bucket)"
@@ -65,7 +73,7 @@ LOOKUP_KEY="$(contract .member_api.keys.lookup)"
 browsers=$!
 
 # Each service is up when the command AWS asks it with says so.
-jq '.ecs.health_checks | . + {"identity-api-2": ."identity-api", "foundation-api-2": ."foundation-api", "console-2": .console}
+jq '.ecs.health_checks | . + {"foundation-api-2": ."foundation-api", "console-2": .console}
   | {services: map_values({healthcheck: {test: ., interval: "3s", timeout: "5s", retries: 60}})}' \
   "$platform/config/aws-platform.contract.json" >"$RUN/health.json"
 compose() { docker compose --progress quiet --project-name e2e --file "$here/compose.yml" --file "$RUN/health.json" "$@"; }
@@ -119,16 +127,10 @@ for _ in 1 2; do
   cat "$platform/infra/compose/grant-foundation-runtime.sql" "$base/foundation-runtime-grants-aws.sql" | sql foundation_migrator foundation
   sql "$DB_ADMIN" foundation <"$platform/infra/compose/finalize-foundation.sql"
 
-  cat "$aws/identity-migrate-open.sql" "$identity/infra/compose/normalize-identity-database-acl.sql" | sql "$DB_ADMIN" identity
-  once identity-migrate
-  sql identity_migrator identity --set identity_api_role=identity_api \
-    --set identity_provisioner_role=identity_provisioner <"$identity/infra/compose/grant-identity-runtime-access.sql"
-  sql "$DB_ADMIN" identity <"$identity/infra/compose/finalize-identity.sql"
-
   sql "$DB_ADMIN" "$GONGZZANG_DB" <<<'GRANT USAGE, CREATE ON SCHEMA public TO gongzzang_migrator;'
   cat "$root/packages/web-session/session.sql" "$root/products/gongzzang/apps/web/db/limits.sql" "$aws/gongzzang-grants-aws.sql" | sql gongzzang_migrator "$GONGZZANG_DB"
 done
-for database in foundation identity; do sql "$DB_ADMIN" "$database" <"$here/roles.sql"; done
+sql "$DB_ADMIN" foundation <"$here/roles.sql"
 
 echo "== AWS stand-ins"
 PURGE_QUEUE="$(contract .listing_api.photo_purge.queue)"
@@ -170,10 +172,11 @@ TF_VAR_admin_token="$ADMIN_TOKEN"
   TF_VAR_member_org_name="$(contract .identity.zitadel.member_org)"
   TF_VAR_member_project_name="$(contract .identity.zitadel.member_project)"
   TF_VAR_member_link="$(contract '.identity.zitadel | {username: .member_link_username} | tojson')"
+  TF_VAR_hosted_sign_in="$(contract '.identity.hosted_sign_in | tojson')"
   # The machine users' tokens of a period far ahead, as setup's own above.
   TF_VAR_tokens='{"period":12594,"months":2}'
   TF_VAR_administrators="$(contract '.identity.zitadel | {org: .admin_org, configuration: .configuration_username, login_pages: .login_pages_username} | tojson')"
-  TF_VAR_member_import="$(contract '.member_import.active | tostring')"
+  TF_VAR_member_import="$(contract '{active: .member_import.active, ends: .secrets.declared[.identity.secrets.member_import].ends} | tojson')"
   TF_VAR_access="$(contract '.staff.access | tojson')"
   TF_VAR_smtp="$(contract '.identity.smtp | tojson')"
   TF_VAR_load_test="$(contract '.identity.load_test | tojson')"
@@ -185,7 +188,6 @@ TF_VAR_admin_token="$ADMIN_TOKEN"
   TF_VAR_staff_grants="$(jq '.grants += ["BrokerVerifier", "DealAgent" | {who: "owner", role: .}]' "$config/staff-grants.v1.json")"
   TF_VAR_login_policy="$(<"$config/staff-login-policy.v1.json")"
   TF_VAR_member_login_policy="$(<"$config/member-login-policy.v1.json")"
-  TF_VAR_principal_policy="$(<"$config/workload-principal-policy.v1.json")"
   TF_VAR_principal_kind_action="$(<"$identity/infra/zitadel/actions/principal-kind.js")"
 }
 passed=(--env PG_CONN_STR)
@@ -195,7 +197,6 @@ sudo chmod -R a+r "$RUN/results"
 result() { jq -er ".$1" "$RUN/results/results.json"; }
 link() { jq -er ".$1" "$RUN/results/member_link.json"; }
 PROJECT_ID="$(result project_id)"
-OWNER_SUBJECT="$(result owner_subject)"
 STAFF_ORG_ID="$(result staff_org_id)"
 MEMBER_ORG_ID="$(result member_org_id)"
 MEMBER_API_AUDIENCE="$(result member_api_audience)"
@@ -204,14 +205,17 @@ GONGZZANG_AUDIENCE="$(result gongzzang_app_audience)"
 CONSOLE_CLIENT_ID="$(result dawneer_client_id)"
 CONSOLE_CLIENT_SECRET="$(result dawneer_client_secret)"
 GONGZZANG_CLIENT_ID="$(result gongzzang_client_id)"
+GONGZZANG_CLIENT_SECRET="$(result gongzzang_client_secret)"
 MEMBER_LINK_TOKEN="$(link token)"
 MEMBER_IMPORT_TOKEN="$(jq -er .token "$RUN/results/member_import.json")"
 SIGN_IN_TOKEN="$(link sign_in_token)"
 SIGN_IN_CLIENTS="$(link sign_in_clients)"
+SIGN_IN_USER="$(link sign_in_user)"
+HOSTED_SIGN_IN_KEY="$(link hosted_sign_in_key)"
 SYNTHETIC="$(link synthetic)"
 STAFF_RIGHTS="$(<"$RUN/results/staff_rights.json")"
-export PROJECT_ID OWNER_SUBJECT STAFF_ORG_ID MEMBER_ORG_ID MEMBER_API_AUDIENCE LISTING_API_AUDIENCE GONGZZANG_AUDIENCE \
-  CONSOLE_CLIENT_ID CONSOLE_CLIENT_SECRET GONGZZANG_CLIENT_ID MEMBER_IMPORT_TOKEN MEMBER_LINK_TOKEN SIGN_IN_TOKEN SIGN_IN_CLIENTS SYNTHETIC STAFF_RIGHTS
+export PROJECT_ID STAFF_ORG_ID MEMBER_ORG_ID MEMBER_API_AUDIENCE LISTING_API_AUDIENCE GONGZZANG_AUDIENCE \
+  CONSOLE_CLIENT_ID CONSOLE_CLIENT_SECRET GONGZZANG_CLIENT_ID GONGZZANG_CLIENT_SECRET MEMBER_IMPORT_TOKEN MEMBER_LINK_TOKEN SIGN_IN_TOKEN SIGN_IN_CLIENTS SIGN_IN_USER HOSTED_SIGN_IN_KEY SYNTHETIC STAFF_RIGHTS
 
 echo "== services"
 MEMBER_LOGIN="$(contract .identity.synthetic_members.load.username_prefix)1"; export MEMBER_LOGIN
@@ -223,7 +227,7 @@ PHOTO_MAX_BYTES="$(uploads max_bytes)"
 PHOTOS_A_DAY="$(uploads per_member_per_day)"
 export PHOTO_MAX_BYTES PHOTOS_A_DAY
 sql "$DB_ADMIN" foundation --set subject="$subject" --set photos_a_day="$PHOTOS_A_DAY" <"$here/seed.sql"
-compose up --detach --wait login {identity-api,foundation-api,console}{,-2} member-api listing-api gongzzang-web launcher
+compose up --detach --wait login {foundation-api,console}{,-2} member-api listing-api gongzzang-web launcher
 while read -r host path; do
   at "$host" "$path" --output /dev/null --retry 30 --retry-delay 2 --retry-all-errors
   echo "up: https://$host$path"
@@ -339,15 +343,21 @@ SELECT draft_id, revision, 'approved', 'e2e' FROM member.consent_terms_draft WHE
 INSERT INTO member.consent_terms (terms_id, kind, effective_from, body)
 SELECT terms_id, kind, effective_from, body FROM member.consent_terms_draft WHERE written_by = 'e2e';
 SQL
+steps() {
+  local load
+  load="$(jq -cn --arg site "https://$WEB_HOST" --arg member "$2" \
+    '{site: $site, members: [$member], password: env.PASSWORD}')"
+  MEMBER_STEPS="$1" GONGZZANG_LOAD="$load" once member-steps | jq -e '.metrics.step_ok.values.rate == 1'
+}
 # Another load member than the browsers': the member service makes one at its first look.
-GONGZZANG_LOAD="$(jq -cn --arg site "https://$WEB_HOST" --arg member "${MEMBER_LOGIN%1}2" \
-  '{site: $site, members: [$member], password: env.PASSWORD}')"; export GONGZZANG_LOAD
-once member-steps | jq -e '.metrics.step_ok.values.rate == 1'
+steps gongzzang_walk "${MEMBER_LOGIN%1}2"
+check_login="$(contract .identity.synthetic_members.check)"
+steps gongzzang_smoke "$check_login"
 echo "== staff rights"
-# Every change has its two rows and none failed, and no link's code is in a row or a log.
-staff_rows="$(old_members -d identity <<'SQL'
+# Every change has its two rows and none failed, and no link's code or staff member's name is in a row or a log.
+staff_rows="$(old_members -d foundation <<'SQL'
 SELECT string_agg(format('%s %s %s', action, result, rows), E'\n' ORDER BY action, result) FROM (
-  SELECT action, result, count(*) AS rows FROM identity.audit_event WHERE object_type = 'staff_account' GROUP BY 1, 2) told;
+  SELECT action, result, count(*) AS rows FROM audit.event WHERE source = 'identity' AND object_type = 'staff_account' GROUP BY 1, 2) told;
 SQL
 )"
 echo "$staff_rows"
@@ -355,19 +365,10 @@ for change in 'invite %s 3' 'roles %s 1' 'name %s 2' 'password_link %s 1' 'deact
   for result in requested succeeded; do grep -qxF "staff.${change/\%s/$result}" <<<"$staff_rows"; done
 done
 if grep -q failed <<<"$staff_rows"; then exit 1; fi
-told="$(old_members -d identity <<<"SELECT count(*) FROM identity.audit_event told WHERE told::text ~ 'code=|example\.test'")"
+told="$(old_members -d foundation <<<"SELECT count(*) FROM audit.event told WHERE source = 'identity' AND told::text ~ 'code=|example\.test|합성 직원|고친 이름'")"
 [[ "$told" == 0 ]]
-if compose logs identity-api identity-api-2 | grep -E 'code=|"level":"ERROR"'; then exit 1; fi
-# The audit chain takes the record when foundation-api starts and every hour: whole, and each row as it is.
-record="$(old_members -d identity <<<"SELECT md5(string_agg(concat_ws('|', event_id, action, actor_staff_id, actor_subject, object_id, before, after, reason, result, change_id), E'\n' ORDER BY event_id)) FROM identity.audit_event")"
-compose restart foundation-api foundation-api-2
+if compose logs foundation-api foundation-api-2 | grep -E 'code=|"level":"ERROR"'; then exit 1; fi
 soon() { for _ in {1..45}; do if "$@"; then return; fi; sleep 2; done; return 1; }
-chained() {
-  local rows
-  rows="$(old_members -d foundation <<<"SELECT md5(string_agg(concat_ws('|', event_id, action, actor_staff_id, actor_subject, object_id, before, after, reason, result, change_id), E'\n' ORDER BY event_id)) FROM audit.event WHERE source = 'identity'")"
-  [[ "$rows" == "$record" ]]
-}
-soon chained
 # The members' passwords are looked at a minute after the member service starts, and what the login server answers is read.
 looked() { compose logs member-api | grep "message\":\"members' passwords held against the audit"; }
 soon looked
@@ -401,6 +402,21 @@ compose stop --timeout 30 zitadel; soon unwell
 compose restart --timeout 30 login; soon unwell
 compose start zitadel; soon well
 
+echo "== a password the member service does not hear of is not looked at"
+# The code of Zitadel's refusal of the staff owner's own, or that it was right.
+typed() {
+  jq -cn '{checks: {user: {loginName: env.STAFF_LOGIN}, password: {password: env.PASSWORD}}}' |
+    at "$ISSUER_HOST" /zitadel.session.v2.SessionService/CreateSession --no-fail --header "Authorization: Bearer $LOGIN_TOKEN" --json @- | jq -r 'if .sessionToken then "right" else .code end'
+}
+right() { local code; code="$(typed)"; [[ "$code" == right ]]; }
+soon right
+compose pause member-api
+SECONDS=0; refused="$(typed)"; echo "$refused after $SECONDS s"
+# Answered by no copy in time, or by the forwarder that no copy answered.
+[[ "$refused" =~ ^(unknown|failed_precondition)$ ]]
+((SECONDS <= 5))
+compose unpause member-api; soon right
+
 # asset <key> <the words its counts follow in its log> [flags...]: a daily asset as Dagster runs it, and those counts.
 asset() {
   once asset --select "key:\"$1\"" "${@:3}" >"$RUN/asset.log" 2>&1 || { cat "$RUN/asset.log" >&2; return 1; }
@@ -426,6 +442,8 @@ standing() {
   local counts status
   tax_office_says "$1"
   counts="$(asset members/standing "member standing")"
+  counts+="$(asset listings/wind_up "listing wind-up")"
+  counts="$(jq -cs add <<<"$counts")"
   status="$(compose exec -T db psql --no-psqlrc --set ON_ERROR_STOP=1 -At -U "$DB_ADMIN" -d foundation -c 'SELECT publication FROM listing.listing')"
   status+=" $(at "$API_HOST" /v1/listings | jq '.items | length')"
   echo "the tax office says '$1': $counts, the listing is $status seen"
@@ -433,8 +451,8 @@ standing() {
 }
 standing "" '.businesses_asked == 1 and .businesses_unknown == 1 and .business_ended == 0' "published 1"
 standing 02 '.businesses_paused == 1 and .business_ended == 0' "published 0"
-standing 01 '.businesses_changed == 1 and .listings_closed == 0' "published 1"
-standing 03 '.business_ended == 1 and .listings_closed == 1' "closed 0"
+standing 01 '.businesses_changed == 1 and .closed == 0' "published 1"
+standing 03 '.business_ended == 1 and .closed == 1' "closed 0"
 
 echo "== a leaving"
 # The seller, who wrote to them and the two old members leave by their own screens. Three of them ask not to wait, and the
@@ -530,7 +548,7 @@ none "still there when every period is over" "$left"
 found="$(files)"
 none "files of theirs" "$(grep -E "$gone|$waits|$photo" <<<"$found" || true)"
 # Nor does a row of any store or a service's log say in plain words who they were or what they wrote.
-words='길동|길순|010-?0000-?000|old[.](member|unconfirmed)@|synthetic-ci|끊긴 사이|끊긴 동안|흐름 시험 매물|합성 (물음|욕설|덧붙임|정문|대답|되물음|주고받기|답장|상호|해제)'
+words='(Staff|E2e)-[0-9a-f]{20,}!|길동|길순|010-?0000-?000|old[.](member|unconfirmed)@|synthetic-ci|끊긴 사이|끊긴 동안|흐름 시험 매물|합성 (물음|욕설|덧붙임|정문|대답|되물음|주고받기|답장|상호|해제)'
 for database in foundation "$GONGZZANG_DB" identity zitadel; do
   told="$(old_members -d "$database" --set words="$words" <<'SQL'
 SELECT format('SELECT %L, count(*) FROM %s told WHERE told::text ~ %L HAVING count(*) > 0', oid::regclass, oid::regclass, :'words')
@@ -540,6 +558,9 @@ SQL
   none "$database says it in" "$told"
 done
 compose logs --no-color >"$RUN/services.log"
+echo "what hearing of the login server's pages takes, in ms:"
+sed -n '/hosted-sign-in/s/.*"ms":\([0-9]*\).*/\1/p' "$RUN/services.log" |
+  jq -sc 'sort | {calls: length, half: .[length / 2 | floor], most: .[length * 0.95 | floor]}'
 none "logged" "$(grep -aE "$words" "$RUN/services.log" | cut -c1-300 || true)"
 
 echo "== the lanes"

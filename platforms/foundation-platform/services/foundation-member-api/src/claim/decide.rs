@@ -17,6 +17,7 @@ use std::time::Duration;
 
 use catalog_application::verify_real_estate_broker::VerifyRealEstateBroker;
 use chrono::{NaiveDate, Utc};
+use service_shell::commit;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
@@ -37,6 +38,7 @@ use crate::{
     nts::{self, BusinessRegistry, Registered},
     organization::{self, is_corporation, is_head_office, Kind},
     place,
+    tell::News,
     vault::Vault,
     AppState, Queries,
 };
@@ -57,7 +59,8 @@ pub struct Decider {
     /// Says which 시군구 an address is in; none without the data API's URL, and a claim with a broker's sign waits for the
     /// lane.
     pub addresses: Option<Arc<AddressBook>>,
-    /// The claims found to wait for the lane: they are not looked at again before it placed them.
+    /// The claims found to wait for the lane: they are not looked at again before it placed them, and each pass forgets
+    /// those that wait no more.
     pub for_the_lane: Arc<Mutex<BTreeSet<Uuid>>>,
 }
 
@@ -181,7 +184,7 @@ impl Decider {
             let to = Move::Wait(WaitReason::TaxOfficeSilent);
             let moved =
                 store::decide(&mut tx, claim_id, to, &Basis::default(), By::Service).await?;
-            tx.commit().await?;
+            commit(tx).await?;
             left += usize::from(moved);
         }
         Ok(left)
@@ -196,7 +199,7 @@ impl Decider {
         let mut decided = refused + self.leave_the_silent_to_staff().await?;
         let ready = {
             let mut tx = self.pool.acquire().await?;
-            let for_the_lane: Vec<Uuid> = {
+            let known: Vec<Uuid> = {
                 let known = self.for_the_lane.lock();
                 known
                     .unwrap_or_else(PoisonError::into_inner)
@@ -204,6 +207,11 @@ impl Decider {
                     .copied()
                     .collect()
             };
+            let for_the_lane = store::not_placed(&mut tx, &known).await?;
+            self.for_the_lane
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .retain(|claim_id| for_the_lane.contains(claim_id));
             let mut ready = store::undecided(&mut tx, &for_the_lane).await?;
             ready.extend(store::listed(&mut tx, self.queries.claim_roster_days).await?);
             ready
@@ -300,7 +308,7 @@ impl Decider {
             review(&mut tx, organization_id, &earlier, &asked).await?;
         }
         store::tell_decided(&mut tx, (claim.claim_id, claim.member_id), to, "nts").await?;
-        tx.commit().await?;
+        commit(tx).await?;
         Ok(true)
     }
 
@@ -317,7 +325,7 @@ impl Decider {
         if refused {
             store::tell_decided(&mut tx, (claim.claim_id, claim.member_id), to, "nts").await?;
         }
-        tx.commit().await?;
+        commit(tx).await?;
         Ok(refused)
     }
 
@@ -824,14 +832,10 @@ pub(super) async fn admit(
             } else {
                 "staff"
             };
-            store::tell(
-                tx,
-                *member_id,
-                "business_taken_over",
-                ("business", organization_id),
-                Some(serde_json::json!({ "verified_by": verified_by })),
-            )
-            .await?;
+            let detail = Some(serde_json::json!({ "verified_by": verified_by }));
+            News::BusinessTakenOver
+                .tell(tx, *member_id, organization_id, detail)
+                .await?;
         }
     }
     Ok(Ok(organization_id))

@@ -7,8 +7,11 @@
 use anyhow::Context as _;
 use chrono::NaiveDate;
 use serde::Deserialize;
+use service_shell::commit;
 use sqlx::{Acquire, PgConnection, Postgres};
 use uuid::Uuid;
+
+use crate::tell::News;
 
 /// The listings' contract, whose days a request is asked by too.
 const CONTRACT: &str = include_str!("../../../../config/listing.contract.json");
@@ -46,15 +49,14 @@ pub async fn ask(
     validity: &Validity,
 ) -> sqlx::Result<u64> {
     let mut tx = store.begin().await?;
-    let asked = sqlx::query(
+    let asked = sqlx::query(&format!(
         "WITH due AS (UPDATE member.deal_request r SET asked_at = now() FROM member.acting_member m \
              WHERE m.member_id = r.member_id AND r.side = 'buy' AND r.status IN ('received', 'working') \
                AND r.asked_at IS NULL AND r.confirmed_on + $1::int <= listing.today() \
                AND NOT EXISTS (SELECT FROM member.deal_again a WHERE a.request_id = r.request_id) \
-             RETURNING r.request_id, r.member_id) \
-         INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id) \
-         SELECT gen_random_uuid(), member_id, 'deal_still_looking', 'deal_request', request_id::text FROM due",
-    )
+             RETURNING r.request_id, r.member_id) {}",
+        News::DealStillLooking.sql("SELECT NULL, member_id, request_id, NULL FROM due")
+    ))
     .bind(validity.ask_again_days)
     .execute(&mut *tx)
     .await?
@@ -69,7 +71,7 @@ pub async fn ask(
     .bind(validity.lapses_after_days)
     .execute(&mut *tx)
     .await?;
-    tx.commit().await?;
+    commit(tx).await?;
     Ok(asked)
 }
 

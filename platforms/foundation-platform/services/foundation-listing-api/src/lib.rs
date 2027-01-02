@@ -6,9 +6,9 @@
 //! one row a listing says what it is now, and whether it is seen is asked of the member service's own views each time
 //! ([`visible`]).
 
-use std::{str::FromStr as _, sync::Arc, time::Duration};
+use std::{sync::Arc, time::Duration};
 
-use anyhow::{anyhow, Context as _};
+use anyhow::anyhow;
 use foundation_identity_token::IdentityTokenVerifier;
 use foundation_shared_kernel::{
     industry_codes::{industry_codes, IndustryCodes},
@@ -16,10 +16,7 @@ use foundation_shared_kernel::{
     settings::{names, non_blank},
 };
 use service_shell::{Identities, Problem, RoleToken};
-use sqlx::{
-    postgres::{PgConnectOptions, PgPoolOptions},
-    PgPool,
-};
+use sqlx::PgPool;
 
 pub mod audit;
 mod charge;
@@ -52,6 +49,9 @@ use list::filter::Properties;
 use members::{MemberService, StoredMembers};
 use photo::Photos;
 use place::Places;
+
+/// What this service says of itself: whom it calls.
+pub(crate) const SERVICE: &str = include_str!("../service.json");
 
 /// What a handler answers, or the refusal.
 type Answer<T> = Result<T, Problem>;
@@ -155,6 +155,11 @@ fn identities(settings: &ListingApiSettings, pool: &PgPool) -> anyhow::Result<Id
         member_tokens: Some(Arc::new(verifier(&settings.oidc_audience)?)),
         staff_tokens: Some(Arc::new(verifier(&settings.staff_audience)?)),
         members: Some(Arc::new(StoredMembers(pool.clone()))),
+        looks: Some(Arc::new(audit::looks(pool.clone()))),
+        answers: Some(service_shell::Answers {
+            store: pool.clone(),
+            seal: None,
+        }),
         ..Identities::default()
     })
 }
@@ -206,23 +211,13 @@ async fn photos(settings: &ListingApiSettings) -> Option<Arc<Photos>> {
 /// The longest the service waits for its first look at the listings' land: ECS gives a new task 75 seconds to be healthy
 /// (`startPeriod` and four checks 15 seconds apart), and the task before answers until then.
 const FIRST_ROUND: Duration = Duration::from_secs(45);
-/// The statements a connection keeps prepared, each in the store's memory, and each way to filter a list is another: a
-/// busy connection held 42 MB with the 100 sqlx keeps, and holds 26 MB with these at the same cost a request.
-const STATEMENTS: usize = 40;
 
 /// Serves until a stop signal.
 ///
 /// # Errors
 /// The store does not connect, a setting is no address the service may call, or the server fails.
 pub async fn serve(settings: &ListingApiSettings) -> anyhow::Result<()> {
-    let store = PgConnectOptions::from_str(&settings.database_url)
-        .context("the listing store's address does not read")?
-        .statement_cache_capacity(STATEMENTS);
-    let pool = PgPoolOptions::new()
-        .max_connections(settings.db_max_connections)
-        .connect_with(store)
-        .await
-        .context("the listing store does not connect")?;
+    let pool = service_shell::store(&settings.database_url, settings.db_max_connections).await?;
     let state = AppState {
         contract: Arc::new(Contract::load()?),
         industries: Arc::new(industry_codes()?),

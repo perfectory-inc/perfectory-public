@@ -16,11 +16,12 @@ use foundation_shared_kernel::{panics::in_background, settings::non_blank};
 use roster::PgRealEstateBrokerRoster;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use service_shell::audit::{record, By, Event};
 use service_shell::{
-    Caller, Identities, Json, MemberEvenSuspended, Problem, Services, SignedIn, Standing,
+    audit::{record, By, Event},
+    commit, commit_so_far,
 };
-use sqlx::{postgres::PgPoolOptions, PgConnection, PgPool};
+use service_shell::{Answers, Caller, Identities, Joined, Json, Problem, Services, SignedIn};
+use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 mod access;
@@ -36,6 +37,7 @@ pub mod deal;
 pub mod document;
 pub mod email;
 pub mod erasure;
+pub mod hosted_sign_in;
 pub mod identity;
 pub mod import;
 pub mod import_businesses;
@@ -60,9 +62,11 @@ pub mod roster;
 mod routes;
 pub mod sign_in;
 pub mod staff;
+pub mod staff_waiting;
 pub mod standing;
 pub mod suspension;
 pub mod synthetic;
+mod tell;
 pub mod vault;
 pub mod zitadel;
 
@@ -70,9 +74,13 @@ pub use consent::{invalid, Consented, Decided, Decision, Drafted, NewConsent, Te
 use identity::{SealedRecord, VerifiedPerson};
 pub use inbox::{tell_listing_news, UNREAD_COUNT_CAP};
 pub use routes::{openapi_document, router, StoredMembers, GONGZZANG, LISTING};
+use staff::StaffLooks;
 use vault::Vault;
 
 pub use refusal::Reason;
+
+/// What this service says of itself: whom it calls.
+pub(crate) const SERVICE: &str = include_str!("../service.json");
 
 /// What a handler answers: JSON, or the refusal.
 type Answer<T = Json<Value>> = Result<T, Problem>;
@@ -101,11 +109,6 @@ pub struct Queries {
     me: String,
     /// The contract's target kinds (`Interest.target_kind`), what an interest or a notification is about.
     target_kinds: Vec<String>,
-    /// The contract's notification kinds (`Notification.kind`).
-    notification_kinds: Vec<String>,
-    /// The contacts a recipient may see: of the members whose current row for the current third-party terms
-    /// version, which lists the recipient, is a consent.
-    recipient_contacts: String,
     /// The kinds each action asks (`x-member.consents`).
     consent_actions: std::collections::BTreeMap<String, consent::Action>,
     /// The refused claims and joins a member may have in a day (`x-member.claims.failures_per_day`).
@@ -129,6 +132,12 @@ pub struct Queries {
     business_documents_per_day: i64,
     /// The pages a document may have (`x-member.business_documents.pages`).
     pub document_pages: usize,
+    /// What a paper may be (`x-member.paper_upload`).
+    pub paper_upload: papers::Takes,
+    /// What a photo of a conversation may be (`x-member.photo_upload`).
+    photo_upload: papers::Takes,
+    /// The largest mail to the inquiry address opened here (`x-member.inquiry_mail.max_bytes`).
+    inquiry_max_bytes: u64,
     /// The pages read in a day (`x-member.papers`).
     pub days_reading: document::read::DaysReading,
     /// How often staff have one paper read again in a day (`x-member.papers.read_again_per_paper`).
@@ -141,6 +150,8 @@ pub struct Queries {
     broker_office_open: String,
     /// The words of a broker office's 주업태·주종목 (`x-member.broker_office.sector_words`).
     broker_sector_words: Vec<String>,
+    /// The lists of what waits for staff, and the roles that open each.
+    staff_queues: Vec<(staff_waiting::StaffQueue, Vec<String>)>,
 }
 
 /// The values of the enum at `pointer` in `schema`.
@@ -188,18 +199,8 @@ impl Queries {
             after_leave_days: erasure::after_leave_days()?,
             me: format!(
                 "SELECT jsonb_build_object('member_id', m.member_id, 'kind', m.kind, 'joined_at', m.recorded_at, \
-                 'contact', (SELECT jsonb_build_object({contact}) FROM member.contact_current c WHERE c.contact_id = m.contact_id)) \
+                 'contact', (SELECT jsonb_build_object({contact}) FROM member.contact c WHERE c.contact_id = m.contact_id)) \
                  FROM member.member m WHERE m.zitadel_sub = $1 AND m.version IS NOT NULL AND m.left_at IS NULL"
-            ),
-            recipient_contacts: format!(
-                "SELECT jsonb_build_object({contact}) \
-                 FROM member.consent_terms_current t \
-                 JOIN member.consent_answer g ON g.terms_id = t.terms_id AND g.given \
-                 JOIN member.member_current v ON v.member_id = g.member_id AND v.left_at IS NULL \
-                 JOIN member.contact_current c ON c.contact_id = v.contact_id \
-                 WHERE g.member_id <> member.canary_id() \
-                 AND NOT EXISTS (SELECT FROM member.synthetic_member s WHERE s.member_id = g.member_id) AND t.kind = 'third_party' AND t.body->'recipients' @> jsonb_build_array(jsonb_build_object('recipient_id', $1::text)) \
-                 ORDER BY g.member_id"
             ),
             claim_failures_per_day: positive(schema, "/x-member/claims/failures_per_day")?,
             claim_roster_days: i32::try_from(positive(schema, "/x-member/claims/roster_days")?)?,
@@ -215,6 +216,9 @@ impl Queries {
                 as f32,
             business_documents_per_day: positive(schema, "/x-member/business_documents/per_day")?,
             document_pages: positive(schema, "/x-member/business_documents/pages")?.try_into()?,
+            paper_upload: papers::Takes::of(schema, "paper_upload")?,
+            photo_upload: papers::Takes::of(schema, "photo_upload")?,
+            inquiry_max_bytes: positive(schema, "/x-member/inquiry_mail/max_bytes")?.try_into()?,
             days_reading: document::read::DaysReading {
                 all: positive(schema, "/x-member/papers/read_pages_per_day")?,
                 each: positive(schema, "/x-member/papers/read_pages_per_member")?,
@@ -229,8 +233,8 @@ impl Queries {
                 .context("config/member.contract.json has no x-member.broker_office.open_status_name")?
                 .to_owned(),
             target_kinds: enumerated(schema, "/$defs/Interest/properties/target_kind/enum")?,
-            notification_kinds: enumerated(schema, "/$defs/Notification/properties/kind/enum")?,
             consent_actions: consent::actions(schema)?,
+            staff_queues: staff_waiting::queues(schema)?,
         })
     }
 
@@ -257,51 +261,8 @@ impl Queries {
             .map_err(PersonalReadError::Vault)?;
         let mut tx = pool.begin().await.map_err(PersonalReadError::Audit)?;
         audit_contact(&mut tx, &member, "member.read").await?;
-        tx.commit().await.map_err(PersonalReadError::Audit)?;
+        commit_so_far(tx).await.map_err(PersonalReadError::Audit)?;
         Ok(Some(member))
-    }
-
-    /// The contacts the recipient `recipient_id` may see: none unless the current third-party
-    /// terms version lists it. A non-empty answer is audited as one `customer.read` event, actor the recipient,
-    /// naming every member it holds, before it is given.
-    ///
-    /// # Errors
-    /// The store cannot be read, a contact cannot be opened, or the audit event cannot be written.
-    pub async fn recipient_contacts(
-        &self,
-        pool: &PgPool,
-        vault: &dyn Vault,
-        recipient_id: &str,
-    ) -> Result<Vec<Value>, PersonalReadError> {
-        let mut contacts: Vec<Value> = sqlx::query_scalar(&self.recipient_contacts)
-            .bind(recipient_id)
-            .fetch_all(pool)
-            .await
-            .map_err(PersonalReadError::Store)?;
-        if contacts.is_empty() {
-            return Ok(contacts);
-        }
-        for contact in &mut contacts {
-            open_contact(vault, contact)
-                .await
-                .map_err(PersonalReadError::Vault)?;
-        }
-        let members: Vec<&Value> = contacts
-            .iter()
-            .map(|contact| &contact["member_id"])
-            .collect();
-        let mut tx = pool.begin().await.map_err(PersonalReadError::Audit)?;
-        audit(
-            &mut tx,
-            "customer.read",
-            &format!("recipient:{recipient_id}"),
-            recipient_id,
-            &json!({ "attributes": ["contact"], "member_ids": members }),
-        )
-        .await
-        .map_err(PersonalReadError::Audit)?;
-        tx.commit().await.map_err(PersonalReadError::Audit)?;
-        Ok(contacts)
     }
 
     /// The member `zitadel_sub`, their contact still sealed.
@@ -417,7 +378,7 @@ impl Queries {
             return Ok(None);
         };
         audit_contact(&mut tx, &member, "member.create").await?;
-        tx.commit().await.map_err(PersonalReadError::Audit)?;
+        commit(tx).await.map_err(PersonalReadError::Audit)?;
         open_contact(vault, &mut member["contact"])
             .await
             .map_err(PersonalReadError::Vault)?;
@@ -440,8 +401,7 @@ impl Queries {
     ) -> Result<SignUp, PersonalReadError> {
         // The sign-in of a member who left stays until the erasure run deletes it, and is no member's till then.
         let left: Option<bool> = sqlx::query_scalar(
-            "SELECT c.left_at IS NOT NULL FROM member.member m \
-             JOIN member.member_current c USING (member_id) WHERE m.zitadel_sub = $1",
+            "SELECT left_at IS NOT NULL FROM member.member WHERE zitadel_sub = $1 AND version IS NOT NULL",
         )
         .bind(zitadel_sub)
         .fetch_optional(pool)
@@ -479,7 +439,7 @@ impl Queries {
                 )
                 .await
                 .map_err(PersonalReadError::Audit)?;
-                tx.commit().await.map_err(PersonalReadError::Audit)?;
+                commit(tx).await.map_err(PersonalReadError::Audit)?;
                 Ok(SignUp::Linked)
             }
             None => Ok(self
@@ -501,7 +461,7 @@ impl Queries {
 pub enum Proof<'a> {
     /// The HMAC of the person's CI, and what their identity verification gave of them.
     Verified(&'a [u8], &'a VerifiedPerson),
-    /// A synthetic member's kind (`load` or `temporary`, contract `identity.synthetic_members`).
+    /// A synthetic member's kind (`load`, `temporary` or `check`, contract `identity.synthetic_members`).
     Synthetic(&'a str),
 }
 
@@ -599,11 +559,9 @@ async fn audit(
     object_id: &str,
     after: &Value,
 ) -> Result<(), sqlx::Error> {
-    let by = if actor.starts_with("staff:") {
-        By::Staff(actor)
-    } else {
-        By::Caller(actor)
-    };
+    let by = actor
+        .strip_prefix("staff:")
+        .map_or(By::Caller(actor), By::Staff);
     let event = Event {
         source: "member",
         action,
@@ -693,6 +651,8 @@ pub struct AppState {
     /// The members' sign-in on the product's own screens; none without the login client's token, and those routes
     /// answer `503`.
     pub sign_in: Option<Arc<sign_in::SignIn>>,
+    /// The counting of what is typed on Zitadel's own sign-in pages; none without the key Zitadel signs its calls by.
+    pub hosted_sign_in: Option<Arc<hosted_sign_in::HostedSignIn>>,
     /// Customers' mail; none without its bucket, and the inquiry routes answer `503`.
     pub mailbox: Option<Arc<dyn inquiry::Mailbox>>,
     /// Rings the screens that are open.
@@ -720,33 +680,13 @@ impl AppState {
         (status = 200, description = "로그인 토큰이 가리키는 회원.", body = contract::Member),
     )
 )]
-async fn me(State(state): State<AppState>, caller: Caller<MemberEvenSuspended>) -> Answer {
+async fn me(State(state): State<AppState>, caller: Caller<Joined>) -> Answer {
     let vault = state.vault.as_ref();
     let member = state
         .queries
         .member(&state.pool, vault, &caller.subject)
         .await?;
     Ok(Json(member.ok_or(Reason::NotAMember)?))
-}
-
-/// 로그인한 회원의 id 와 본인인증을 가졌는지. 개인 값이 없어 감사하지 않는다. 정지된 회원과 탈퇴한 회원은 403 이다(code suspended, left). 다른 서비스의 쓰기가 작성자를 적는 데, 웹이 본인인증 없는 회원(옛 공짱에서 CI 없이 가져온 회원)에게 본인인증을 받는 데 쓴다.
-#[utoipa::path(
-    get,
-    path = "/v1/me/id",
-    operation_id = "myMemberId",
-    responses(
-        (status = 200, description = "회원 id.", body = contract::MemberRef),
-    )
-)]
-async fn me_id(State(state): State<AppState>, caller: Caller<SignedIn>) -> Answer {
-    let known = synthetic::known(&state, &caller.subject)
-        .await?
-        .ok_or(Reason::NotAMember)?;
-    if known.standing != Standing::Acting {
-        return Err(known.standing.refusal());
-    }
-    let answer = json!({ "member_id": known.member_id, "identity_verified": known.verified });
-    Ok(Json(answer))
 }
 
 /// 가입: 로그인 토큰의 사람을 본인인증(필수)으로 회원으로 만든다. 한 사람은 한 회원.
@@ -876,6 +816,13 @@ pub struct MemberApiSettings {
     /// The member apps' client ids, comma-separated: the only auth requests a sign-in finishes.
     #[arg(long = "sign-in-clients", env = "FOUNDATION_PLATFORM_MEMBER_API_SIGN_IN_CLIENTS", value_parser = non_blank, requires = "sign_in_token")]
     pub sign_in_clients: Option<String>,
+    /// The login client's own user, whose sign-ins this service counts itself.
+    #[arg(long = "sign-in-user", env = "FOUNDATION_PLATFORM_MEMBER_API_SIGN_IN_USER", value_parser = non_blank, requires = "sign_in_token")]
+    pub sign_in_user: Option<String>,
+    /// What Zitadel signs its calls by, when it tells of what is typed on its own pages; with none that route answers
+    /// `503`, and Zitadel then looks at nothing typed there.
+    #[arg(long = "hosted-sign-in-key", env = "FOUNDATION_PLATFORM_MEMBER_API_HOSTED_SIGN_IN_KEY", hide_env_values = true, value_parser = non_blank, requires = "sign_in_user")]
+    pub hosted_sign_in_key: Option<String>,
     /// Our services that call this one and the role each runs as (`{"<service>": "<role ARN>"}`): those whose
     /// `service.json` says so (`infra/aws/service-callers.tf`).
     #[arg(long = "callers", env = "FOUNDATION_PLATFORM_MEMBER_API_CALLERS", value_parser = non_blank)]
@@ -950,16 +897,54 @@ fn user_manager(settings: &MemberApiSettings) -> anyhow::Result<Option<(zitadel:
     Ok(Some((api, organization.clone())))
 }
 
+/// Zitadel as the login client of the settings reaches it: none without its token.
+///
+/// # Errors
+/// The issuer has no host, or the HTTP client cannot be built.
+fn login_client(settings: &MemberApiSettings) -> anyhow::Result<Option<sign_in::ZitadelDirectory>> {
+    let (Some(token), Some(url)) = (&settings.sign_in_token, &settings.zitadel_url) else {
+        return Ok(None);
+    };
+    let issuer_host = reqwest::Url::parse(&settings.oidc_issuer)
+        .ok()
+        .and_then(|issuer| issuer.host_str().map(str::to_owned))
+        .context("the issuer names no host")?;
+    let api = zitadel::Api::new(url.clone(), issuer_host, token.clone())?;
+    Ok(Some(sign_in::ZitadelDirectory::new(api)))
+}
+
+/// The counting of what is typed on Zitadel's own pages: none without the key its calls are signed by.
+///
+/// # Errors
+/// As [`login_client`].
+fn hosted_sign_in(
+    settings: &MemberApiSettings,
+    pool: &PgPool,
+) -> anyhow::Result<Option<Arc<hosted_sign_in::HostedSignIn>>> {
+    let (Some(key), Some(ours), Some(directory)) = (
+        &settings.hosted_sign_in_key,
+        &settings.sign_in_user,
+        login_client(settings)?,
+    ) else {
+        return Ok(None);
+    };
+    Ok(Some(Arc::new(hosted_sign_in::HostedSignIn::new(
+        directory,
+        pool.clone(),
+        key,
+        ours.clone(),
+    ))))
+}
+
 /// The members' sign-in the settings name: none without the login client's token.
 ///
 /// # Errors
-/// The token comes without the Zitadel URL's organization or the member apps, the issuer has no host, or the HTTP
-/// client cannot be built.
+/// The token comes without the Zitadel URL's organization or the member apps, or as [`login_client`].
 fn members_sign_in(
     settings: &MemberApiSettings,
     emails: email::StoredEmails,
 ) -> anyhow::Result<Option<Arc<sign_in::SignIn>>> {
-    let (Some(token), Some(url)) = (&settings.sign_in_token, &settings.zitadel_url) else {
+    let Some(directory) = login_client(settings)? else {
         return Ok(None);
     };
     let organization = settings
@@ -970,14 +955,9 @@ fn members_sign_in(
     if clients.is_empty() {
         bail!("the sign-in needs the member apps' client ids");
     }
-    let issuer_host = reqwest::Url::parse(&settings.oidc_issuer)
-        .ok()
-        .and_then(|issuer| issuer.host_str().map(str::to_owned))
-        .context("the issuer names no host")?;
-    let api = zitadel::Api::new(url.clone(), issuer_host, token.clone())?;
     let (records, vault) = (Arc::new(emails.pool.clone()), emails.vault.clone());
     Ok(Some(Arc::new(sign_in::SignIn::new(
-        Arc::new(sign_in::ZitadelDirectory::new(api)),
+        Arc::new(directory),
         Arc::new(emails),
         records,
         vault,
@@ -994,7 +974,11 @@ const AUDIENCE: &str = "member-api";
 ///
 /// # Errors
 /// A verifier cannot be built, or the callers' roles do not read.
-fn identities(settings: &MemberApiSettings, pool: &PgPool) -> anyhow::Result<Identities> {
+fn identities(
+    settings: &MemberApiSettings,
+    pool: &PgPool,
+    vault: Arc<dyn Vault>,
+) -> anyhow::Result<Identities> {
     let verifier = |issuer: &str, audience: &str| {
         IdentityTokenVerifier::new(
             issuer,
@@ -1020,6 +1004,11 @@ fn identities(settings: &MemberApiSettings, pool: &PgPool) -> anyhow::Result<Ide
             ]
             .into(),
         })),
+        looks: Some(Arc::new(StaffLooks::of(pool.clone()))),
+        answers: Some(Answers {
+            store: pool.clone(),
+            seal: Some(Arc::new(vault::SealedAnswers(vault))),
+        }),
     })
 }
 
@@ -1029,15 +1018,10 @@ fn identities(settings: &MemberApiSettings, pool: &PgPool) -> anyhow::Result<Ide
 /// The store does not connect, the issuer is not a URL the platform may call, the address does not
 /// parse or bind, or the server fails.
 pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
-    let pool = PgPoolOptions::new()
-        // The platform instance's one connection budget (aws-platform.contract.json database.connection_budget).
-        .max_connections(4)
-        .connect(&settings.database_url)
-        .await
-        .context("the member store does not connect")?;
+    // The platform instance's one connection budget (aws-platform.contract.json database.connection_budget).
+    let pool = service_shell::store(&settings.database_url, 4).await?;
     let queries = Arc::new(Queries::from_contract(&schema()?)?);
     let confidence_floor = queries.certificate_confidence_floor;
-    let identities = identities(settings, &pool)?;
     let vault: Arc<dyn Vault> = Arc::new(
         vault::KmsVault::new(
             settings.contact_key.clone(),
@@ -1046,6 +1030,7 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
         )
         .await?,
     );
+    let identities = identities(settings, &pool, vault.clone())?;
     canary::make(&pool, &*vault).await?;
     let logins = user_manager(settings)?.map(|(api, organization)| -> Arc<dyn link::Logins> {
         Arc::new(link::ZitadelLogins::new(api, organization))
@@ -1072,6 +1057,7 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
         vault: vault.clone(),
     };
     let sign_in = members_sign_in(settings, emails)?;
+    let hosted_sign_in = hosted_sign_in(settings, &pool)?;
     in_background(inbox::follow_listing_news(pool.clone()));
     in_background(deal::follow_agreements(pool.clone()));
     in_background(conversation::visit::follow(pool.clone()));
@@ -1115,6 +1101,7 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
         addresses,
         synthetic: Arc::new(synthetic::kinds(settings.synthetic.as_deref())?),
         sign_in,
+        hosted_sign_in,
         mailbox: inquiry::mailbox(settings.inquiries.as_deref()).await?,
         live: live::Bell::default(),
     };

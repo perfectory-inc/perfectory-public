@@ -1,50 +1,89 @@
-//! Catalog HTTP handler.
-pub mod map_edits;
-use catalog_domain::CatalogError;
+//! The map edits, and the catalog's document.
+//!
+//! The document carries more than these routes: the edge serves parcels, buildings and tiles as files this platform
+//! writes, and their shapes are published here for whoever reads them.
 
-use super::ApiError;
+use std::time::Duration;
 
-impl From<CatalogError> for ApiError {
-    fn from(err: CatalogError) -> Self {
-        match err {
-            CatalogError::ParcelNotFound(id) => Self::NotFound(id),
-            CatalogError::ParcelPnuConflict(conflict)
-            | CatalogError::FileAssetObjectKeyConflict(conflict) => Self::Conflict(conflict),
-            CatalogError::VectorTileServingStateConflict {
-                unit_key,
-                expected,
-                current,
-            } => Self::Conflict(format!(
-                "vector tile serving state mismatch for {unit_key}: expected {expected}, current {current}"
-            )),
-            // 409 for both, following the status Stripe serves `idempotency_key_in_use` and the IETF
-            // Idempotency-Key draft serves a concurrent retry on. 422 would arguably fit the reuse
-            // case, but `ApiError` has no 422 and inventing one for a route that does not exist yet
-            // would be shaping transport for an unwritten caller.
-            CatalogError::MutationIdempotencyKeyReused {
-                idempotency_key,
-                command_kind,
-            } => Self::Conflict(format!(
-                "idempotency key {idempotency_key} was already used by {command_kind} for a different request; use a new key"
-            )),
-            CatalogError::MutationContended { idempotency_key } => Self::Conflict(format!(
-                "idempotency key {idempotency_key} is in use by another request; retry with the same key"
-            )),
-            CatalogError::MutationFingerprintVersionChanged {
-                idempotency_key,
-                recorded,
-                current,
-            } => Self::Conflict(format!(
-                "idempotency key {idempotency_key} was recorded under request fingerprint {recorded}; this deployment computes {current}, so the two cannot be compared. Use a new key."
-            )),
-            CatalogError::InvalidPnu(e) => Self::BadRequest(e.to_string()),
-            CatalogError::InvalidVectorTileRuntimeManifest(msg) => Self::BadRequest(msg),
-            CatalogError::Infrastructure(msg) => Self::Internal(msg),
-        }
-    }
+use axum::extract::State;
+use foundation_contracts::catalog::{
+    BuildingResponse, IndustrialComplexDevelopmentStageValue, IndustrialComplexKindValue,
+    IndustrialComplexLotSalesStatusValue, ParcelCharacteristicResponse, ParcelForestLedgerResponse,
+    ParcelLandRightResponse, ParcelPriceResponse, ParcelResponse, ParcelTransferEventResponse,
+    ParcelYearPriceResponse, ParcelZoningResponse, UnitOfficialPriceResponse, UnitResponse,
+    VectorTilePublicationUnitResponse, VectorTileRuntimeLayerResponse,
+    VectorTileRuntimeLineageResponse, VectorTileRuntimeManifestResponse,
+    VectorTileRuntimeSourceResponse, VectorTileStaticPmtilesResponse,
+};
+use service_shell::{routes, Api, At, Json};
+use utoipa::OpenApi;
+
+use super::door;
+use crate::state::AppState;
+
+mod map_edits;
+
+/// A map edit waits on the edit store, which is given ten seconds and two to be reached.
+const ASKS_THE_EDIT_STORE: Duration = Duration::from_secs(15);
+
+pub(super) fn api() -> Api<AppState> {
+    Api::new()
+        .route(door::any_staff(), routes!(pipeline_graph))
+        .route_within(
+            ASKS_THE_EDIT_STORE,
+            door::map_edit(),
+            routes!(map_edits::append_map_edit),
+        )
 }
 
-#[cfg(test)]
-#[allow(clippy::expect_used, clippy::unwrap_used)]
-#[path = "catalog_tests.rs"]
-mod tests;
+/// What no route names, so that a consumer generates it from this document.
+#[derive(OpenApi)]
+#[openapi(
+    info(
+        title = "Foundation Platform Catalog API",
+        version = "1.0.0",
+        description = "Versioned canonical Catalog, parcel, building, and spatial artifact API.",
+        contact(name = "Perfectory", email = "engineering@perfectory.invalid"),
+        license(name = "LicenseRef-Proprietary", identifier = "LicenseRef-Proprietary")
+    ),
+    components(schemas(
+        IndustrialComplexKindValue,
+        IndustrialComplexDevelopmentStageValue,
+        IndustrialComplexLotSalesStatusValue,
+        BuildingResponse,
+        ParcelCharacteristicResponse,
+        ParcelForestLedgerResponse,
+        ParcelLandRightResponse,
+        ParcelTransferEventResponse,
+        ParcelResponse,
+        ParcelZoningResponse,
+        ParcelPriceResponse,
+        ParcelYearPriceResponse,
+        UnitOfficialPriceResponse,
+        UnitResponse,
+        VectorTilePublicationUnitResponse,
+        VectorTileRuntimeLayerResponse,
+        VectorTileRuntimeLineageResponse,
+        VectorTileRuntimeManifestResponse,
+        VectorTileRuntimeSourceResponse,
+        VectorTileStaticPmtilesResponse
+    ))
+)]
+struct Document;
+
+/// The deterministic Catalog v1 `OpenAPI` document.
+#[must_use]
+pub fn catalog_openapi_document() -> utoipa::openapi::OpenApi {
+    Document::openapi().merge_from(api().openapi(At::Console))
+}
+
+/// The pipeline graph the release ships (`docs/catalog/pipeline-graph.v1.json`).
+#[utoipa::path(
+    get,
+    path = "/catalog/v1/pipeline-graph",
+    operation_id = "pipelineGraph",
+    responses((status = 200, body = Object))
+)]
+async fn pipeline_graph(State(state): State<AppState>) -> Json<serde_json::Value> {
+    Json(state.release.graph.clone())
+}

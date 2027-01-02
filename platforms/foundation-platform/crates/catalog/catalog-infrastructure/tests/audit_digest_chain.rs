@@ -10,6 +10,7 @@
 use sqlx::{PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
+#[expect(clippy::disallowed_methods, reason = "the harness's own database")]
 async fn pool() -> Result<PgPool, sqlx::Error> {
     let url = std::env::var("DATABASE_URL")
         .expect("DATABASE_URL must be set; run `cargo xtask integration foundation postgres`");
@@ -169,29 +170,12 @@ async fn a_row_rewritten_behind_the_triggers_is_found() -> Result<(), sqlx::Erro
     tx.rollback().await
 }
 
-/// Witnesses every digest not yet witnessed with a made-up Rekor entry for its hash.
-async fn witness_every_digest(tx: &mut Transaction<'_, Postgres>) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "SELECT audit.witness_digest(d.digest_no, jsonb_build_object(
-             'mediaType', 'application/vnd.dev.sigstore.bundle.v0.3+json',
-             'messageSignature', jsonb_build_object('messageDigest', jsonb_build_object(
-                 'algorithm', 'SHA2_256', 'digest', encode(d.digest_sha256, 'base64'))),
-             'verificationMaterial', jsonb_build_object('tlogEntries', jsonb_build_array(
-                 jsonb_build_object('logIndex', (1000 + d.digest_no)::text)))))
-         FROM audit.digest AS d
-         WHERE NOT EXISTS (SELECT FROM audit.digest_witness AS w WHERE w.digest_no = d.digest_no)",
-    )
-    .execute(&mut **tx)
-    .await?;
-    Ok(())
-}
-
 const MOVE: &str =
     "audit.record_move('control/evidence/audit_move/synthetic.dump', sha256('synthetic'::bytea))";
 
 #[tokio::test]
 #[ignore = "live:postgres: requires disposable Postgres with Foundation migrations"]
-async fn a_move_waits_until_every_row_is_in_a_witnessed_digest() -> Result<(), sqlx::Error> {
+async fn a_move_waits_until_every_row_is_in_a_digest() -> Result<(), sqlx::Error> {
     let pool = pool().await?;
     committed_pause(&pool).await?;
     let mut tx = pool.begin().await?;
@@ -206,11 +190,6 @@ async fn a_move_waits_until_every_row_is_in_a_witnessed_digest() -> Result<(), s
     sqlx::query("SELECT * FROM audit.make_digest()")
         .execute(&mut *tx)
         .await?;
-    assert!(
-        refused(&mut tx, &format!("SELECT * FROM {MOVE}")).await?,
-        "a record with a digest not yet witnessed was moved"
-    );
-    witness_every_digest(&mut tx).await?;
     sqlx::query(&format!("SELECT * FROM {MOVE}"))
         .execute(&mut *tx)
         .await?;
@@ -230,7 +209,6 @@ async fn after_a_move_the_chain_goes_on_and_the_next_digest_starts_from_nothing(
     sqlx::query("SELECT * FROM audit.make_digest()")
         .execute(&mut *tx)
         .await?;
-    witness_every_digest(&mut tx).await?;
     let (last_no, last_hash, moved, all_rows, hashed): (i64, Vec<u8>, i64, i64, bool) =
         sqlx::query_as(&format!(
             "SELECT m.last_digest_no, m.last_digest_sha256, m.row_count, (SELECT count(*) FROM audit.event),
@@ -306,5 +284,96 @@ async fn after_a_move_the_chain_goes_on_and_the_next_digest_starts_from_nothing(
             .any(|problem| problem.contains("no longer matches the rows it moved")),
         "{problems:?}"
     );
+    tx.rollback().await
+}
+
+/// Everything the record says, to hold one time against another: each digest and row in order, and whether it verifies.
+async fn whole(tx: &mut Transaction<'_, Postgres>) -> Result<(String, i64), sqlx::Error> {
+    sqlx::query_as(
+        "SELECT coalesce((SELECT string_agg(audit.digest_object(digest_no), '' ORDER BY digest_no) FROM audit.digest), ''),
+                (SELECT count(*) FROM audit.verify_all())",
+    )
+    .fetch_one(&mut **tx)
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires disposable Postgres with Foundation migrations"]
+async fn a_record_put_back_to_an_earlier_time_gets_what_it_lost_from_its_copy(
+) -> Result<(), sqlx::Error> {
+    let pool = pool().await?;
+    committed_pause(&pool).await?;
+    let mut tx = pool.begin().await?;
+    sqlx::query("LOCK TABLE audit.event IN SHARE ROW EXCLUSIVE MODE")
+        .execute(&mut *tx)
+        .await?;
+    // Two epochs lost: a digest, a move, and the first digest of the next.
+    sqlx::query("SELECT * FROM audit.make_digest()")
+        .execute(&mut *tx)
+        .await?;
+    let before: i64 = sqlx::query_scalar("SELECT max(digest_no) - 1 FROM audit.digest")
+        .fetch_one(&mut *tx)
+        .await?;
+    sqlx::query(&format!("SELECT * FROM {MOVE}"))
+        .execute(&mut *tx)
+        .await?;
+    // A row of this transaction is one its own snapshot does not see, so the next epoch's is written as if by an ended one.
+    sqlx::raw_sql(
+        "INSERT INTO audit.event (txid, event_id, occurred_at, recorded_at, source, source_event_id, action, operation,
+                                  actor_kind, actor_verified, object_type, object_id, after, result)
+         VALUES ('3', gen_random_uuid(), now(), now(), 'audit', 'after-the-move', 'staff.roles', 'modify', 'system', false,
+                 'staff_account', '900000000000000001', '{\"console\": false, \"roles\": []}', 'succeeded');
+         SELECT * FROM audit.make_digest()",
+    )
+    .execute(&mut *tx)
+    .await?;
+    let kept = whole(&mut tx).await?;
+    assert_eq!(kept.1, 0, "the record verifies before it is lost");
+    let copy: Vec<String> = sqlx::query_scalar(
+        "SELECT audit.digest_object(digest_no) FROM audit.digest WHERE digest_no > $1 ORDER BY digest_no",
+    )
+    .bind(before)
+    .fetch_all(&mut *tx)
+    .await?;
+    assert_eq!(copy.len(), 2);
+
+    // The database of an earlier time: neither the digests nor their rows nor the move.
+    sqlx::raw_sql(&format!(
+        "ALTER TABLE audit.event DISABLE TRIGGER USER;
+         ALTER TABLE audit.digest DISABLE TRIGGER USER;
+         ALTER TABLE audit.chain_move DISABLE TRIGGER USER;
+         DELETE FROM audit.event AS e USING audit.digest AS d,
+                LATERAL audit.rows_between(d.from_snapshot, d.to_snapshot, audit.digest_epoch(d.digest_no)) AS r
+          WHERE d.digest_no > {before} AND r.seq = e.seq;
+         DELETE FROM audit.chain_move WHERE last_digest_no > {before};
+         DELETE FROM audit.digest WHERE digest_no > {before};
+         ALTER TABLE audit.event ENABLE TRIGGER USER;
+         ALTER TABLE audit.digest ENABLE TRIGGER USER;
+         ALTER TABLE audit.chain_move ENABLE TRIGGER USER;"
+    ))
+    .execute(&mut *tx)
+    .await?;
+    assert_ne!(whole(&mut tx).await?, kept);
+
+    let mut back = 0;
+    for object in &copy {
+        back += sqlx::query("SELECT * FROM audit.take_back('audit/rows/synthetic.jsonl', $1)")
+            .bind(object)
+            .fetch_all(&mut *tx)
+            .await?
+            .len();
+    }
+    assert!(back >= 2, "{back} rows are put back");
+    sqlx::query(&format!("SELECT * FROM {MOVE}"))
+        .execute(&mut *tx)
+        .await?;
+    assert_eq!(whole(&mut tx).await?, kept, "the record is what it was");
+    // One written now has the next number, and the chain goes on with it.
+    let (next, top): (i64, i64) = sqlx::query_as(
+        "SELECT nextval(pg_get_serial_sequence('audit.event', 'seq')), (SELECT max(seq) FROM audit.event)",
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    assert!(next > top);
     tx.rollback().await
 }

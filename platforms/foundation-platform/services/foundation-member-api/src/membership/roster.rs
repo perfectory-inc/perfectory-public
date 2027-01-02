@@ -11,6 +11,7 @@ use catalog_application::verify_real_estate_broker::VerifyRealEstateBroker;
 use catalog_domain::real_estate_broker::{BrokerMatch, BrokerVerifyQuery};
 use serde::Serialize;
 use serde_json::json;
+use service_shell::commit;
 use sqlx::PgPool;
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -115,7 +116,7 @@ impl RosterWatch {
         let mut listed = 0;
         for (organization_id, member_id, number, sigungu_code) in &unproven {
             let name = identity::verified_name(&self.pool, self.vault.as_ref(), *member_id).await?;
-            let Some(name) = name.flatten() else {
+            let Some(name) = name else {
                 continue;
             };
             let found = at_office(&self.roster, &name, number, sigungu_code.as_deref()).await?;
@@ -127,7 +128,7 @@ impl RosterWatch {
             listed += usize::from(
                 store::change(&mut tx, *organization_id, *member_id, change, By::Service).await?,
             );
-            tx.commit().await?;
+            commit(tx).await?;
         }
         Ok((unproven.len(), listed))
     }

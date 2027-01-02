@@ -2,6 +2,7 @@
 
 use anyhow::Context as _;
 use chrono::{DateTime, Utc};
+use service_shell::commit;
 use sqlx::{types::Json, PgConnection};
 use uuid::Uuid;
 
@@ -24,6 +25,7 @@ use crate::{
     organization::{self, Kind, Organization},
     refusal::Reason,
     staff::evidence,
+    tell::News,
     Answer, AppState,
 };
 
@@ -41,7 +43,7 @@ fn row() -> String {
                 CASE WHEN c.state = 'refused' THEN c.state_reason END AS refusal_reason, \
                 EXISTS (SELECT FROM {PAPERS} AND {}) AS masking_waits, c.recorded_at AS claimed_at \
          FROM member.claim c LEFT JOIN member.organization_standing s USING (organization_id) \
-         JOIN member.member_current v ON v.member_id = c.member_id AND v.left_at IS NULL",
+         JOIN member.member v ON v.member_id = c.member_id AND v.left_at IS NULL",
         unpainted("p.document_id")
     )
 }
@@ -57,15 +59,16 @@ pub(super) async fn list(
     after: Option<Uuid>,
     most: i64,
 ) -> sqlx::Result<Vec<StaffClaimRow>> {
-    let (past, order) = if state == State::Waiting {
-        (">", "ASC")
+    let (which, past, order) = if state == State::Waiting {
+        let waits = "c.claim_id IN (SELECT w.item::uuid FROM member.staff_waiting w WHERE w.queue = 'claim')";
+        (waits, ">", "ASC")
     } else {
-        ("<", "DESC")
+        let stands = "c.state = $1 AND NOT EXISTS (SELECT FROM member.synthetic_member t \
+                      WHERE t.member_id = c.member_id AND t.kind = 'load')";
+        (stands, "<", "DESC")
     };
     sqlx::query_as(&format!(
-        "{} WHERE c.state = $1 AND ($2::uuid IS NULL OR c.claim_id {past} $2) \
-           AND NOT EXISTS (SELECT FROM member.synthetic_member t WHERE t.member_id = c.member_id AND t.kind = 'load') \
-         ORDER BY c.claim_id {order} LIMIT $3",
+        "{} WHERE {which} AND ($2::uuid IS NULL OR c.claim_id {past} $2) ORDER BY c.claim_id {order} LIMIT $3",
         row()
     ))
     .bind(state)
@@ -308,7 +311,7 @@ pub(super) async fn ask_again(state: &AppState, staff_id: &str, claim_id: Uuid) 
     if !store::asked_again(&mut tx, claim_id, &asked, staff_id).await? {
         return Err(Reason::ClaimNotWaiting.into());
     }
-    tx.commit().await?;
+    commit(tx).await?;
     Ok(())
 }
 
@@ -380,7 +383,7 @@ pub(super) async fn decide(
                 places::change(&mut tx, organization_id, claim.member_id, end, by).await?;
             }
             let to = Move::Refuse(order.reason);
-            (to, seen.asked, "business_claim_refused")
+            (to, seen.asked, News::BusinessClaimRefused)
         }
         StaffDecision::Approve(approval) => {
             // Nothing stands for its values but the certificate staff look at.
@@ -416,7 +419,7 @@ pub(super) async fn decide(
             // Whom this approval does not end is looked at by their own claim.
             review(&mut tx, organization_id, &earlier, &kept).await?;
             let to = Move::Join(organization_id);
-            (to, kept, "business_claim_approved")
+            (to, kept, News::BusinessClaimApproved)
         }
     };
     let basis = Basis {
@@ -427,15 +430,9 @@ pub(super) async fn decide(
     if !store::decide(&mut tx, claim_id, to, &basis, by).await? {
         return Err(Reason::ClaimNotWaiting.into());
     }
-    store::tell(
-        &mut tx,
-        claim.member_id,
-        told,
-        ("business_claim", claim_id),
-        None,
-    )
-    .await
-    .context("the member could not be told")?;
-    tx.commit().await?;
+    told.tell(&mut tx, claim.member_id, claim_id, None)
+        .await
+        .context("the member could not be told")?;
+    commit(tx).await?;
     Ok(())
 }

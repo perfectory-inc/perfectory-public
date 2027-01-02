@@ -210,6 +210,14 @@ export function setup() {
     listAsMember(data.sessions[0]);
     talkAsMember(data.sessions[0]);
   }
+  if (scenario.flow === "gongzzang_unverified") {
+    if (!(gongzzang && gongzzang.members.length > 0)) throw new Error("GONGZZANG_LOAD names no member");
+    const [member] = gongzzang.members;
+    const cookies = signInMember(member, null);
+    for (const door of flow.doors) asksToVerify(cookies, door);
+    signOutMember(cookies);
+    data.sessions = [signInMember(member, null)];
+  }
   if (scenario.flow === "gongzzang_stream") {
     if (!(gongzzang && gongzzang.members.length > 0)) throw new Error("GONGZZANG_LOAD names no load member");
     const answers = requiredTerms();
@@ -227,17 +235,22 @@ function requiredTerms() {
 }
 
 // One setup request of the sign-in, its body read: a redirect is an answer here.
+// Every write names itself, as a browser's does: the services refuse a person's that does not. This file's `crypto` is k6's own.
+function named(headers) {
+  return Object.assign({ "Idempotency-Key": globalThis.crypto.randomUUID() }, headers);
+}
+
 function signInStep(method, url, body, headers, jar, what) {
   const answer = http.request(method, url, body, {
-    headers, jar, redirects: 0, responseType: "text", tags: { kind: "setup", name: what },
+    headers: method === "POST" ? named(headers) : headers, jar, redirects: 0, responseType: "text", tags: { kind: "setup", name: what },
     responseCallback: http.expectedStatuses(200, 201, 204, 302, 303, 307),
   });
   if (answer.status >= 400 || answer.status === 0) throw new Error(what + " answered " + answer.status);
   return answer;
 }
 
-// A load member signed in as a member signs in, through the site's own login form, and their consent to the required
-// terms: the site's Cookie header of the session it set.
+// A member signed in as a member signs in, through the site's own login form, and their consent to the required terms,
+// where the member has verified who they are (answers): the site's Cookie header of the session it set.
 function signInMember(member, answers) {
   const jar = new http.CookieJar();
   const start = signInStep("POST", gongzzang.site + "/api/auth/login", null, siteHeaders, jar, "setup sign-in start");
@@ -251,12 +264,22 @@ function signInMember(member, answers) {
   signInStep("GET", callback, null, siteHeaders, jar, "setup callback");
   const cookies = Object.entries(jar.cookiesForURL(gongzzang.site)).map(([name, values]) => name + "=" + values[0]).join("; ");
   const answered = Object.assign({ "Content-Type": "application/json", Origin: gongzzang.site }, siteHeaders);
-  // The site asks this first of whoever signs in, and at that first look a load member becomes a member.
+  // The site asks this first of whoever signs in, and at that first look a synthetic member becomes a member.
   signInStep("GET", gongzzang.site + STANDING, null, Object.assign({ Accept: "application/json" }, siteHeaders), jar, "setup standing");
+  if (answers === null) return cookies;
   for (const answer of answers) signInStep("POST", gongzzang.site + "/api/platform/v1/me/consents", JSON.stringify(answer), answered, jar, "setup consent");
   const list = signInStep("GET", gongzzang.site + signedIn.member_list, null, Object.assign({ Accept: "application/json" }, siteHeaders), jar, "setup member list");
   if (!(JSON.parse(list.body).items.length > 0)) throw new Error("a signed-in member's list holds no listing");
   return cookies;
+}
+
+// A service that knows the member and asks them first to verify who they are.
+function asksToVerify(cookies, door) {
+  const asked = http.get(gongzzang.site + door, {
+    headers: Object.assign({ Accept: "application/json", Cookie: cookies }, siteHeaders),
+    jar: new http.CookieJar(), redirects: 0, responseType: "text", tags: { kind: "setup", name: "setup door" }, responseCallback: http.expectedStatuses(403),
+  });
+  if (asked.status !== 403 || JSON.parse(asked.body).code !== flow.refusal) throw new Error(door + " answered " + asked.status + ", not that who they are is verified first");
 }
 
 // Signs a member out as the site's button does. The cookie as it was before must open nothing after: a sign-out that only
@@ -363,7 +386,7 @@ function listAsMember(cookies) {
   const photo = JSON.parse(signInStep("POST", photos + "/" + upload.upload_id, null, headers, jar, "setup photo confirm").body);
   if (!photo.key) throw new Error("the confirmed photo has no key");
   const refused = http.post(gongzzang.site + flow.member_new_listing + NO_BUSINESS, "{}", {
-    headers, jar, redirects: 0, responseType: "text", tags: { kind: "setup", name: "setup new listing" }, responseCallback: http.expectedStatuses(403),
+    headers: named(headers), jar, redirects: 0, responseType: "text", tags: { kind: "setup", name: "setup new listing" }, responseCallback: http.expectedStatuses(403),
   });
   if (refused.status !== 403 || JSON.parse(refused.body).code !== flow.new_listing_refusal) throw new Error("a new listing answered " + refused.status + ", not that its member has no seat in the business");
 }
@@ -399,6 +422,11 @@ export function gongzzang_member(data) {
   step(flow.steps.reads, [request(gongzzang.site + flow.member_read, Object.assign({}, headers, { Accept: "application/json" }), "member read")]);
 }
 
+export function gongzzang_unverified(data) {
+  begin();
+  step(flow.steps.standing, [request(gongzzang.site + flow.member_read, asMember(data), "member standing")]);
+}
+
 function asMember(data) {
   return Object.assign({ Accept: "application/json", Cookie: data.sessions[exec.vu.idInTest % data.sessions.length] }, siteHeaders);
 }
@@ -406,7 +434,7 @@ function asMember(data) {
 // The site gives a signed-in screen a pass, and the screen opens its stream with it at the API's edge.
 function openStream(headers, timeout, heardTo) {
   const asked = Object.assign({ Origin: gongzzang.site }, headers);
-  const [given] = http.batch([request(gongzzang.site + flow.member_pass, asked, "stream pass", true, false, "POST")]);
+  const [given] = http.batch([request(gongzzang.site + flow.member_pass, named(asked), "stream pass", true, false, "POST")]);
   const { pass } = json(given) || {};
   return ["GET", api + flow.stream + (heardTo ? "?last_event_id=" + heardTo : ""), null, {
     headers: Object.assign({}, apiHeaders, { Accept: "text/event-stream", Authorization: "Bearer " + pass }),
