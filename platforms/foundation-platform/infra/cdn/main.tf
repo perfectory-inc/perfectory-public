@@ -485,16 +485,24 @@ import {
   id = "${data.cloudflare_zone.served[local.fronts.accounts.zone].zone_id}/${one(data.cloudflare_dns_records.accounts.result).id}"
 }
 
+# The tunnel that answers the issuer's origin name: the issuer's own record points at it, changed in place.
+data "cloudflare_dns_records" "accounts_origin" {
+  zone_id = data.cloudflare_zone.served[local.fronts.accounts.zone].zone_id
+  name = {
+    exact = local.doors.accounts.origin_hostname
+  }
+}
+
 # In gongzzang.app the exact name wins over the zone's wildcard, which serves another site.
 resource "cloudflare_dns_record" "front" {
   for_each = local.fronts
   zone_id  = data.cloudflare_zone.served[each.value.zone].zone_id
   name     = each.value.public_hostname
   type     = "CNAME"
-  content  = aws_cloudfront_distribution.front[each.key].domain_name
-  proxied  = false
-  ttl      = 60
-  comment  = "${each.key} front: CloudFront"
+  content  = each.key == "accounts" ? one(data.cloudflare_dns_records.accounts_origin.result).content : aws_cloudfront_distribution.front[each.key].domain_name
+  proxied  = each.key == "accounts"
+  ttl      = each.key == "accounts" ? 1 : 60
+  comment  = each.key == "accounts" ? "Identity (Zitadel) tunnel" : "${each.key} front: CloudFront"
 }
 
 # Visitors meet errors (contract errors_alarm). No action of its own: the account's one rule tells every alarm.
