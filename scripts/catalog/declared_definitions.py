@@ -1386,7 +1386,11 @@ def _git_input(root, data, *args):
 
 def show(root, rev, path):
     """The text of generated artifact `path` at commit `rev`, as that commit's own copy of this file makes it: how a
-    definition is written moves with the code that reads it, so no later reader has to know the older forms."""
+    definition is written moves with the code that reads it, so no later reader has to know the older forms. A commit
+    that generates none holds the file itself."""
+    if subprocess.run(["git", "-C", str(root), "cat-file", "-e", f"{rev}:{GENERATOR}"], capture_output=True,
+                      check=False).returncode:
+        return _git(root, "show", f"{rev}:{path}").decode("utf-8")
     with tempfile.TemporaryDirectory() as scratch:
         for name in (GENERATOR, CONTRACTS_PATH):  # the copy reads the tables' names where it lies
             held = pathlib.Path(scratch) / name
