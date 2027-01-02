@@ -57,6 +57,8 @@ function through(address: string): typeof fetch {
       const sent = request(
         new URL(meant.pathname + meant.search, address),
         {
+          // A Zitadel that stops ends the connections kept to it unannounced, under a question that is on its way.
+          agent: false,
           method: init?.method ?? "GET",
           headers: { ...headers, host: meant.host, "x-forwarded-proto": "https" },
           ...(init?.signal && { signal: init.signal }),

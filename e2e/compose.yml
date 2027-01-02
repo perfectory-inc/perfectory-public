@@ -162,13 +162,21 @@ services:
         tofu output -json results > /results/results.json; tofu output -json member_link > /results/member_link.json
         tofu output -json member_import > /results/member_import.json; tofu output -json staff_rights > /results/staff_rights.json
 
+  # A task's login asks the Zitadel beside it, which stops after it: here a copy asks the one of its own number.
   login:
     <<: *service
-    dns: *names
     deploy: *two
     image: e2e-zitadel-login:local
+    entrypoint:
+      - sh
+      - -ec
+      - |
+        beside="$$(nslookup "$$(hostname -i)" | sed -n 's/.*name = \(.*\)-login-\([0-9]*\)\..*/\1-zitadel-\2/p')"
+        export ZITADEL_API_URL="http://$${beside:?this copy has no number}:8080"
+        exec /app/entrypoint.sh "$$@"
+      - --
+    command: [node, apps/login/server.js]
     environment:
-      ZITADEL_API_URL: http://zitadel.e2e.internal:8080
       NEXT_PUBLIC_BASE_PATH: /ui/v2/login
       PORT: "3000"
       HOSTNAME: "::"

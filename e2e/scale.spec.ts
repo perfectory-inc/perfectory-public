@@ -20,9 +20,12 @@ const ISSUER = `https://${setting("ISSUER_HOST")}`;
 
 const run = promisify(execFile);
 const docker = async (...asked: string[]) => (await run("docker", asked)).stdout.split("\n").filter(Boolean);
-/** The copies of `service`, the oldest first. */
+const NUMBERED = '{{.Label "com.docker.compose.container-number"}} {{.ID}}';
+/** The copies of `service`, the oldest first. By their numbers: the programs of one task have the same (compose.yml). */
 const copies = async (service: string) =>
-  (await docker("ps", "--quiet", "--filter", "label=com.docker.compose.project=e2e", "--filter", `label=com.docker.compose.service=${service}`)).reverse();
+  (await docker("ps", "--format", NUMBERED, "--filter", "label=com.docker.compose.project=e2e", "--filter", `label=com.docker.compose.service=${service}`))
+    .sort((one, other) => Number.parseInt(one, 10) - Number.parseInt(other, 10))
+    .map((copy) => copy.replace(/^\d+ /, ""));
 const inspect = async (copy: string, format: string) => (await docker("inspect", "--format", format, copy))[0];
 const address = (copy: string) => inspect(copy, "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}");
 /** Has the private names tell, within a second, of these copies alone: each its address and its service. Of every one when empty. */
@@ -158,6 +161,10 @@ test("대가 늘고 주는 동안에도 요청은 하나도 실패하지 않고,
   await page.goto(`${consoleUrl}/auth/login`);
   await send(page, page.locator('input[name="loginName"]'), setting("STAFF_LOGIN"));
   await page.locator('input[type="password"]').waitFor();
+  // And one of the staff who is in: at each of their requests the console asks Zitadel who they are by now.
+  const staff = await (await browser.newContext()).newPage();
+  await staff.goto(`${consoleUrl}/auth/login`);
+  await enterConsole(staff, setting("STAFF_LOGIN"), setting("PASSWORD"));
 
   let over = false;
   const answered: Record<string, number> = {};
@@ -190,6 +197,7 @@ test("대가 늘고 주는 동안에도 요청은 하나도 실패하지 않고,
     load("매물 목록", 50, () => open.get(`https://${setting("API_HOST")}/v1/listings`)),
     load("화면", 100, () => open.get("/login")),
     load("직원 로그인 화면", 200, () => open.get(`${ISSUER}/ui/v2/login/ready`)),
+    load("직원의 물음", 50, () => staff.request.get(`${consoleUrl}/api/identity/staff-names?ids=1`)),
     load("발급자", 100, () => open.get(`${ISSUER}/.well-known/openid-configuration`)),
     load("로그인", 200, async () => signedIn(await begun(browser))),
   ];
@@ -257,7 +265,7 @@ test("대가 늘고 주는 동안에도 요청은 하나도 실패하지 않고,
   await Promise.all(loads);
   console.log(`늘고 주는 동안의 답: ${JSON.stringify(answered)}`);
   expect(failed).toEqual([]);
-  for (const what of ["글 보내기", "글 읽기", "내 정보", "매물 목록", "화면", "직원 로그인 화면", "발급자", "로그인"]) expect(answered[what], what).toBeGreaterThan(20);
+  for (const what of ["글 보내기", "글 읽기", "내 정보", "매물 목록", "화면", "직원 로그인 화면", "직원의 물음", "발급자", "로그인"]) expect(answered[what], what).toBeGreaterThan(20);
 
   const kept: string[] = [];
   for (let from = before; ; ) {
