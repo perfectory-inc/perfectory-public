@@ -13,7 +13,7 @@
 //! append itself makes, and publish both. Then several appends to one table at once: none is lost. Last, what a
 //! changed contract does to a table, four times over, the last time back to what it was at first: the reconciler
 //! starts its rebuild and gives it its columns, partitioning and order, and the lane's rebuild of it is appended and
-//! published.
+//! published. And a table whose contract loses two required columns at once loses them in one commit, with no rebuild.
 //!
 //! With no client set the catalog is AWS Glue's and the writer is the task's role. It is no rig that goes with
 //! the run, so what the check made there it removes.
@@ -86,7 +86,7 @@ const ROWS: i64 = 3;
 const WRITERS: usize = 4;
 
 /// The columns of the check's table: [`SMOKE`] has the first three, and the contracts it changes to more of them.
-const COLUMNS: &[LakehouseColumn] = &[
+const COLUMNS: [LakehouseColumn; 5] = [
     LakehouseColumn {
         name: "id",
         logical_type: "long",
@@ -134,7 +134,7 @@ pub(crate) const SMOKE: LakehouseTableContract = LakehouseTableContract {
 
 /// The table's contract changed: two more columns, its rows divided by batch and in another order.
 const DIVIDED: LakehouseTableContract = LakehouseTableContract {
-    columns: COLUMNS,
+    columns: &COLUMNS,
     partition_spec: &["batch"],
     sort_order: &["name"],
     ..SMOKE
@@ -152,6 +152,24 @@ const WITHOUT_NOTE: LakehouseTableContract = LakehouseTableContract {
     columns: COLUMNS.split_at(4).0,
     sort_order: &["name", "id"],
     ..DIVIDED_OTHERWISE
+};
+
+/// The table's shape before two columns every row holds a value of leave its contract.
+const HELD: LakehouseTableContract = LakehouseTableContract {
+    columns: &[
+        COLUMNS[0],
+        COLUMNS[1],
+        COLUMNS[2],
+        LakehouseColumn {
+            required: true,
+            ..COLUMNS[3]
+        },
+        LakehouseColumn {
+            required: true,
+            ..COLUMNS[4]
+        },
+    ],
+    ..SMOKE
 };
 
 struct Settings {
@@ -415,9 +433,11 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         )
         .await?;
     }
+    let held = contract_table(&format!("silver.t{run_id}_held_smoke"))?;
+    required_taken(&settings, &mut checks, &rest, staging.path(), held, run_id).await?;
     if settings.client.is_none() {
         let catalog = settings.open().await?;
-        for made in [table, new] {
+        for made in [table, new, held] {
             let removed = remove(catalog.as_ref(), made).await;
             checks.record(
                 "remove what the check made",
@@ -611,6 +631,65 @@ async fn rebuilt(
         "the rebuild is main and its branch is gone",
         refs.len() == 1 && refs.get("main") == Some(&(head, "branch".to_owned())),
         json!(refs),
+    );
+    Ok(())
+}
+
+/// Two required columns leave the contract of `table` at once: the reconciler takes both in one commit, and the table
+/// keeps its rows and takes more of them.
+async fn required_taken(
+    settings: &Settings,
+    checks: &mut Checks,
+    rest: &IcebergRestCatalog,
+    staging: &Path,
+    table: TableName,
+    run_id: u128,
+) -> anyhow::Result<()> {
+    let catalog = settings.open().await?;
+    let committer = LakehouseDataCommitter::new(Arc::clone(&catalog));
+    committer.create_table_if_absent_named(&HELD, table).await?;
+    let batch = format!("t8-{run_id}-held");
+    let appended = append(&committer, staging, &named(&HELD, table), &batch, 0).await;
+    checks_snapshot(checks, "append to a table with required columns", appended);
+    let live = catalog.load_table(&table_ident(table)?).await?;
+    let required = live
+        .metadata()
+        .current_schema()
+        .as_struct()
+        .fields()
+        .iter()
+        .filter(|field| field.required)
+        .count();
+
+    let contract = named(&SMOKE, table);
+    let taken = brought(rest, catalog.as_ref(), &contract, None, None, live).await;
+    let (ok, detail) = match &taken {
+        Ok(live) => {
+            let schemas = live.metadata().schemas_iter().count();
+            let left: Vec<&str> = live
+                .metadata()
+                .current_schema()
+                .as_struct()
+                .fields()
+                .iter()
+                .map(|field| field.name.as_str())
+                .collect();
+            let declared = contract.columns.iter().map(|column| column.name);
+            (
+                required == 2 && schemas == 2 && declared.eq(left.iter().copied()),
+                json!({"required": required, "schemas": schemas, "left": left}),
+            )
+        }
+        Err(error) => (false, json!(told(error))),
+    };
+    checks.record("take two required columns in one commit", ok, detail);
+
+    let batch = format!("t8-{run_id}-taken");
+    let appended = append(&committer, staging, &contract, &batch, ROWS).await;
+    checks_snapshot(
+        checks,
+        "append after its required columns are gone",
+        appended,
     );
     Ok(())
 }
