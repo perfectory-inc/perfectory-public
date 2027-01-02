@@ -5,7 +5,7 @@
 use std::collections::HashSet;
 
 use anyhow::{ensure, Context as _};
-use foundation_outbox::ObjectStorageService;
+use object_store::ObjectStorageService;
 use serde_json::{json, Value as JsonValue};
 use sqlx::PgPool;
 

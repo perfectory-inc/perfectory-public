@@ -3,10 +3,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use foundation_publisher_core::{code_change, lakehouse_catalog::contract_table};
+use lakehouse::catalog::contract_table;
 use lakehouse_infrastructure::{
     iceberg_rest_catalog::REBUILD_MARK, IcebergRestCatalog, IcebergSnapshotSummary,
 };
+use lane::code_change;
 
 use crate::gold_versions_commit::CODE_VERSION_PROPERTY;
 

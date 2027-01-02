@@ -8,7 +8,7 @@
 //! code crosswalk read from `silver.legal_dong_code_current` (SSOT item 1). The publisher appends
 //! the keys that changed to each versions table (`gold_versions_commit`, partitioned by (unit,
 //! scope)), one after another; their readers move once, to all three
-//! (`foundation_publisher_core::table_release`).
+//! (`lakehouse::table_release`).
 //! A third table holds every number a parcel standing today has had (`gold.place_number`, by PNU):
 //! the parcel lane bakes its index of numbers from it.
 //! No Spark session.
@@ -36,11 +36,6 @@ use std::{
 };
 
 use anyhow::{ensure, Context};
-use foundation_publisher_core::{
-    code_change,
-    lakehouse_catalog::CatalogSettings,
-    lakehouse_data_commit::{LakehouseDataCommitter, TableShape},
-};
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{in_any_order, DuckDbParquetStage, LakehouseRead, LAKEHOUSE_CATALOG},
     input_source::{InputPins, Source},
@@ -53,10 +48,15 @@ use foundation_publisher_silver::{
     },
     process_memory,
 };
+use lakehouse::{
+    catalog::CatalogSettings,
+    data_commit::{LakehouseDataCommitter, TableShape},
+};
 use lakehouse_domain::{
     LakehouseTableContract, GOLD_VERSIONS_REMOVAL_COLUMN, GOLD_VERSION_SEQ_COLUMN,
 };
 use lakehouse_infrastructure::IcebergSnapshotSummary;
+use lane::code_change;
 use serde_json::{json, Value};
 
 use crate::{
@@ -130,7 +130,7 @@ struct Table {
     content_columns: Vec<&'static str>,
     diff: Diff,
     digests: Digests,
-    files: Vec<foundation_publisher_core::lakehouse_data_commit::StagedFile>,
+    files: Vec<lakehouse::data_commit::StagedFile>,
 }
 
 impl Table {

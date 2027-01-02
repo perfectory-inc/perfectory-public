@@ -1,5 +1,5 @@
 """A lane's own code change (code_change.py; coordinator 2026-12-18): one rule for every lane started by its inputs,
-and one Rust part (foundation_publisher_core::code_change) that each command reads to decide what the new version owes.
+and one Rust part (lane::code_change) that each command reads to decide what the new version owes.
 Dagster-free: it runs on the default CI runner."""
 
 import collections
@@ -13,7 +13,7 @@ from foundation_dagster import code_change  # noqa: E402
 from foundation_dagster import code_versions  # noqa: E402
 from foundation_dagster import collect_lane  # noqa: E402
 
-PART = "crates/publisher/foundation-publisher-core/src/code_change.rs"
+PART = "crates/lane/src/code_change.rs"
 # A command decides with the shared part: it asks what a version owes or whether a build moved, or reads the version a
 # run rebuilds under. A lane decides when a module it runs calls the part, or names an item (a function, or a type with
 # its impl blocks) whose own code calls it: the shared Silver plan's TablePass (silver_load_lane).

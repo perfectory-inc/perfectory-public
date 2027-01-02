@@ -3,7 +3,7 @@
 //! They are written to the work store, where the documents are. The tiles and the public files are still served at
 //! Cloudflare, whose Workers read the lakehouse bucket.
 
-use foundation_outbox::object_storage::{
+use object_store::{
     ObjectStorageService as _, ObjectWriteMode, PutObjectRequest, R2ObjectStorage,
     R2ObjectStorageConfig,
 };

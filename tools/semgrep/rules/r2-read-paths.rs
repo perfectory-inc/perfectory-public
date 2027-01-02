@@ -17,7 +17,7 @@ fn built_outside_its_place(conf: Config, sdk: &SdkConfig) {
 fn not_an_s3_client() {
     // ok: r2-client-is-built-in-its-areas-place
     let http = reqwest::Client::new();
-    // Client::from_conf belongs in foundation-outbox (a comment naming it is not a client)
+    // Client::from_conf belongs in object-store (a comment naming it is not a client)
     // ok: r2-client-is-built-in-its-areas-place
     let storage = R2ObjectStorage::from_config(config);
 }

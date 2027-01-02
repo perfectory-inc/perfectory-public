@@ -2,7 +2,7 @@ use std::sync::atomic::AtomicUsize;
 
 use async_trait::async_trait;
 use foundation_disposable_database::{login, run_in_production_database, TestResult};
-use foundation_outbox::FileObjectStorage;
+use object_store::FileObjectStorage;
 
 use super::*;
 use crate::bronze_line_objects::gzipped;
@@ -27,31 +27,27 @@ impl Store {
 
 #[async_trait]
 impl ObjectStorageService for Store {
-    async fn put_object(&self, request: PutObjectRequest) -> Result<(), PublishError> {
+    async fn put_object(&self, request: PutObjectRequest) -> Result<(), StoreError> {
         self.files.put_object(request).await
     }
 
-    async fn read_object_sha256(&self, key: &str) -> Result<Option<String>, PublishError> {
+    async fn read_object_sha256(&self, key: &str) -> Result<Option<String>, StoreError> {
         self.files.read_object_sha256(key).await
     }
 
-    async fn read_object_bytes(&self, key: &str) -> Result<Vec<u8>, PublishError> {
+    async fn read_object_bytes(&self, key: &str) -> Result<Vec<u8>, StoreError> {
         let give = |left: usize| left.checked_sub(1);
         if self
             .gives
             .try_update(Ordering::AcqRel, Ordering::Acquire, give)
             .is_err()
         {
-            return Err(PublishError::Infrastructure(format!("{key} is not given")));
+            return Err(StoreError::Infrastructure(format!("{key} is not given")));
         }
         self.files.read_object_bytes(key).await
     }
 
-    async fn list_keys_after(
-        &self,
-        prefix: &str,
-        after: &str,
-    ) -> Result<Vec<String>, PublishError> {
+    async fn list_keys_after(&self, prefix: &str, after: &str) -> Result<Vec<String>, StoreError> {
         self.files.list_keys_after(prefix, after).await
     }
 }
@@ -447,25 +443,21 @@ struct Twice(FileObjectStorage);
 
 #[async_trait]
 impl ObjectStorageService for Twice {
-    async fn put_object(&self, request: PutObjectRequest) -> Result<(), PublishError> {
+    async fn put_object(&self, request: PutObjectRequest) -> Result<(), StoreError> {
         let key = request.key.clone();
         self.0.put_object(request).await?;
-        Err(PublishError::ObjectAlreadyExists { key })
+        Err(StoreError::ObjectAlreadyExists { key })
     }
 
-    async fn read_object_sha256(&self, key: &str) -> Result<Option<String>, PublishError> {
+    async fn read_object_sha256(&self, key: &str) -> Result<Option<String>, StoreError> {
         self.0.read_object_sha256(key).await
     }
 
-    async fn read_object_bytes(&self, key: &str) -> Result<Vec<u8>, PublishError> {
+    async fn read_object_bytes(&self, key: &str) -> Result<Vec<u8>, StoreError> {
         self.0.read_object_bytes(key).await
     }
 
-    async fn list_keys_after(
-        &self,
-        prefix: &str,
-        after: &str,
-    ) -> Result<Vec<String>, PublishError> {
+    async fn list_keys_after(&self, prefix: &str, after: &str) -> Result<Vec<String>, StoreError> {
         self.0.list_keys_after(prefix, after).await
     }
 }

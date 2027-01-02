@@ -32,17 +32,16 @@ use std::{
 use anyhow::{bail, ensure, Context};
 use arrow_array::{ArrayRef, Int64Array, RecordBatch, StringArray};
 use arrow_schema::{DataType, Field, Schema};
-use foundation_publisher_core::{
-    lakehouse_catalog::{contract_table, table_ident, CatalogSettings},
-    lakehouse_data_commit::{
-        row_account::WHOLE, AppendOutcome, DataAppend, LakehouseDataCommitter, RowAccount,
-        StagedFile, Unit,
-    },
-    lakehouse_rest_catalog,
-};
 use foundation_shared_kernel::settings;
 use futures_util::future::join_all;
 use iceberg::Catalog;
+use lakehouse::{
+    catalog::{contract_table, table_ident, CatalogSettings},
+    data_commit::{
+        row_account::WHOLE, AppendOutcome, DataAppend, LakehouseDataCommitter, RowAccount,
+        StagedFile, Unit,
+    },
+};
 use lakehouse_domain::{
     LakehouseColumn, LakehouseLayer, LakehouseLoadUnit, LakehousePhysicalFormat,
     LakehouseRowVersions, LakehouseServingRole, LakehouseTableContract, LakehouseWriteDistribution,
@@ -224,7 +223,7 @@ impl Settings {
 
     async fn open(&self) -> anyhow::Result<Arc<dyn Catalog>> {
         match &self.client {
-            Some(client) => lakehouse_rest_catalog::open(self.vended(client)).await,
+            Some(client) => lakehouse::rest_catalog::open(self.vended(client)).await,
             None => Ok(self.lanes(is_set)?.open(&[]).await?.0),
         }
     }
@@ -375,7 +374,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         let mut wrong = settings.vended(client);
         wrong.insert("s3.access-key-id".to_owned(), WRONG_KEY_ID.to_owned());
         wrong.insert("s3.secret-access-key".to_owned(), WRONG_SECRET.to_owned());
-        let refused = match lakehouse_rest_catalog::open(wrong).await {
+        let refused = match lakehouse::rest_catalog::open(wrong).await {
             Ok(catalog) => append(
                 &LakehouseDataCommitter::new(catalog),
                 staging.path(),
@@ -822,7 +821,7 @@ async fn refs_of(
 
 #[cfg(test)]
 mod tests {
-    use foundation_publisher_core::lakehouse_catalog::CatalogAccess;
+    use lakehouse::catalog::CatalogAccess;
 
     use super::*;
 

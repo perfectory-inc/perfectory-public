@@ -8,7 +8,7 @@
 
 use anyhow::Context;
 use chrono::{DateTime, Utc};
-use foundation_publisher_core::lakehouse_data_commit::{TableField, TableShape};
+use lakehouse::data_commit::{TableField, TableShape};
 use lakehouse_domain::industrial_complex_lakehouse_contracts;
 use stewardship_domain::fold::{FoldHandoff, STEWARD_EVIDENCE_KIND};
 

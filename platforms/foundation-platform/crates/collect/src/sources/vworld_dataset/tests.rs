@@ -1,5 +1,5 @@
-use foundation_outbox::FileObjectStorage;
-use foundation_publisher_core::provider_outcome::is_stop;
+use lane::provider_outcome::is_stop;
+use object_store::FileObjectStorage;
 use wiremock::{
     matchers::{method, path, query_param},
     Mock, MockServer, ResponseTemplate,

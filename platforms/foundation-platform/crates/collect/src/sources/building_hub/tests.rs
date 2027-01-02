@@ -1,4 +1,4 @@
-use foundation_outbox::FileObjectStorage;
+use object_store::FileObjectStorage;
 use serde_json::json;
 use wiremock::{
     matchers::{body_string_contains, method, path},

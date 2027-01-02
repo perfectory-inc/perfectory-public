@@ -1,4 +1,4 @@
-# The hand-written Iceberg reader (`foundation_publisher_core::lakehouse_snapshot_scan`, with its
+# The hand-written Iceberg reader (`lakehouse::snapshot_scan`, with its
 # `iceberg_scan`, `ranged_parquet` and `shard_plan`, about 2,400 lines) takes no new caller. A new
 # read of a lakehouse table goes through the publisher's DuckDB, whose own Iceberg extension reads
 # it (`DuckDbParquetStage::open_reading_lakehouse`), pinned by `table_at`. No command reads with the scan any more:
@@ -15,7 +15,7 @@ rules:
     languages: [regex]
     severity: ERROR
     message: >-
-      This reads a lakehouse table through the hand-written lakehouse_snapshot_scan, which takes
+      This reads a lakehouse table through the hand-written lakehouse::snapshot_scan, which takes
       no new caller. Read it with the publisher's DuckDB (DuckDbParquetStage::open_reading_lakehouse
       and duckdb_parquet_stage::table_at).
     paths:
@@ -24,9 +24,9 @@ rules:
         - /tools/semgrep/rules/hand-written-iceberg-scan.rs
       exclude:
         # The reader itself.
-        - /platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/lakehouse_snapshot_scan.rs
-        - /platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/lakehouse_snapshot_scan/
-        - /platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/lib.rs
+        - /platforms/foundation-platform/crates/lakehouse/src/snapshot_scan.rs
+        - /platforms/foundation-platform/crates/lakehouse/src/snapshot_scan/
+        - /platforms/foundation-platform/crates/lakehouse/src/lib.rs
         # The one place that still reads with it: the stage's own tests.
         - /platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage/tests.rs
-    pattern-regex: \blakehouse_snapshot_scan\b
+    pattern-regex: \bsnapshot_scan\b

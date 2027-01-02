@@ -3,7 +3,7 @@
 //! The answer is read from the places the run reads its checks (`kind_versions_build::declared`),
 //! so whoever declares the checks (the code location, from a manifest its image build writes with
 //! this answer) declares what the program reports, not a list
-//! beside it. A run reports a check only through the Pipes message of `foundation_publisher_core::pipes`, and refuses a
+//! beside it. A run reports a check only through the Pipes message of `lane::pipes`, and refuses a
 //! name this answer does not hold.
 //!
 //! One JSON object on stdout, a key per command asked:
@@ -29,7 +29,7 @@ fn described(command: &str) -> anyhow::Result<Option<Value>> {
         .collect();
     Ok(Some(json!({
         "status": "described",
-        "asset_key": foundation_publisher_core::pipes::asset_key(kind.table),
+        "asset_key": lane::pipes::asset_key(kind.table),
         "checks": checks,
     })))
 }

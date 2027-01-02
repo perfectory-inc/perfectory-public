@@ -21,11 +21,11 @@ use std::{
 };
 
 use anyhow::Context as _;
-use foundation_outbox::object_storage::{
+use foundation_publisher_silver::duckdb_parquet_stage::open_engine;
+use object_store::{
     part_path, settle_parts, settled_parts, write_record, ServingFile, ServingFileKind,
     ServingFileStore, ServingParts, WorkStoreSettings,
 };
-use foundation_publisher_silver::duckdb_parquet_stage::open_engine;
 use tokio::{
     runtime::Handle,
     sync::{AcquireError, OwnedSemaphorePermit, Semaphore},

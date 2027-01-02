@@ -18,9 +18,9 @@ use std::{
 
 use anyhow::{ensure, Context as _};
 use collection_domain::CollectionError;
-use foundation_publisher_core::provider_outcome::is_blocked;
 use foundation_shared_kernel::{MediaFormat, ObjectKeyPrefix};
 use futures_util::StreamExt as _;
+use lane::provider_outcome::is_blocked;
 use reqwest::Url;
 use serde::Deserialize;
 use serde_json::{json, Value as JsonValue};

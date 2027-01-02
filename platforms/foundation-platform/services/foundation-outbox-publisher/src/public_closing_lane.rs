@@ -20,16 +20,16 @@ use anyhow::{bail, ensure, Context as _};
 use chrono::{DateTime, Utc};
 use collect::decided;
 use foundation_listing_api::purge::Queue;
-use foundation_outbox::object_storage::{
-    ConditionalWrite, ObjectStorageService as _, ObjectWriteMode, PutObjectRequest,
-    R2ObjectStorage, WorkStoreSettings,
-};
-use foundation_publisher_core::{code_change, ledger_pool, pipes};
 use foundation_publisher_silver::closed_sales::{self, Closes, Sale};
 use foundation_shared_kernel::{
     content_addressed_key, settings, MediaFormat, ObjectKeyPrefix, Sha256Hex,
 };
 use lakehouse_domain::SILVER_PUBLIC_CLOSING;
+use lane::{code_change, ledger_pool, pipes};
+use object_store::{
+    ConditionalWrite, ObjectStorageService as _, ObjectWriteMode, PutObjectRequest,
+    R2ObjectStorage, WorkStoreSettings,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio::{sync::OnceCell, time::Instant};
@@ -786,10 +786,10 @@ fn lines(moves: &Moves, revision: i64) -> anyhow::Result<String> {
 
 #[cfg(test)]
 mod tests {
-    use foundation_outbox::FileObjectStorage;
     use foundation_publisher_silver::{
         duckdb_parquet_stage::DuckDbParquetStage, intelligence_documents_stage::stage_run_rows,
     };
+    use object_store::FileObjectStorage;
     use tempfile::TempDir;
 
     use super::*;

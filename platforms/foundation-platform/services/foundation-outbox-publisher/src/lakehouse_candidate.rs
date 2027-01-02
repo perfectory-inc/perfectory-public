@@ -10,10 +10,7 @@
 //! client is the lane's. stdout: one JSON line a table, `{"published": {...}}` or `{"discarded": "<table>"}`, and one a set,
 //! `table_release::Settled`.
 
-use foundation_publisher_core::{
-    lakehouse_catalog::catalog_from_env, lakehouse_data_commit::LakehouseDataCommitter,
-    table_release,
-};
+use lakehouse::{catalog::catalog_from_env, data_commit::LakehouseDataCommitter, table_release};
 
 use crate::lakehouse_rebuild_publish;
 

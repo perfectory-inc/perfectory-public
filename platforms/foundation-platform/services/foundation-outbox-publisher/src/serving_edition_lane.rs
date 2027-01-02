@@ -13,10 +13,6 @@ use std::{collections::BTreeMap, future::Future};
 
 use anyhow::{bail, Context as _};
 use chrono::Utc;
-use foundation_publisher_core::{
-    lakehouse_catalog, pipes,
-    serving_store::{edition_of, ServingStore},
-};
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead, LAKEHOUSE_CATALOG},
     input_source::{InputPins, Source},
@@ -34,6 +30,10 @@ use foundation_serving_files::{
     write::{Release, Store, Switched, Writer},
 };
 use foundation_shared_kernel::settings;
+use lane::{
+    pipes,
+    serving_store::{edition_of, ServingStore},
+};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -151,7 +151,7 @@ async fn next(
     writer: &Writer<ServingStore>,
     rehearsal: bool,
 ) -> anyhow::Result<Result<Ended, NotYet>> {
-    let catalog = lakehouse_catalog::catalog_from_env().await?;
+    let catalog = lakehouse::catalog::catalog_from_env().await?;
     let registry = PLACES_SOURCE.as_str();
     let pins = match serving_inputs::pins(&catalog, &[registry]).await? {
         Ok(pins) => pins,

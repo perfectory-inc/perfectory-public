@@ -9,8 +9,8 @@ use std::{
 };
 
 use anyhow::{bail, ensure, Context};
-use foundation_outbox::object_storage::{names_index, search_only_key, SaidNames, PARCEL_COPY};
 use meilisearch_sdk::client::Client;
+use object_store::{names_index, search_only_key, SaidNames, PARCEL_COPY};
 use serde_json::json;
 use tokio::process::{Child, Command};
 

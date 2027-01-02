@@ -10,8 +10,8 @@ use anyhow::Context as _;
 use chrono::{DateTime, Utc};
 use collection_domain::source_slug;
 use flate2::read::MultiGzDecoder;
-use foundation_outbox::ObjectStorageService;
 use futures_util::{stream, StreamExt as _, TryStreamExt as _};
+use object_store::ObjectStorageService;
 use serde_json::Value as JsonValue;
 use sqlx::PgPool;
 
@@ -80,7 +80,7 @@ pub async fn read(
 
 #[cfg(test)]
 mod tests {
-    use foundation_outbox::FileObjectStorage;
+    use object_store::FileObjectStorage;
 
     use super::*;
     use crate::received::lines_of;

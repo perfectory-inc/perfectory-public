@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use foundation_outbox::{object_storage::StreamingObjectRehash, FileObjectStorage};
+use object_store::{FileObjectStorage, StreamingObjectRehash};
 
 use super::*;
 
@@ -43,12 +43,12 @@ impl Store {
 
 #[async_trait]
 impl ObjectStorageService for Store {
-    async fn put_object(&self, request: PutObjectRequest) -> Result<(), PublishError> {
+    async fn put_object(&self, request: PutObjectRequest) -> Result<(), StoreError> {
         assert_eq!(request.write_mode, ObjectWriteMode::CreateOnly);
         self.files.put_object(request).await
     }
 
-    async fn read_object_sha256(&self, key: &str) -> Result<Option<String>, PublishError> {
+    async fn read_object_sha256(&self, key: &str) -> Result<Option<String>, StoreError> {
         if self.digests {
             self.files.read_object_sha256(key).await
         } else {
@@ -56,7 +56,7 @@ impl ObjectStorageService for Store {
         }
     }
 
-    async fn read_object_bytes(&self, key: &str) -> Result<Vec<u8>, PublishError> {
+    async fn read_object_bytes(&self, key: &str) -> Result<Vec<u8>, StoreError> {
         self.files.read_object_bytes(key).await
     }
 }
@@ -66,7 +66,7 @@ impl ObjectStorageStreamingService for Store {
     async fn put_streaming_object(
         &self,
         request: StreamingPutObjectRequest,
-    ) -> Result<(), PublishError> {
+    ) -> Result<(), StoreError> {
         let body = request.body.into_inner();
         self.uploads().push(Upload {
             content_type: request.content_type.clone(),
@@ -83,11 +83,11 @@ impl ObjectStorageStreamingService for Store {
     async fn read_object_sha256_and_size_by_rehash(
         &self,
         key: &str,
-    ) -> Result<Option<StreamingObjectRehash>, PublishError> {
+    ) -> Result<Option<StreamingObjectRehash>, StoreError> {
         self.files.read_object_sha256_and_size_by_rehash(key).await
     }
 
-    async fn object_size(&self, key: &str) -> Result<Option<u64>, PublishError> {
+    async fn object_size(&self, key: &str) -> Result<Option<u64>, StoreError> {
         self.files.object_size(key).await
     }
 }

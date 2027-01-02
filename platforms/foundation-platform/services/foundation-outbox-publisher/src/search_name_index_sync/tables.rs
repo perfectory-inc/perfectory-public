@@ -8,7 +8,6 @@
 use std::path::Path;
 
 use anyhow::Context as _;
-use foundation_publisher_core::serving_store::edition_of;
 use foundation_publisher_silver::{
     duckdb::Connection,
     duckdb_parquet_stage::{
@@ -24,6 +23,7 @@ use foundation_serving_files::{
 };
 use foundation_shared_kernel::pnu::sidos_range;
 use lakehouse_infrastructure::IcebergRestCatalog;
+use lane::serving_store::edition_of;
 use serde_json::{json, Value};
 
 use super::{

@@ -12,8 +12,6 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{ensure, Context as _};
-use foundation_outbox::object_storage::NEARBY_COPY;
-use foundation_publisher_core::code_change;
 use foundation_publisher_silver::duckdb::Connection;
 use foundation_publisher_silver::duckdb_parquet_stage::{
     table_at, with_contract_columns, DuckDbParquetStage, LakehouseRead,
@@ -26,6 +24,8 @@ use foundation_publisher_silver::place_door::{other_codes_sql, other_numbers_sql
 use foundation_serving_files::datasets::{FACILITY, HIGHWAY_ACCESS, STORE};
 use foundation_shared_kernel::settings;
 use lakehouse_domain::{CURRENT_ROWS_COLUMNS, CURRENT_ROWS_FILTER, CURRENT_ROWS_SOURCE};
+use lane::code_change;
+use object_store::NEARBY_COPY;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -120,7 +120,7 @@ fn tables<'a>(contract: &'a IndexContract, edition: &'a str) -> Vec<Table<'a>> {
 pub async fn run() -> anyhow::Result<()> {
     let contract = index_contract()?;
     let (markers, regions) = (&contract.parcels.markers, &contract.regions);
-    let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
+    let catalog = lakehouse::catalog::catalog_from_env().await?;
     let mut heads = BTreeMap::new();
     for table in sources().chain([
         NUMBERS_SOURCE.as_str(),
@@ -145,7 +145,7 @@ pub async fn run() -> anyhow::Result<()> {
             "nearby-facilities {}",
             json!({"heads": heads, "copy": null})
         );
-        foundation_publisher_core::pipes::outcome("unchanged", Some(&json!({"heads": heads})));
+        lane::pipes::outcome("unchanged", Some(&json!({"heads": heads})));
         return Ok(());
     }
     let work = settings::one(WORK_ENV)?.map_or_else(std::env::temp_dir, PathBuf::from);
@@ -185,7 +185,7 @@ pub async fn run() -> anyhow::Result<()> {
         "heads": heads, "rows": rows, "beside_the_last": beside, "copy": key, "edition": told,
     });
     println!("nearby-facilities {summary}");
-    foundation_publisher_core::pipes::outcome("changed", Some(&summary));
+    lane::pipes::outcome("changed", Some(&summary));
     Ok(())
 }
 

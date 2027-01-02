@@ -3,9 +3,9 @@
 //! summary. The builds are `kind_versions_build` and `place_id_versions_build`.
 
 use anyhow::Context;
-use foundation_publisher_core::{
+use lakehouse::data_commit::LakehouseDataCommitter;
+use lane::{
     acceptance_gates::{self, Bound},
-    lakehouse_data_commit::LakehouseDataCommitter,
     pipes,
 };
 

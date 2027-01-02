@@ -246,8 +246,8 @@ class TheVersionIsTheLogicNotEveryByte(unittest.TestCase):
     def test_where_a_name_of_ours_lies_moves_no_version(self):
         ours = frozenset({"outbox", "base", "catalog", "lakehouse_catalog", "lane"})
         here = code_versions.place_free(
-            'use crate::lakehouse_catalog::{Settings, open};\nuse outbox::lane;\nuse std::fs;\n'
-            'pub(crate) fn run() { lane::measured(open(crate::lakehouse_catalog::Settings::read(\n    "a::b",\n))) }', ours)
+            'use crate::lakehouse::catalog::{Settings, open};\nuse outbox::lane;\nuse std::fs;\n'
+            'pub(crate) fn run() { lane::measured(open(crate::lakehouse::catalog::Settings::read(\n    "a::b",\n))) }', ours)
         moved = code_versions.place_free(
             'use base::catalog::open;\nuse base::catalog::Settings;\nuse base::measured;\nuse std::fs;\n'
             'pub fn run() { measured(open(Settings::read("a::b"))) }', ours)

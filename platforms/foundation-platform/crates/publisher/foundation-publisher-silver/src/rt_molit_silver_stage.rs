@@ -19,8 +19,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 use anyhow::{bail, ensure, Context};
-use foundation_publisher_core::{acceptance_gates, lakehouse_data_commit::Cells, pipes};
+use lakehouse::data_commit::Cells;
 use lakehouse_domain::LakehouseTableContract;
+use lane::{acceptance_gates, pipes};
 use serde_json::{json, Value};
 
 use crate::duckdb_parquet_stage::{

@@ -17,7 +17,7 @@ this module; nothing here names a lane. For a run:
    none the newest <state>/<lane>/host/ object the host copy wrote. With neither it asks its source nothing.
 5. The publisher's command, one subprocess in the run's temporary directory, launched by Dagster Pipes
    (lanes.py: PipesSubprocessClient, W119c): its output goes to the run's log stream, and it reports its
-   outcome, what it waits for and its run summary as Pipes messages (foundation_publisher_core::pipes), which decide
+   outcome, what it waits for and its run summary as Pipes messages (lane::pipes), which decide
    its outcome. Then the state goes back as a new object, also when the
    command failed or the run was stopped (the client forwards the stop to the command, which ends, before this
    module's own stop): what it asked and counted is spent either way.
@@ -135,7 +135,7 @@ CREDENTIAL_PROCESS = "credential-process"
 CREDENTIAL_PROCESS_ENV = env_name("LAKEHOUSE_WRITER_CREDENTIAL_PROCESS")
 # The reader pair's command (W109g): a read-only pair is renewed as the writer is, or a run longer than its lifetime fails
 # its next read (2026-12-02 00:23Z, the ILIS rebuild's fifth pass). The publisher refuses one without it
-# (lakehouse_catalog::refuse_static_keys).
+# (lakehouse::catalog::refuse_static_keys).
 READER_CREDENTIAL_PROCESS_ENV = env_name("LAKEHOUSE_READER_CREDENTIAL_PROCESS")
 READER_PROFILE_ENV = env_name("LAKEHOUSE_READER_CREDENTIAL_PROFILE")  # credential_profiles: DuckDB's name for it
 CREDENTIAL_ROLES = ("writer", "reader")
@@ -845,7 +845,7 @@ class Report(typing.NamedTuple):
     waiting: str | None = None
     failed: str | None = None
     record: object = None
-    # The summary the command reported with its outcome (foundation_publisher_core::pipes::outcome), None without one.
+    # The summary the command reported with its outcome (lane::pipes::outcome), None without one.
     summary: object = None
     # How the command exited when it failed: its exit code, negative for the signal that ended it; None when it exited
     # 0 or did not run (retried_in_run).
@@ -1004,7 +1004,7 @@ def metadata_at(s3, location):
 def catalog_client(parameters, job_id, declaration=None, catalog=None):
     """{env name: value} of the lane's client of the catalog the tables are at (contract lakehouse.catalog), or {} for a
     lane that holds no grant. The Lakekeeper client is read by `parameters` (an SSM client) in one GetParameters: the
-    publisher is then in Lakekeeper mode (lakehouse_catalog::CatalogSettings), and NotReady names the fields that are not
+    publisher is then in Lakekeeper mode (lakehouse::catalog::CatalogSettings), and NotReady names the fields that are not
     there yet (an apply that has not written them). `job_id` may be the checks' reader principal (contract
     checks.catalog_principal), which selects every declared table."""
     platform = contract()
@@ -1387,7 +1387,7 @@ def settle_candidates(job_id, candidates, passed, parameters_client, settings=No
     candidates are removed. Either way the current tables follow and the one mark that says where readers read the lane's
     tables moves to what is published (asked again, it goes on from where one was cut off), under the load's `settings`
     and its disk, for as long as the run may take: a current table's first build. The command's JSON records, one of each
-    set of tables `released` or `behind` (foundation_publisher_core table_release::Settled); RunFailed when it refused."""
+    set of tables `released` or `behind` (lakehouse table_release::Settled); RunFailed when it refused."""
     if candidates == NO_TABLES:
         return []
     return branch_command([PUBLISH_CANDIDATES if passed else DISCARD_CANDIDATES], job_id, parameters_client,

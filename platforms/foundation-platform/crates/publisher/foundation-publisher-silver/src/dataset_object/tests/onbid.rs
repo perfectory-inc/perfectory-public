@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 
 use anyhow::Context;
-use foundation_publisher_core::lakehouse_data_commit::Cells;
+use lakehouse::data_commit::Cells;
 use serde_json::{json, Value};
 
 use super::{

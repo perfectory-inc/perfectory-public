@@ -24,13 +24,14 @@
 use std::path::Path;
 
 use anyhow::{bail, ensure, Context};
-use foundation_outbox::object_storage::WorkStoreSettings;
-use foundation_publisher_core::{lakehouse_catalog::contract_table, serving_store::ServingStore};
 use foundation_serving_files::{
     read::Files,
     shape::{file_key, list_key, FileLine, List},
 };
 use foundation_shared_kernel::settings;
+use lakehouse::catalog::contract_table;
+use lane::serving_store::ServingStore;
+use object_store::WorkStoreSettings;
 use serde::{Deserialize, Serialize};
 
 use crate::answers_file::{Answers, AnswersFile};

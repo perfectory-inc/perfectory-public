@@ -398,7 +398,7 @@ async fn read(
     profile: &[(&str, &str)],
     known: &str,
 ) -> anyhow::Result<Read> {
-    let pool = foundation_publisher_core::ledger_pool::connect(source)
+    let pool = lane::ledger_pool::connect(source)
         .await
         .context("a restored copy of the old Gongzzang's databases does not connect")?;
     let databases: Vec<String> = sqlx::query_scalar(
@@ -412,12 +412,9 @@ async fn read(
     let (mut columns, mut estimates) = (Vec::new(), Vec::new());
     let (mut counts, mut people) = (serde_json::Map::new(), Value::Null);
     for database in databases.iter().filter(|name| name.as_str() != "rdsadmin") {
-        let pool =
-            foundation_publisher_core::ledger_pool::connect(&within_database(source, database))
-                .await
-                .with_context(|| {
-                    format!("the restored copy's database {database} does not connect")
-                })?;
+        let pool = lane::ledger_pool::connect(&within_database(source, database))
+            .await
+            .with_context(|| format!("the restored copy's database {database} does not connect"))?;
         let mut conn = pool.acquire().await?;
         let within = |schema: String| format!("{database}.{schema}");
         let found: Vec<(String, String, String, String)> =
@@ -477,7 +474,7 @@ pub async fn run() -> anyhow::Result<()> {
     }
     let counts = Value::Object(counts);
     let listings = {
-        let pool = foundation_publisher_core::ledger_pool::connect(&within_database(
+        let pool = lane::ledger_pool::connect(&within_database(
             &settings::required(SOURCE)?,
             LISTINGS_DATABASE,
         ))
@@ -492,7 +489,7 @@ pub async fn run() -> anyhow::Result<()> {
     summary["profile"] = Value::Object(members.profile);
     summary["logins"] = logins.report;
     summary["logins"]["profile"] = counts;
-    foundation_publisher_core::pipes::outcome("unchanged", Some(&summary));
+    lane::pipes::outcome("unchanged", Some(&summary));
     Ok(())
 }
 

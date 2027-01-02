@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use foundation_outbox::object_storage::SaidNames;
+use object_store::SaidNames;
 
 /// A 시도 or 시군구 in force.
 pub struct Region<'a> {

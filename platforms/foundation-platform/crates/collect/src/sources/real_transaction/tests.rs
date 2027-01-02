@@ -1,6 +1,6 @@
 use chrono::{DateTime, Utc};
-use foundation_outbox::FileObjectStorage;
-use foundation_publisher_core::provider_outcome::{is_blocked, is_stop};
+use lane::provider_outcome::{is_blocked, is_stop};
+use object_store::FileObjectStorage;
 use serde_json::json;
 use wiremock::{
     matchers::{method, query_param},

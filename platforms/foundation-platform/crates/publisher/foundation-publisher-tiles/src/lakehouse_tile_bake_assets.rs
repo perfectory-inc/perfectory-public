@@ -11,9 +11,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::BufWriter;
 use std::sync::Arc;
 
-use foundation_publisher_core::serving_store::{edition_of, ServingStore};
 use foundation_serving_files::shape::Built;
 use foundation_serving_files::write::{archive_key, Baked, Store, Writer, Written};
+use lane::serving_store::{edition_of, ServingStore};
 use serde::Serialize;
 use uuid::Uuid;
 

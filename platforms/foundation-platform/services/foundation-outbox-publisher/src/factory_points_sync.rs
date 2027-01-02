@@ -13,8 +13,6 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{ensure, Context as _};
 use foundation_contracts::factories::{FactoryPoints, Industry};
-use foundation_outbox::object_storage::FACTORY_POINTS;
-use foundation_publisher_core::{code_change, serving_store::edition_of};
 use foundation_publisher_silver::duckdb::Connection;
 use foundation_publisher_silver::duckdb_parquet_stage::{
     table_at, with_contract_columns, DuckDbParquetStage, LakehouseRead,
@@ -22,6 +20,8 @@ use foundation_publisher_silver::duckdb_parquet_stage::{
 use foundation_serving_files::datasets;
 use foundation_shared_kernel::{industry_codes::industry_codes, settings};
 use lakehouse_domain::{CURRENT_ROWS_COLUMNS, CURRENT_ROWS_FILTER, CURRENT_ROWS_SOURCE};
+use lane::{code_change, serving_store::edition_of};
+use object_store::FACTORY_POINTS;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -135,7 +135,7 @@ fn answer(connection: &Connection, folder: &Path) -> anyhow::Result<()> {
 /// or fewer of them at a point than the last one allows.
 pub async fn run() -> anyhow::Result<()> {
     let contract = index_contract()?;
-    let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
+    let catalog = lakehouse::catalog::catalog_from_env().await?;
     let mut heads = BTreeMap::new();
     for table in inputs(&contract) {
         heads.insert(
@@ -157,7 +157,7 @@ pub async fn run() -> anyhow::Result<()> {
     let behind = Behind::of(&writer, behind, &heads, &code_version()?).await?;
     if is_last && behind.is_empty() {
         println!("factory-points {}", json!({"heads": heads, "copy": null}));
-        foundation_publisher_core::pipes::outcome("unchanged", Some(&json!({"heads": heads})));
+        lane::pipes::outcome("unchanged", Some(&json!({"heads": heads})));
         return Ok(());
     }
     let work = settings::one(WORK_ENV)?.map_or_else(std::env::temp_dir, PathBuf::from);
@@ -185,7 +185,7 @@ pub async fn run() -> anyhow::Result<()> {
     let told = told.put(&writer).await?;
     let summary = json!({"about": about, "beside_the_last": beside, "copy": key, "edition": told});
     println!("factory-points {summary}");
-    foundation_publisher_core::pipes::outcome("changed", Some(&summary));
+    lane::pipes::outcome("changed", Some(&summary));
     Ok(())
 }
 

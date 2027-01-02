@@ -17,18 +17,15 @@
 use std::{collections::BTreeMap, path::PathBuf};
 
 use anyhow::Context;
-use foundation_publisher_core::{
-    code_change,
-    lakehouse_catalog::{contract_table, CatalogSettings},
-    ledger_pool, pipes,
-};
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead, LAKEHOUSE_CATALOG},
     input_source::{InputPins, Source},
     lineage_review_queue_stage::{inputs, review_list, LINEAGE_SOURCE},
 };
 use foundation_shared_kernel::settings;
+use lakehouse::catalog::{contract_table, CatalogSettings};
 use lakehouse_infrastructure::{AllowedTables, IcebergRestCatalog};
+use lane::{code_change, ledger_pool, pipes};
 use serde_json::json;
 use stewardship_domain::{handoff::ReviewHandoff, ItemKind};
 use stewardship_infrastructure::PgLineageStewardshipStore;

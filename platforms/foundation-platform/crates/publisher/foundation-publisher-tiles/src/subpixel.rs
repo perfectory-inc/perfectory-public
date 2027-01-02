@@ -12,7 +12,7 @@
 
 use anyhow::ensure;
 
-pub(crate) use foundation_publisher_core::wkb_polygons::{polygons, Polygons};
+pub(crate) use lane::wkb_polygons::{polygons, Polygons};
 
 /// Web Mercator pixel coordinates at `zoom`, 256 pixels per tile.
 fn pixel((lon, lat): (f64, f64), zoom: u8) -> (f64, f64) {

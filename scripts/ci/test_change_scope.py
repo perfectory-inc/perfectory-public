@@ -493,7 +493,7 @@ class MainOnlyTest(unittest.TestCase):
             f"{area}/migrations/20260719000001_foundation_platform_schema.sql",
             f"{area}/infra/aws-base/foundation-runtime-grants-aws.sql",
             # A crate with a database test, one such a crate is built from, and the test frame itself.
-            f"{area}/crates/foundation-outbox/src/lib.rs",
+            f"{area}/crates/object-store/src/lib.rs",
             f"{area}/crates/foundation-shared-kernel/src/lib.rs",
             f"{area}/crates/technical/foundation-disposable-database/src/production.rs",
         )

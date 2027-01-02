@@ -37,7 +37,7 @@ rules:
         # Still read by hand; each line goes with its conversion.
         - /platforms/foundation-platform/services/foundation-api/src/
         - /platforms/foundation-platform/services/foundation-outbox-publisher/src/
-        - /platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/public_data_control_support.rs
+        - /platforms/foundation-platform/crates/lane/src/public_data_control_support.rs
     pattern-either:
       - patterns:
           - pattern-either:

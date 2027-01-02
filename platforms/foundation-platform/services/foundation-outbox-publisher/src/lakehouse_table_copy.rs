@@ -15,12 +15,9 @@ use std::{
 
 use anyhow::{ensure, Context};
 use clap::Args;
-use foundation_publisher_core::{
-    lakehouse_catalog::{contract_table, table_ident, CatalogSettings},
-    lakehouse_role,
-};
 use futures_util::{stream, StreamExt as _};
 use iceberg::{io::FileIO, spec::TableMetadata, table::Table, Catalog};
+use lakehouse::catalog::{contract_table, table_ident, CatalogSettings};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
@@ -62,7 +59,7 @@ struct Copied {
 
 pub(crate) async fn run(asked: Asked) -> anyhow::Result<()> {
     let (catalog, _) = CatalogSettings::from_env()?.open(&[]).await?;
-    let new = lakehouse_role::files(&asked.region).await;
+    let new = lakehouse::role::files(&asked.region).await;
     let (old, new) = (catalog.as_ref(), &new);
     let copies: Vec<_> = asked
         .tables

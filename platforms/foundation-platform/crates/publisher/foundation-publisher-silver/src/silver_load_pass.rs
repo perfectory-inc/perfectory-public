@@ -12,9 +12,7 @@
 //! each compare reads only what it filters, as the load did before the pass.
 
 use anyhow::Context;
-use foundation_publisher_core::lakehouse_data_commit::{
-    CurrentTableUnbuilt, StagedFile, TableShape,
-};
+use lakehouse::data_commit::{CurrentTableUnbuilt, StagedFile, TableShape};
 use lakehouse_domain::{LakehouseTableContract, TableName};
 use lakehouse_infrastructure::{
     iceberg_rest_catalog::CurrentRowsAt, IcebergRestCatalog, SnapshotPin,
@@ -184,7 +182,7 @@ pub struct PassRows {
 
 /// The `DuckDB` expression whose value is a row's partition under `field` of the contract: a column (identity), or
 /// `truncate(W, column)` of a text column, its first W characters, which the committer reads back from the file's
-/// bounds (`lakehouse_data_commit`). A pass writes one file per partition, so each must be one of these: the 실거래
+/// bounds (`lakehouse::data_commit`). A pass writes one file per partition, so each must be one of these: the 실거래
 /// table is `truncate(4, deal_ym)` (W121g, 2026-12-04: its first pass of one commit refused it).
 ///
 /// # Errors

@@ -46,8 +46,8 @@ use std::{
 use anyhow::{ensure, Context};
 use chrono::Utc;
 use flate2::Crc;
-use foundation_outbox::{object_storage::WorkStoreSettings, R2ObjectStorage};
 use foundation_shared_kernel::pnu::SigunguCrosswalk;
+use object_store::{R2ObjectStorage, WorkStoreSettings};
 use serde::Serialize;
 #[cfg(test)]
 use serde_json::{json, Value};

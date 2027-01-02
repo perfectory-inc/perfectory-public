@@ -2,10 +2,10 @@
 //! share. A lane that only reads these counts none of the rules the search index's own lane applies (`code_versions.py`).
 
 use anyhow::{ensure, Context};
-use foundation_outbox::object_storage::{ServingFileKind, ServingFileStore, WorkStoreSettings};
-use foundation_publisher_core::acceptance_gates;
 use foundation_shared_kernel::settings;
+use lane::acceptance_gates;
 use meilisearch_sdk::settings::Settings;
+use object_store::{ServingFileKind, ServingFileStore, WorkStoreSettings};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -168,7 +168,7 @@ pub async fn copy_pin(
     what: &str,
 ) -> anyhow::Result<i64> {
     catalog
-        .load_input_pin(foundation_publisher_core::lakehouse_catalog::contract_table(table)?)
+        .load_input_pin(lakehouse::catalog::contract_table(table)?)
         .await?
         .with_context(|| format!("{table} does not exist"))?
         .with_context(|| format!("{table} holds no rows to copy {what} from"))

@@ -13,8 +13,8 @@ use std::collections::BTreeSet;
 
 use anyhow::{bail, Context as _};
 use async_trait::async_trait;
-use foundation_outbox::R2ObjectStorage;
 use futures_util::{stream, StreamExt as _, TryStreamExt as _};
+use object_store::R2ObjectStorage;
 use serde::Serialize;
 use sqlx::PgPool;
 

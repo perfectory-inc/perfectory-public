@@ -22,8 +22,8 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{ensure, Context};
 use duckdb::Connection;
-use foundation_outbox::object_storage::{R2ObjectStorage, WorkStoreSettings, WORK_BUCKET_ENV};
 use foundation_shared_kernel::settings;
+use object_store::{R2ObjectStorage, WorkStoreSettings, WORK_BUCKET_ENV};
 use serde::{Deserialize, Serialize};
 
 use crate::kind_versions_stage::{sql_dir, Spooled};

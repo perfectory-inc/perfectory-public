@@ -21,7 +21,7 @@
 //! whose objects, read by their ZIP member names, cover the contract's regions (`land.rs`); every
 //! complete one loads oldest first as the hub lanes' months do. Steps 2 and 3 are the same: the
 //! table's own record, the lane's existing export, the same load.
-use foundation_publisher_core::code_change;
+use ::lane::code_change;
 use foundation_shared_kernel::settings;
 use std::collections::BTreeSet;
 
@@ -30,7 +30,7 @@ use lakehouse_infrastructure::IcebergRestCatalog;
 use serde::Deserialize;
 
 use crate::row_account_count::said_of_summary;
-use foundation_publisher_core::lakehouse_data_commit::{row_account::UNREAD_VALUES, Cells, Said};
+use ::lakehouse::{data_commit::row_account::UNREAD_VALUES, data_commit::Cells, data_commit::Said};
 
 mod duckdb_release;
 mod execute;
@@ -149,7 +149,7 @@ fn finish(line: &str, plan: bool, mut summary: serde_json::Value) -> anyhow::Res
     if line.contains(" reason=already_loaded ") {
         summary = code_change::settled(summary, code_change::rebuild()?.as_deref());
     }
-    foundation_publisher_core::pipes::outcome(word, Some(&summary));
+    ::lane::pipes::outcome(word, Some(&summary));
     Ok(())
 }
 
@@ -245,12 +245,9 @@ async fn run_lane(
     let contract = lane.contract()?.under(&code_version()?);
     let runtime = runtime(lane, lookup)?;
     // One step at a time: the ledger read, then nothing else.
-    let pool = foundation_publisher_core::ledger_pool::connect(&super::required_lookup(
-        lookup,
-        "DATABASE_URL",
-    )?)
-    .await
-    .context("cannot connect to the Bronze ledger")?;
+    let pool = ::lane::ledger_pool::connect(&super::required_lookup(lookup, "DATABASE_URL")?)
+        .await
+        .context("cannot connect to the Bronze ledger")?;
     ensure!(
         contract.land.is_none(),
         "a land lane runs by its editions (run_land), never in a family"
@@ -380,7 +377,7 @@ fn past_editions(lookup: &mut impl FnMut(&str) -> Option<String>) -> BTreeSet<St
 
 /// The run's catalog (`CatalogSettings`: on Lakekeeper, the lane's client).
 async fn lakehouse_catalog() -> anyhow::Result<IcebergRestCatalog> {
-    foundation_publisher_core::lakehouse_catalog::CatalogSettings::from_env()
+    ::lakehouse::catalog::CatalogSettings::from_env()
         .context("the Silver refresh reads the lakehouse catalog")?
         .rest_catalog()
         .await
@@ -454,12 +451,9 @@ async fn run_land(
     let runtime = runtime(lane, lookup)?;
     let step = land_step(lookup)?;
     let named = past_editions(lookup);
-    let pool = foundation_publisher_core::ledger_pool::connect(&super::required_lookup(
-        lookup,
-        "DATABASE_URL",
-    )?)
-    .await
-    .context("cannot connect to the Bronze ledger")?;
+    let pool = ::lane::ledger_pool::connect(&super::required_lookup(lookup, "DATABASE_URL")?)
+        .await
+        .context("cannot connect to the Bronze ledger")?;
     let measured = land::read_measured(&pool, &rule.source).await;
     let changes = match &rule.changes_source {
         Some(source) => land::read_measured(&pool, source).await,
@@ -564,7 +558,7 @@ async fn refresh_land(
                     )
                     .filter(|table| table.current_table().is_some())
                 {
-                    foundation_publisher_core::lakehouse_data_commit::LakehouseDataCommitter::from_env()
+                    ::lakehouse::data_commit::LakehouseDataCommitter::from_env()
                         .await?
                         .follow_current_of(table)
                         .await?;
@@ -1088,7 +1082,7 @@ pub(super) fn decide_parts(
 }
 
 async fn read_manifest(
-    storage: &foundation_outbox::R2ObjectStorage,
+    storage: &::object_store::R2ObjectStorage,
     key: &str,
 ) -> anyhow::Result<Option<HubManifest>> {
     if !storage.object_exists(key).await? {
@@ -1115,8 +1109,8 @@ async fn refresh_parts(
         .context("a part lane has a handoff prefix")?;
     let key = manifest_key(prefix, release)?;
     // W140: the parts and their manifest are in the work store, written and read inside AWS.
-    let work_store = foundation_outbox::object_storage::WorkStoreSettings::from_env()?;
-    let storage = foundation_outbox::R2ObjectStorage::work_store(&work_store)
+    let work_store = ::object_store::WorkStoreSettings::from_env()?;
+    let storage = ::object_store::R2ObjectStorage::work_store(&work_store)
         .await
         .context("a part lane reads the work store")?;
     let mut manifest = read_manifest(&storage, &key).await?;

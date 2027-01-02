@@ -26,7 +26,7 @@
 //! recur are written once ([`mode`]). [`run`] plans, fetches and reports; [`bronze`] is the one way in, [`received`] writes
 //! down what came, and [`seen`] is what a run knows of it.
 
-use foundation_publisher_core::runtime_environment;
+use ::lane::runtime_environment;
 
 mod body_retry;
 pub mod bronze;

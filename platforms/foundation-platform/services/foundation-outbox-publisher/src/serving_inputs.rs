@@ -1,8 +1,8 @@
 //! What a run that puts files for the services reads, or why it reads nothing yet.
 
-use foundation_publisher_core::pipes;
 use foundation_publisher_silver::input_source::InputPins;
 use lakehouse_infrastructure::IcebergRestCatalog;
+use lane::pipes;
 use serde_json::json;
 
 use crate::{

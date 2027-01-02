@@ -10,8 +10,8 @@ use collection_domain::{
     BronzeObjectKeyParts,
 };
 use flate2::read::MultiGzDecoder;
-use foundation_outbox::{ObjectStorageService, ObjectStorageStreamingService};
 use foundation_shared_kernel::Sha256Hex;
+use object_store::{ObjectStorageService, ObjectStorageStreamingService};
 use serde_json::{json, Value as JsonValue};
 use sqlx::PgPool;
 

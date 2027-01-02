@@ -23,6 +23,6 @@ rules:
         - /platforms/**/*.py
         - /tools/semgrep/rules/a-table-is-never-renamed.rs
       exclude:
-        - /platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/lakehouse_data_commit.rs
+        - /platforms/foundation-platform/crates/lakehouse/src/data_commit.rs
         - /platforms/foundation-platform/infra/aws-lakekeeper/probes/
     pattern-regex: (?<!self\.inner)\.rename_table\s*\(
