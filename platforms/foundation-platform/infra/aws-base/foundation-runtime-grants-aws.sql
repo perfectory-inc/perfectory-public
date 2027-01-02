@@ -277,9 +277,6 @@ GRANT EXECUTE ON FUNCTION listing.listings_past_retention(integer), listing.phot
     listing.listing_reports_past_retention(integer) TO foundation_listing_eraser;
 GRANT SELECT, DELETE ON TABLE listing.photo_leaving TO foundation_listing_eraser;
 GRANT SELECT ON TABLE listing.photo_to_delete TO foundation_listing_eraser;
--- The release before calls these; they go once none does.
-GRANT EXECUTE ON FUNCTION listing.photos_past_retention(integer), listing.photos_of_no_listing(uuid[]),
-    listing.photo_uploads_ended(uuid[]) TO foundation_listing_eraser;
 GRANT EXECUTE ON FUNCTION
     listing.audit(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean,
                  text, text, text, jsonb, jsonb, text, text, text, text, text, uuid)
