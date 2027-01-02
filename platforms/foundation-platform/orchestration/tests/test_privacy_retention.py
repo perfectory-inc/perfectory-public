@@ -1,8 +1,8 @@
 """The retention list is the one place a kind of personal data gets its period (config/privacy-retention.contract.json).
 
-A member or listing table nobody classified is personal data with no period and no erasure; a backup period the policy
-sentence does not match promises a member less than the backups keep; a store kept for a period with no code that ends
-it keeps the data forever. These tests refuse all three.
+A backup period the policy sentence does not match promises a member less than the backups keep; a store kept for a
+period with no code that ends it keeps the data forever. These tests refuse both. That every table with a member's column
+is in the list is services/foundation-member-api tests/privacy.rs.
 """
 
 import json
@@ -109,29 +109,14 @@ def at(document, dotted):
     return document
 
 
-def created_tables():
-    pattern = re.compile(r"CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?((?:member|listing)\.[a-z_]+)", re.IGNORECASE)
-    dropped = re.compile(r"^DROP\s+TABLE\s+([^;]+);", re.IGNORECASE | re.MULTILINE)
-    tables = set()
-    for path in sorted(MIGRATIONS):
-        text = path.read_text(encoding="utf-8")
-        tables |= {match.lower() for match in pattern.findall(text)}
-        tables -= {name for names in dropped.findall(text) for name in re.findall(r"(?:member|listing)\.[a-z_]+", names)}
-    return tables
-
-
 class RetentionContract(unittest.TestCase):
     def setUp(self):
         self.contract = load(CONTRACT)
         self.platform = load(PLATFORM_CONTRACT)
 
-    def test_every_member_and_listing_table_is_classified(self):
+    def test_a_store_belongs_to_one_kind(self):
         stores = [store for kind in self.contract["kinds"] for store in kind["stores"]]
-        self.assertEqual(len(stores), len(set(stores)), "a store belongs to one kind")
-        classified = set(stores) | set(self.contract["not_personal"])
-        tables = created_tables()
-        self.assertIn("member.contact_version", tables)
-        self.assertEqual(tables - classified, set(), "a member or listing table with no retention kind")
+        self.assertEqual(len(stores), len(set(stores)))
 
     def test_each_kind_says_what_leaving_does(self):
         # Every kind a leaving erases waits the one period; none states days of its own.
