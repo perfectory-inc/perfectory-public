@@ -11,8 +11,8 @@ this module; nothing here names a lane. For a run:
    on its read prefixes), with an expiration. Step one: a collector commits as it goes and stops
    and resumes safely, so the credentials are not renewed; a run past the lifetime loses its last request and the
    next beat goes on. Before the owner has placed the token the vendor answers inert.
-3. Its source keys (contract collect.source_secrets) from Secrets Manager under its own role; its database is the
-   foundation runtime role on RDS (the Bronze ledger).
+3. Its source keys (contract collect.source_secrets) from Secrets Manager under its own role; its database
+   role, when it opens the database, is the one the contract names (`database`).
 4. Its state, one R2 object per run (contract collect.state_reason): the newest <state>/<lane>/aws/ object, or with
    none the newest <state>/<lane>/host/ object the host copy wrote. With neither it asks its source nothing.
 5. The publisher's command, one subprocess in the run's temporary directory, launched by Dagster Pipes
@@ -1046,7 +1046,7 @@ def run_catalog_client(parameters, job_id):
     return {**client, **({env_name("LAKEHOUSE_CATALOG_HANDED_TOKENS"): handed} if handed else {})}
 
 
-def database_url(client, platform, role="runtime"):
+def database_url(client, platform, role):
     """The foundation database as `role`, over TLS: the one way a run connects. The contract names each role's secret
     (database.foundation.<role>_secret); the two erasure roles share one, each with its own keys. A role it does not name
     is a KeyError."""
@@ -1234,7 +1234,7 @@ def environment(lane, credentials, url, keys, work, refresh, reader_refresh=None
         env_name("LAKEHOUSE_WRITER_SESSION_TOKEN"): writer["session_token"],
         **reader_environment(credentials.get("reader"), reader_refresh),
         CREDENTIAL_PROCESS_ENV: refresh,
-        "DATABASE_URL": url,
+        **({"DATABASE_URL": url} if url else {}),
         f"{prefix}_OUTPUT_DIR": str(work / "output"),
         f"{prefix}_STATE_DIR": str(work / "state"),
     }
@@ -1280,7 +1280,8 @@ def collect(job_id, run_id, secrets_client, parameters_client, lambda_client, lo
     lane = platform["collect"]["lanes"][job_id]
     credentials = vended(lambda_client, vendor_function(platform), job_id, run_id)
     keys = {**source_keys(secrets_client, platform, lane), **run_catalog_client(parameters_client, job_id)}
-    url = database_url(secrets_client, platform, lane.get("database", "runtime"))
+    # A lane that names no role opens no database.
+    url = database_url(secrets_client, platform, lane["database"]) if "database" in lane else None
     store, bucket, prefix = store_factory(credentials), credentials["bucket"], state_prefix(platform, job_id)
     keeps_state = lane.get("state") not in NO_STATE_OBJECT
     with tempfile.TemporaryDirectory(prefix=f"{job_id}-") as scratch:

@@ -193,7 +193,7 @@ resource "aws_ecs_task_definition" "staff" {
       essential = true
       environment = concat([
         { name = "MALLOC_ARENA_MAX", value = "2" },
-        # Its own role (contract database.foundation.staff_username): the runtime role's rights and alone what staff ask for and decide.
+        # Its own role (contract database.foundation.staff_username): what staff ask for and decide.
         { name = "DATABASE_URL", value = "postgres://${local.foundation.staff_username}@${local.staff_database}?sslmode=verify-full&sslrootcert=${module.database_trust.file}&application_name=foundation-api" },
         { name = "FOUNDATION_PLATFORM_API_BIND_ADDR", value = "127.0.0.1:${local.staff_service.api_port}" },
         # Its pool, from the instance's one connection budget (contract database.connection_budget).

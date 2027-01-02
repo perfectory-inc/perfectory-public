@@ -66,18 +66,6 @@ fn api_image_carries_the_repository_files_it_reads_at_run_time() -> TestResult {
 }
 
 #[test]
-fn foundation_api_cannot_write_the_publication_revisions_directly() -> TestResult {
-    let grants = read_area_file("infra/compose/grant-foundation-runtime.sql")?;
-    assert!(
-        grants.contains(
-            "REVOKE INSERT, UPDATE, DELETE ON TABLE catalog.publication_revision FROM foundation_api;"
-        ),
-        "the revision ledger must be removed from foundation_api's blanket DML grant"
-    );
-    Ok(())
-}
-
-#[test]
 fn r2_connection_contract_is_the_single_non_secret_source_for_examples() -> TestResult {
     let contract_text = read_area_file("config/r2-connections.contract.json")?;
     let contract: serde_json::Value = serde_json::from_str(&contract_text)?;

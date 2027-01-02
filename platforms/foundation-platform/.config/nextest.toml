@@ -27,6 +27,8 @@ failure-output = "immediate-final"
 # `a_query_that_takes_much_memory_to_plan_fails_the_test_that_made_it` is of the tests' own tool: the release before
 # asked it of a view that reads less from 20270101320000 on.
 # One is of what no program does: the audit record put back by hand waited for a signature, and now waits for its copy.
+# The last four are out until production runs the release that gives each login its own rights by name: in the one before
+# it they rewrite a map release, record a delivery or read what landed as the tile bakes' login, which no run of it does.
 [profile.before]
 inherits = "ci"
 default-filter = """
@@ -39,6 +41,10 @@ and not test(/(^|::)a_listing_closed_past_its_period_leaves_whole$/)
 and not binary(steward_decisions)
 and not test(/(^|::)a_query_that_takes_much_memory_to_plan_fails_the_test_that_made_it$/)
 and not test(/(^|::)a_move_waits_until_every_row_is_in_a_witnessed_digest$/)
+and not test(/(^|::)direct_sql_cannot_readdress_a_wrong_source_or_change_its_bytes_lineage_or_selection$/)
+and not test(/(^|::)a_release_names_only_file_assets_that_exist_and_keeps_them$/)
+and not test(/(^|::)a_source_ages_by_the_days_another_one_delivered$/)
+and not test(/(^|::)a_load_is_told_every_file_each_time_it_took_a_place$/)
 """
 
 # A test that needs a database makes its own, except these, whose subject is the audit record of the one database CI

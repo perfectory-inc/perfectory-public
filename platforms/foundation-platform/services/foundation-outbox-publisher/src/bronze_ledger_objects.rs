@@ -150,7 +150,7 @@ mod tests {
             )
             .execute(&admin)
             .await?;
-            let pool = login(&admin, "foundation_publisher").await?;
+            let pool = login(&admin, "foundation_reader").await?;
             let objects = objects_of(&pool, &["synthetic__files".to_owned()]).await?;
             let key = |byte: &str| format!("bronze/source=synthetic__files/f--sha256-{}.csv", byte.repeat(64));
             let landings: Vec<_> = objects.iter().map(|object| object.landing.as_str()).collect();

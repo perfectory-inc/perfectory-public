@@ -27,8 +27,8 @@ locals {
   role_password_sql = file("${path.module}/role-password.sql")
 }
 
-# The migrator owns the schema (DDL in every rollout); the runtime role reads and writes rows, which is
-# what a collector does from A2 (infra/compose/grant-foundation-runtime.sql). A new password: raise the
+# The migrator owns the schemas (DDL in every rollout); the runtime role is the collectors', and every role holds what
+# infra/compose/grant-foundation-runtime.sql gives it by name. A new password: raise the
 # version and apply; the rollout's bootstrap sets it.
 resource "aws_secretsmanager_secret" "foundation_migrator" {
   name        = local.foundation.migrator_secret
@@ -56,7 +56,7 @@ resource "aws_secretsmanager_secret_version" "foundation_migrator" {
 resource "aws_secretsmanager_secret" "foundation_runtime" {
   provider    = aws.shared
   name        = local.foundation.runtime_secret
-  description = "The foundation database's runtime role (rows only)."
+  description = "The foundation database's runtime role (the collectors' ledger and the lineage's list)."
 }
 
 ephemeral "aws_secretsmanager_random_password" "foundation_runtime" {
@@ -101,12 +101,11 @@ resource "aws_secretsmanager_secret_version" "foundation_runtime" {
   secret_string_wo_version = 1
 }
 
-# The publisher role: the runtime role's rights and, alone, the
-# publication revisions' INSERT (foundation-runtime-grants-aws.sql). The tile lanes connect as it.
+# The publisher role, which alone may write the map's releases (infra/compose/grant-foundation-runtime.sql). No lane connects as
+# it any more: it goes with their tables.
 resource "aws_secretsmanager_secret" "foundation_publisher" {
-  provider    = aws.shared
   name        = local.foundation.publisher_secret
-  description = "The foundation database's publisher role (the runtime role's rows and the publication revisions)."
+  description = "The foundation database's publisher role (the map's releases)."
 }
 
 ephemeral "aws_secretsmanager_random_password" "foundation_publisher" {
@@ -130,6 +129,7 @@ resource "aws_secretsmanager_secret_version" "foundation_publisher" {
 # The loads' (contract database.foundation.reader_*): read what the collectors landed, and write nothing here
 # (infra/compose/grant-foundation-runtime.sql).
 resource "aws_secretsmanager_secret" "foundation_reader" {
+  provider    = aws.shared
   name        = local.foundation.reader_secret
   description = "The foundation database's reader role (reads the ledger of what the sources gave)."
 }
@@ -152,12 +152,11 @@ resource "aws_secretsmanager_secret_version" "foundation_reader" {
   secret_string_wo_version = 1
 }
 
-# The AWS staff task's foundation-api (contract database.foundation.staff_*): the
-# runtime role's rights and alone the operator ledger's INSERT. Only the staff task's execution role injects it.
+# The AWS staff task's foundation-api (contract database.foundation.staff_*): what staff ask for and decide. Only the staff task's execution role injects it.
 resource "aws_secretsmanager_secret" "foundation_staff" {
   provider    = aws.shared
   name        = local.foundation.staff_secret
-  description = "The foundation database's staff console role (the runtime role's rows and the operator ledger's requests)."
+  description = "The foundation database's staff console role (what staff ask for and decide)."
 }
 
 ephemeral "aws_secretsmanager_random_password" "foundation_staff" {

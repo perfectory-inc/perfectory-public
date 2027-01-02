@@ -15,8 +15,7 @@
         "lineage.review_item",
         "staff.lineage_review_claim",
         "staff.lineage_steward_approval",
-        "staff.lineage_steward_decision",
-        "catalog.lineage_steward_fold"
+        "staff.lineage_steward_decision"
       ]
     },
     {

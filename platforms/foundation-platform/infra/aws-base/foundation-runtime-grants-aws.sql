@@ -1,13 +1,5 @@
--- What the AWS ledger's publisher role writes beyond the runtime role.
---
--- The shared grants file (infra/compose/grant-foundation-runtime.sql) takes the revision ledgers' writes from the
--- runtime role foundation_api, which every run on AWS and, once the staff plane moves, foundation-api connect as.
--- The tile bakes insert a publication revision with each new release: they connect as foundation_publisher
--- (foundation-bootstrap.sql: a member of the runtime role, inheriting its rights), which alone gets the INSERT. The revisions' trigger
--- (publication_revision_publisher_only) still refuses every UPDATE and DELETE and an INSERT outside a publisher
--- transaction.
---
--- AWS only: the migrate task's grants step runs it after the shared file; the host never does.
+-- What the services' logins and the code server's hold on AWS: the migrate task's grants step runs it after the shared file
+-- (infra/compose/grant-foundation-runtime.sql), which has the lanes' and the console's.
 
 -- What a login holds on the members' and the listings' rows is what this file says, and no more. One transaction, so a
 -- running service is never without its rights.
@@ -22,17 +14,11 @@ REVOKE ALL ON ALL SEQUENCES IN SCHEMA member, listing FROM foundation_api, found
     foundation_operator_requests, foundation_publisher, foundation_reader, foundation_staff;
 REVOKE ALL ON SCHEMA member, listing FROM foundation_api;
 
-GRANT INSERT ON TABLE catalog.publication_revision TO foundation_publisher;
-
 -- The code server's sensor operator_run_now reads the console's run-now requests, and writes the one row it judges once a
 -- minute, the console's data status (alerts.py, data_status.py).
 GRANT USAGE ON SCHEMA staff TO foundation_operator_requests;
 GRANT SELECT ON TABLE staff.operator_action TO foundation_operator_requests;
 GRANT SELECT, INSERT, UPDATE ON TABLE staff.data_status TO foundation_operator_requests;
--- By their old names, until the next release.
-GRANT USAGE ON SCHEMA catalog TO foundation_operator_requests;
-GRANT SELECT ON TABLE catalog.operator_action TO foundation_operator_requests;
-GRANT SELECT, INSERT, UPDATE ON TABLE catalog.data_status TO foundation_operator_requests;
 -- The same role is the code server's observer of the listing store (contract collect.observed_sources listing_store): it
 -- executes the function that gives the store's head, and reads no listing.
 GRANT USAGE ON SCHEMA listing TO foundation_operator_requests;

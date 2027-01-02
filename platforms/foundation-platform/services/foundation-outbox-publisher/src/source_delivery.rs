@@ -304,7 +304,7 @@ mod tests {
             "days_since_delivery",
             |admin| async move {
                 let pool =
-                    foundation_disposable_database::login(&admin, "foundation_publisher").await?;
+                    foundation_disposable_database::login(&admin, "foundation_api").await?;
                 // One source gave a file, another in its place, and the first again without a day of its own.
                 sqlx::raw_sql(
                     r#"INSERT INTO collect.received
