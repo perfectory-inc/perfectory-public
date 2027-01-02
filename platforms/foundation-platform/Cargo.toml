@@ -32,6 +32,7 @@ members = [
     "crates/publisher/foundation-publisher-tiles",
     "services/foundation-api",
     "services/foundation-data-api",
+    "services/former-data-api",
     "services/foundation-listing-api",
     "services/foundation-member-api",
     "services/foundation-outbox-publisher",

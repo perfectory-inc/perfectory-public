@@ -44,6 +44,7 @@ foundation-shared-kernel = { workspace = true }
 foundation-workspace-hack.workspace = true
 
 [dev-dependencies]
+former-data-api = { path = "../former-data-api", default-features = false }
 foundation-serving-files = { workspace = true, features = ["test-fixtures"] }
 pmtiles = { workspace = true }
 tower = { workspace = true }

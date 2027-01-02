@@ -1,0 +1,35 @@
+# The former data API and the new one, asked the same over a synthetic nation. This branch is not landed.
+name: try
+on:
+  push:
+    branches: [w/t1-compare-try]
+permissions:
+  contents: read
+concurrency:
+  group: try-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    shell: bash
+    working-directory: platforms/foundation-platform
+env:
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  RUSTFLAGS: -C link-arg=-fuse-ld=lld
+jobs:
+  compare:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
+      - run: |
+          mkdir -p "$RUNNER_TEMP/duckdb"
+          curl -fsSL https://install.duckdb.org/v2.0.0/duckdb-shared-libs-linux-arm64.tar.gz | tar xz -C "$RUNNER_TEMP/duckdb"
+          for name in DUCKDB_LIB_DIR DUCKDB_INCLUDE_DIR LD_LIBRARY_PATH; do echo "$name=$RUNNER_TEMP/duckdb" >> "$GITHUB_ENV"; done
+      - run: command -v ld.lld || { sudo apt-get update -qq && sudo apt-get install -y -qq lld; }
+      - run: |
+          python3 -m venv "$RUNNER_TEMP/venv" && "$RUNNER_TEMP/venv/bin/pip" -q install duckdb==2.0.0
+          "$RUNNER_TEMP/venv/bin/python" ../../measure/data-api/nation.py "$RUNNER_TEMP/nation" 0.002
+      - run: NATION="$RUNNER_TEMP/nation" cargo test -p foundation-data-api --no-default-features --lib every_answer_is_the_one -- --nocapture

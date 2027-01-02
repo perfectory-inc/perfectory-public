@@ -21,6 +21,7 @@ mod cpu;
 mod deals;
 mod industries;
 mod nearby;
+mod nation;
 mod places;
 mod regions;
 mod search;
