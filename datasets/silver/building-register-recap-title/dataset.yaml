@@ -4,6 +4,6 @@ table: silver.building_register_recap_title
 columns:
   total_floor_area_m2:
     range: [0, null]
-    step: datasets/silver/building-register-master/beside_its_buildings.sql
+    step: datasets/silver/building-register-recap-title/beside_its_buildings.sql
   building_coverage_ratio: {range: [0, 100]}
   floor_area_ratio: {range: [0, null]}

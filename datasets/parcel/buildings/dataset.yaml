@@ -74,7 +74,7 @@ steps:
         table: silver.building_register_title
         columns: [pnu, main_or_annex_kind]
         as_written: [floor_area_m2]
-    sql: datasets/silver/building-register-master/beside_its_buildings.sql
+    sql: datasets/silver/building-register-recap-title/beside_its_buildings.sql
     columns: [mgmt_key, total_floor_area_m2, parking_count, building_coverage_ratio, floor_area_ratio, odd]
   floors:
     reads:

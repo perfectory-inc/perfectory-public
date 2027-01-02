@@ -3161,7 +3161,10 @@ name = "foundation-publisher-tiles"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "async-trait",
  "bytes",
+ "catalog-application",
+ "catalog-infrastructure",
  "chrono",
  "csv",
  "flate2",
@@ -3177,6 +3180,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "sqlx",
  "tempfile",
  "tokio",
  "tracing",

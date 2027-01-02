@@ -12,7 +12,10 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+catalog-application = { workspace = true }
+catalog-infrastructure = { workspace = true }
 foundation-contracts = { workspace = true }
+sqlx = { workspace = true, features = ["runtime-tokio-rustls", "postgres", "uuid", "chrono", "macros"] }
 anyhow = { workspace = true }
 bytes = { workspace = true }
 csv = { workspace = true }
@@ -32,6 +35,7 @@ uuid = { workspace = true }
 foundation-workspace-hack.workspace = true
 
 [dev-dependencies]
+async-trait = { workspace = true }
 chrono = { workspace = true }
 flate2 = { workspace = true }
 foundation-serving-files = { workspace = true, features = ["test-fixtures"] }
