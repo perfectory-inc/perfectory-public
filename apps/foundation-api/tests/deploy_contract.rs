@@ -22,7 +22,7 @@ const FOUNDATION_BASELINE_MIGRATIONS: [&str; 4] = [
 fn images_build_from_the_lock_and_run_as_no_root() -> TestResult {
     for dockerfile in [
         "apps/foundation-api/Dockerfile",
-        "apps/foundation-outbox-publisher/Dockerfile.lakehouse-control",
+        "apps/foundation-pipeline/Dockerfile.lakehouse-control",
     ] {
         let contents = read_repo_file(dockerfile)?;
         assert!(contents.contains("--locked"), "{dockerfile}");

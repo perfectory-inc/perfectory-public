@@ -78,8 +78,8 @@
       "infra/aws-lakekeeper/*.{tf,sh,sql}",
       "infra/aws-base/role-password.sql",
       "infra/aws-lakekeeper/probes/*.{py,sh}",
-      "apps/foundation-outbox-publisher/src/lakehouse_catalog_reconcile.rs",
-      "apps/foundation-outbox-publisher/src/lakehouse_catalog_writes_check.rs",
+      "apps/foundation-pipeline/src/lakehouse_catalog_reconcile.rs",
+      "apps/foundation-pipeline/src/lakehouse_catalog_writes_check.rs",
       "infra/aws/r2-vend/r2_credentials.py",
       "scripts/ci/lakekeeper-canary.py"
     ],

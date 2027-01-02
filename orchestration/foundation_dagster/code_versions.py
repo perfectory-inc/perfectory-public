@@ -53,9 +53,9 @@ from foundation_dagster import schedule  # noqa: E402
 
 PLATFORM_ROOT = HERE.parents[1]
 CONTRACT = "config/aws-platform.contract.json"
-MAIN = "apps/foundation-outbox-publisher/src/main.rs"
-ENTRY_CRATE = "apps/foundation-outbox-publisher"
-KIND_REGISTRY = "apps/foundation-outbox-publisher/src/kind_versions_build/kinds.rs"
+MAIN = "apps/foundation-pipeline/src/main.rs"
+ENTRY_CRATE = "apps/foundation-pipeline"
+KIND_REGISTRY = "apps/foundation-pipeline/src/kind_versions_build/kinds.rs"
 # The registry's parent module, whose use lines name its stages (kinds.rs has `use super::*`).
 KIND_REGISTRY_PARENT = ("kind_versions_build",)
 # Where the registry's dataset folders lie, and the module that builds one, by how its dataset.yaml cuts the table: a
@@ -66,7 +66,7 @@ DATASET_ENGINES = {split: ("crates/foundation-publisher-silver", (module,))
 # The module that makes the sections of a document from their folders (contract `sections`), counted the same way.
 SECTION_ENGINE = ("crates/foundation-publisher-silver", ("dataset_stage", "section"))
 # The lanes that load dataset folders from Bronze: each its command and its folders.
-OBJECT_LANES = "apps/foundation-outbox-publisher/src/dataset_object_load.rs"
+OBJECT_LANES = "apps/foundation-pipeline/src/dataset_object_load.rs"
 SPLIT = re.compile(r"^split: (\w+)$", re.M)
 # A file a dataset.yaml names by its path under the platform: the last word of its line, as build.rs finds it.
 NAMED_FILE = re.compile(r"^(?! *#).*?(\S+/\S+\.(?:sql|json))$", re.M)

@@ -12,7 +12,7 @@
       "owner": "foundation-platform",
       "catalog": "lakekeeper",
       "evidence_refs": [
-        "apps/foundation-outbox-publisher/src/media_paper_check_lane.rs",
+        "apps/foundation-pipeline/src/media_paper_check_lane.rs",
         "apps/document-text/document_text/paper_check.py",
         "apps/document-text/document_text/person.py",
         "contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
@@ -26,7 +26,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "apps/foundation-outbox-publisher/src/media_paper_check_lane.rs",
+        "apps/foundation-pipeline/src/media_paper_check_lane.rs",
         "apps/document-text/document_text/paper_check.py"
       ],
       "description": "회차의 물건과 공고를 고른다."
@@ -37,7 +37,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "apps/foundation-outbox-publisher/src/media_paper_check_lane.rs",
+        "apps/foundation-pipeline/src/media_paper_check_lane.rs",
         "apps/document-text/document_text/paper_check.py"
       ],
       "description": "그 물건의 감정평가서와 사진 칸에 온 PDF 를 연다."
@@ -48,7 +48,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "apps/foundation-outbox-publisher/src/media_paper_check_lane.rs",
+        "apps/foundation-pipeline/src/media_paper_check_lane.rs",
         "apps/document-text/document_text/paper_check.py"
       ],
       "description": "그 물건 상세의 감정평가 목록에 달린 파일을 연다."
@@ -59,7 +59,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "apps/foundation-outbox-publisher/src/media_paper_check_lane.rs",
+        "apps/foundation-pipeline/src/media_paper_check_lane.rs",
         "apps/document-text/document_text/paper_check.py"
       ],
       "description": "그 공고의 첨부파일을 연다."
@@ -70,7 +70,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "apps/foundation-outbox-publisher/src/media_paper_check_lane.rs",
+        "apps/foundation-pipeline/src/media_paper_check_lane.rs",
         "apps/document-text/document_text/paper_check.py"
       ],
       "description": "진행 중인 사건을 고른다."
@@ -81,7 +81,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "apps/foundation-outbox-publisher/src/media_paper_check_lane.rs",
+        "apps/foundation-pipeline/src/media_paper_check_lane.rs",
         "apps/document-text/document_text/paper_check.py"
       ],
       "description": "그 사건의 사진 칸에 온 PDF 를 연다."
@@ -92,7 +92,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "apps/foundation-outbox-publisher/src/media_paper_check_lane.rs",
+        "apps/foundation-pipeline/src/media_paper_check_lane.rs",
         "apps/document-text/document_text/paper_check.py"
       ],
       "description": "그 사건의 감정평가서를 연다."

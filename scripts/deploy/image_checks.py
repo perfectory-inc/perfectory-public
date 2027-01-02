@@ -72,9 +72,9 @@ def instance_loads(image: str) -> None:
 
 
 def code_location(image: str) -> None:
-    runs(image, "foundation-outbox-publisher", "verify-lakehouse-engine-extensions")
+    runs(image, "foundation-pipeline", "verify-lakehouse-engine-extensions")
     # The index lane's search engine, by the image's own user on a root it cannot write, as its task runs.
-    runs(image, "foundation-outbox-publisher", "verify-search-engine", options=(
+    runs(image, "foundation-pipeline", "verify-search-engine", options=(
         "--read-only", "--tmpfs", "/tmp", f"--env=FOUNDATION_PLATFORM_SEARCH_INDEX_ENGINE_IMAGE={CONTRACT['data_api']['engine_image']}"))
     runs(image, "python", "-c", "import dagster, dagster_aws, dagster_postgres; print('images: dagster', dagster.__version__)")
     instance_loads(image)
@@ -112,7 +112,7 @@ images = json.load(open("/opt/foundation-platform/current/config/tile-bake-conta
 for program, image in (("ogr2ogr", "gdal"), ("tippecanoe", "tippecanoe")):
     said = subprocess.run([program, "--version"], capture_output=True, text=True, check=True)
     assert images[image]["version_banner"] in said.stdout + said.stderr, (program, said.stdout + said.stderr)
-subprocess.run(["foundation-outbox-publisher", "--help"], capture_output=True, check=True)
+subprocess.run(["foundation-pipeline", "--help"], capture_output=True, check=True)
 print("images: the tiles task holds GDAL, tippecanoe, the publisher and the lane runner", boto3.__version__)
 """
 
@@ -128,7 +128,7 @@ for name, reader in (("complex_document_facts", "area_run"), ("media_paper_check
     subprocess.run([sys.executable, "-m", f"document_text.{reader}", "--help"], capture_output=True, check=True,
                    env={"PATH": "/usr/bin", "PYTHONPATH": lane["environment"]["READER_DIR"]})
 assert "H2Orestart" in subprocess.run(["unopkg", "list", "--shared"], capture_output=True, text=True, check=True).stdout
-subprocess.run(["foundation-outbox-publisher", "--help"], capture_output=True, check=True)
+subprocess.run(["foundation-pipeline", "--help"], capture_output=True, check=True)
 print("images: the documents task holds the reader, the publisher and the lane runner", boto3.__version__)
 """
 

@@ -22,7 +22,7 @@
   "target": {
     "publisher": {
       "context": ".",
-      "dockerfile": "apps/foundation-outbox-publisher/Dockerfile.lakehouse-control",
+      "dockerfile": "apps/foundation-pipeline/Dockerfile.lakehouse-control",
       "contexts": {
         "sccache": ".build/sccache"
       },
@@ -41,7 +41,7 @@
       "context": ".",
       "dockerfile": "orchestration/deploy/Dockerfile.aws",
       "contexts": {
-        "foundation-outbox-publisher:local": "target:publisher",
+        "foundation-pipeline:local": "target:publisher",
         "foundation-engine-extensions:local": ".build/extensions",
         "foundation-cosign:local": ".build/cosign"
       }
@@ -50,7 +50,7 @@
       "context": ".",
       "dockerfile": "orchestration/deploy/Dockerfile.aws-tiles",
       "contexts": {
-        "foundation-outbox-publisher:local": "target:publisher",
+        "foundation-pipeline:local": "target:publisher",
         "foundation-engine-extensions:local": ".build/extensions",
         "foundation-tippecanoe:local": "target:tippecanoe"
       }
@@ -59,7 +59,7 @@
       "context": ".",
       "dockerfile": "orchestration/deploy/Dockerfile.aws-documents",
       "contexts": {
-        "foundation-outbox-publisher:local": "target:publisher",
+        "foundation-pipeline:local": "target:publisher",
         "foundation-engine-extensions:local": ".build/extensions",
         "intelligence-document-text:local": "target:reader"
       }
@@ -69,7 +69,7 @@
       "dockerfile": "orchestration/deploy/Dockerfile.aws-services",
       "target": "data-api",
       "contexts": {
-        "foundation-outbox-publisher:local": "target:publisher"
+        "foundation-pipeline:local": "target:publisher"
       },
       "args": {
         "SOURCE_DATE_EPOCH": "0"
@@ -83,7 +83,7 @@
       "dockerfile": "orchestration/deploy/Dockerfile.aws-services",
       "target": "listing-api",
       "contexts": {
-        "foundation-outbox-publisher:local": "target:publisher"
+        "foundation-pipeline:local": "target:publisher"
       },
       "args": {
         "SOURCE_DATE_EPOCH": "0"
@@ -97,7 +97,7 @@
       "dockerfile": "orchestration/deploy/Dockerfile.aws-services",
       "target": "member-api",
       "contexts": {
-        "foundation-outbox-publisher:local": "target:publisher"
+        "foundation-pipeline:local": "target:publisher"
       },
       "args": {
         "SOURCE_DATE_EPOCH": "0"

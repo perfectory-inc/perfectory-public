@@ -21,7 +21,7 @@ from pathlib import Path
 PLATFORM = Path(__file__).resolve().parents[3]
 ROOTS = (
     *sorted((PLATFORM / "crates").glob("foundation-publisher-*")),
-    PLATFORM / "apps" / "foundation-outbox-publisher" / "src",
+    PLATFORM / "apps" / "foundation-pipeline" / "src",
 )
 SOURCES = (".rs", ".sql")
 SKIPPED_DIRS = {"tests", "target"}
@@ -33,8 +33,8 @@ OWN_SPLIT = re.compile(r"PARTITION_BY|\bversions::diff\(|\bversions::stage\(")
 # path, the one diff of a table no PNU keys (revision 2026-11-26).
 SHARED = {
     "crates/foundation-publisher-silver/src/kind_versions_stage.rs",
-    "apps/foundation-outbox-publisher/src/kind_versions_build.rs",
-    "apps/foundation-outbox-publisher/src/kind_versions_build/whole.rs",
+    "apps/foundation-pipeline/src/kind_versions_build.rs",
+    "apps/foundation-pipeline/src/kind_versions_build/whole.rs",
 }
 
 # What still does it on its own, and why. Each line goes when its lane moves onto the shared driver.
@@ -45,7 +45,7 @@ DECLARED = {
     "crates/foundation-publisher-silver/src/duckdb_parquet_stage.rs":
         "not a lane's spool: the one staged-file writer (copy_parts) writes a bucketed table's files, one "
         "set per Iceberg bucket, in one COPY for the commit; it splits no lane's read",
-    "apps/foundation-outbox-publisher/src/place_id_versions_build.rs":
+    "apps/foundation-pipeline/src/place_id_versions_build.rs":
         "not a table by PNU: the place id tables are keyed and partitioned by (unit, scope); one read of "
         "the registry, then a region at a time",
 }

@@ -1,7 +1,7 @@
 [package]
 name = "foundation-publisher-tiles"
 version = "0.1.0"
-description = "The outbox-publisher tile lane: the bake of a map's archives and the making of the map."
+description = "The pipeline's tile lane: the bake of a map's archives and the making of the map."
 edition.workspace = true
 rust-version.workspace = true
 license-file.workspace = true

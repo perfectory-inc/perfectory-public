@@ -12,7 +12,7 @@ fn build_versions_commands_are_explicit() -> anyhow::Result<()> {
         ("run-map-edit-fold", Command::RunMapEditFold),
     ] {
         assert_eq!(
-            parse_command(["foundation-outbox-publisher", name])?,
+            parse_command(["foundation-pipeline", name])?,
             command,
             "{name}"
         );
@@ -23,10 +23,7 @@ fn build_versions_commands_are_explicit() -> anyhow::Result<()> {
 #[test]
 fn a_gold_versions_build_is_a_command() -> anyhow::Result<()> {
     assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "build-factory-industry-versions"
-        ])?,
+        parse_command(["foundation-pipeline", "build-factory-industry-versions"])?,
         Command::KindVersions(Table(KindVersions("build-factory-industry-versions")))
     );
     Ok(())

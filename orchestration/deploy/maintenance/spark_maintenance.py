@@ -86,7 +86,7 @@ def manifests(spark, table, plan, now):
     return rows(spark, f"CALL {CATALOG}.system.rewrite_manifests(table => '{table}')")
 
 
-# What a versions build records of its inputs (apps/foundation-outbox-publisher gold_versions_commit): the commit
+# What a versions build records of its inputs (apps/foundation-pipeline gold_versions_commit): the commit
 # its next run plans from is the newest of main's lineage that records the version sequence, and that commit's input
 # snapshots are the build's pins; each pin is kept under the build's input tag, one per consumer table.
 VERSION_SEQ_PROPERTY = "foundation.version-seq"

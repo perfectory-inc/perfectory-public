@@ -29,7 +29,7 @@
       "evidence_refs": [
         "contracts/lakehouse/industrial_complex_lakehouse_contracts.json",
         "crates/foundation-publisher-silver/src/parcel_boundary_served_stage.rs",
-        "apps/foundation-outbox-publisher/src/kind_versions_build.rs"
+        "apps/foundation-pipeline/src/kind_versions_build.rs"
       ],
       "catalog": "lakekeeper"
     }
@@ -42,7 +42,7 @@
       "status": "implemented",
       "via": [
         "crates/foundation-publisher-silver/src/parcel_shape.rs",
-        "apps/foundation-outbox-publisher/src/kind_versions_build.rs"
+        "apps/foundation-pipeline/src/kind_versions_build.rs"
       ],
       "description": "장소의 도형이다: 고른 판이 그 장소의 지금 번호로 그린 것이고, 그렇게 그리지 않은 장소는 가졌던 번호까지 찾아 가장 늦게 그린 판의 것이다."
     },
@@ -82,7 +82,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "apps/foundation-outbox-publisher/src/tile_assets.rs",
+        "apps/foundation-pipeline/src/tile_assets.rs",
         "orchestration/foundation_dagster/tile_lane.py"
       ],
       "description": "AWS 타일 레인 parcel_tile_bake(자산 셋)가 접두(시도)마다 머리의 그 시도를 읽어 굽고, 시도마다 머리의 상태(행 수·digest 합)를 입력 버전으로 본다(§10). 레인이 멈춰 있는 동안(다각형 편집 접기 전환 전)은 아무도 읽지 않는다."

@@ -17,7 +17,7 @@ COPY apps/foundation-api /workspace/apps/foundation-api
 COPY apps/foundation-data-api /workspace/apps/foundation-data-api
 COPY apps/foundation-listing-api /workspace/apps/foundation-listing-api
 COPY apps/foundation-member-api /workspace/apps/foundation-member-api
-COPY apps/foundation-outbox-publisher /workspace/apps/foundation-outbox-publisher
+COPY apps/foundation-pipeline /workspace/apps/foundation-pipeline
 COPY migrations /workspace/migrations
 # Everything the crates compile in (include_str!, sqlx::migrate!) lives in these folders, copied whole: a file named one by
 # one here was forgotten when a crate began to read it, and every release build failed for 11 hours (2026-10-29).
