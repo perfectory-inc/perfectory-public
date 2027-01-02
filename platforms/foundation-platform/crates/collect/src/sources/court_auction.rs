@@ -18,7 +18,7 @@ use collection_domain::{
     court_auction::{BlockSignals, PaceRule, RecrawlRule},
     CollectionError,
 };
-use foundation_publisher_core::provider_outcome::Unanswered;
+use lane::provider_outcome::Unanswered;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as JsonValue};
 use tokio::time::Instant;

@@ -5,14 +5,11 @@
 //! nothing otherwise. Dagster starts it when an input's data version changes and at the day's beat.
 
 use anyhow::Context;
-use foundation_publisher_core::{
-    code_change,
-    lakehouse_data_commit::{Computed, LakehouseDataCommitter},
-    pipes,
-};
 use foundation_publisher_silver::current_rows_follow::DuckDbCurrentRows;
 use foundation_shared_kernel::settings;
+use lakehouse::data_commit::{Computed, LakehouseDataCommitter};
 use lakehouse_domain::COMPUTED_CURRENT_TABLES;
+use lane::{code_change, pipes};
 use serde_json::json;
 
 const PREFIX: &str = "FOUNDATION_PLATFORM_COMPUTED_CURRENT";

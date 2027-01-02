@@ -46,7 +46,6 @@ use std::path::Path;
 
 use anyhow::{bail, Context};
 use catalog_domain::real_estate_broker::{name_key, number_key, unit_key};
-use foundation_publisher_core::code_change;
 use foundation_publisher_silver::duckdb_parquet_stage::LAKEHOUSE_CATALOG;
 use foundation_publisher_silver::input_source::{InputPins, Source};
 use foundation_publisher_silver::place_follow::PlacedBy;
@@ -58,6 +57,7 @@ use lakehouse_domain::{
     industrial_complex_lakehouse_contract_by_table_name, SILVER_BUILDING_REGISTER_TITLES,
     SILVER_REAL_ESTATE_BROKER_MEMBER, SILVER_REAL_ESTATE_BROKER_OFFICE,
 };
+use lane::code_change;
 use serde::Deserialize;
 use serde_json::json;
 use sqlx::{Connection, PgConnection, Row};
@@ -603,18 +603,17 @@ pub async fn run() -> anyhow::Result<()> {
         pin(&reader, &SILVER_REAL_ESTATE_BROKER_OFFICE).await?,
         pin(&reader, &SILVER_REAL_ESTATE_BROKER_MEMBER).await?,
     ) else {
-        foundation_publisher_core::pipes::outcome(
+        lane::pipes::outcome(
             "waiting",
             Some(&json!({"reason": "a broker Silver table holds no rows yet"})),
         );
         return Ok(());
     };
-    let mut conn =
-        foundation_publisher_core::ledger_pool::connect(&settings::required("DATABASE_URL")?)
-            .await?
-            .acquire()
-            .await?
-            .detach();
+    let mut conn = lane::ledger_pool::connect(&settings::required("DATABASE_URL")?)
+        .await?
+        .acquire()
+        .await?
+        .detach();
     let places = Places::pin(&reader).await?;
     let claims_placed = place_waiting(&reader, &places, &mut conn, "claim", "claim_id").await?;
     let papers_placed = place_waiting(
@@ -656,7 +655,7 @@ pub async fn run() -> anyhow::Result<()> {
         .cloned()
         .collect();
     if changed.is_empty() && resumed.is_empty() && !place_all {
-        foundation_publisher_core::pipes::outcome(
+        lane::pipes::outcome(
             "unchanged",
             Some(&json!({
                 "office_snapshot": office.snapshot_id,
@@ -742,7 +741,7 @@ pub async fn run() -> anyhow::Result<()> {
         members_written += member_lines.len();
         skipped += office_skipped + member_skipped;
     }
-    foundation_publisher_core::pipes::outcome(
+    lane::pipes::outcome(
         if changed.is_empty() && resumed.is_empty() {
             "unchanged"
         } else {

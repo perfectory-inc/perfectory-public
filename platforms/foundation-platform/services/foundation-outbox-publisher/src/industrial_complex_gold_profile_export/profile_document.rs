@@ -20,7 +20,7 @@ const PROFILE_SURFACE: &str = "profile_gateway";
 
 /// What a profile document carries in `schema_version` and `schema_revision`, from the registry.
 pub(super) fn profile_schema() -> anyhow::Result<(String, Option<u32>)> {
-    let subject = foundation_publisher_core::schema_registry::subject_of_surface(PROFILE_SURFACE)?;
+    let subject = object_store::schema_registry::subject_of_surface(PROFILE_SURFACE)?;
     Ok((
         format!("{}.v{}", subject.subject, subject.major),
         subject.written_revision(),

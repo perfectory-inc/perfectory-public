@@ -15,13 +15,13 @@ use std::{
 use anyhow::{ensure, Context as _};
 use chrono::{DateTime, NaiveDate, NaiveDateTime, SecondsFormat, TimeDelta, Utc};
 use collection_domain::bronze_content_object_key_checksum;
-use foundation_outbox::{
-    object_storage::{ObjectWriteMode, PutObjectRequest},
-    ObjectStorageService, ObjectStorageStreamingService, PublishError,
-};
-use foundation_publisher_core::pipes;
 use foundation_shared_kernel::Sha256Hex;
 use futures_util::{stream, StreamExt as _, TryStreamExt as _};
+use lane::pipes;
+use object_store::{
+    ObjectStorageService, ObjectStorageStreamingService, ObjectWriteMode, PutObjectRequest,
+    StoreError,
+};
 use serde::Deserialize;
 use serde_json::{json, Value as JsonValue};
 use sqlx::{PgPool, Postgres, Transaction};
@@ -132,11 +132,7 @@ fn text_of(key: &str, body: Vec<u8>) -> anyhow::Result<String> {
 }
 
 /// Puts a record where none stands.
-async fn put(
-    storage: &dyn ObjectStorageService,
-    key: &str,
-    body: &str,
-) -> Result<(), PublishError> {
+async fn put(storage: &dyn ObjectStorageService, key: &str, body: &str) -> Result<(), StoreError> {
     storage
         .put_object(PutObjectRequest {
             key: key.to_owned(),
@@ -292,7 +288,7 @@ impl Ledger<'_> {
             let body = json!({"form": FORM, "received": [without_nulls(&line)]}).to_string();
             match put(self.storage, &key, &body).await {
                 Ok(()) => return Ok((name, body)),
-                Err(PublishError::ObjectAlreadyExists { .. }) => {
+                Err(StoreError::ObjectAlreadyExists { .. }) => {
                     // This very record, sent again after its answer was lost; or that of another process of the run.
                     if self.storage.read_object_sha256(&key).await? == Some(sha256_of(&body)) {
                         return Ok((name, body));

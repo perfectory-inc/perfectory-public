@@ -12,10 +12,12 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+foundation-contracts = { workspace = true }
 anyhow = { workspace = true }
 bytes = { workspace = true }
 csv = { workspace = true }
-foundation-publisher-core = { workspace = true }
+object-store = { workspace = true }
+lane = { workspace = true }
 foundation-serving-files = { workspace = true }
 foundation-shared-kernel = { workspace = true }
 pmtiles = { workspace = true }
@@ -30,6 +32,7 @@ uuid = { workspace = true }
 foundation-workspace-hack.workspace = true
 
 [dev-dependencies]
+chrono = { workspace = true }
 flate2 = { workspace = true }
 foundation-serving-files = { workspace = true, features = ["test-fixtures"] }
 tempfile = { workspace = true }

@@ -4,9 +4,9 @@ use std::{net::SocketAddr, time::Duration};
 
 use anyhow::bail;
 use bytes::Bytes;
-use foundation_publisher_core::serving_edition::policy;
 use foundation_serving_files::customer::Service;
 use foundation_shared_kernel::settings;
+use lane::serving_edition::policy;
 use reqwest::StatusCode;
 use tokio::{net::lookup_host, time::sleep};
 

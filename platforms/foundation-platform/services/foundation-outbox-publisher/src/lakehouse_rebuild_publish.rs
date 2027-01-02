@@ -15,15 +15,12 @@
 use std::collections::BTreeMap;
 
 use anyhow::{ensure, Context};
-use foundation_publisher_core::{
-    acceptance_gates,
-    partition_states::{PartitionStates, VERSION_SEQ_PROPERTY},
-    refusal::Refused,
-};
+use lakehouse::partition_states::{PartitionStates, VERSION_SEQ_PROPERTY};
 use lakehouse_domain::LakehouseError;
 use lakehouse_infrastructure::{
     iceberg_rest_catalog::CURRENT_RECORDS_KEY, IcebergRestCatalog, IcebergSnapshotSummary,
 };
+use lane::{acceptance_gates, refusal::Refused};
 use serde_json::json;
 
 use crate::gold_versions_support::{fewest_rows, max_row_loss_fraction_of, ROW_LOSS_GATE};
@@ -144,7 +141,7 @@ fn keeps_the_rows(
 #[cfg(test)]
 mod tests {
     use super::{keeps_the_rows, rows_of, WHOLE};
-    use foundation_publisher_core::partition_states::{
+    use lakehouse::partition_states::{
         BuiltFrom, PartitionStates, PARTITION_STATE_PROPERTY, VERSION_SEQ_PROPERTY,
     };
     use lakehouse_infrastructure::{

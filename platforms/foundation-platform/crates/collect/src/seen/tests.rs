@@ -1,6 +1,6 @@
 use chrono::Duration;
 use foundation_disposable_database::{shared_login, TestResult};
-use foundation_outbox::FileObjectStorage;
+use object_store::FileObjectStorage;
 use uuid::Uuid;
 
 use super::*;

@@ -1,6 +1,6 @@
 use collection_domain::CollectionError;
-use foundation_outbox::FileObjectStorage;
-use foundation_publisher_core::provider_outcome::{is_blocked, is_stop};
+use lane::provider_outcome::{is_blocked, is_stop};
+use object_store::FileObjectStorage;
 
 use super::*;
 use crate::source::Whole;

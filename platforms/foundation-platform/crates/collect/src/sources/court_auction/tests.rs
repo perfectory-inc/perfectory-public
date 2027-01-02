@@ -4,8 +4,8 @@ use async_trait::async_trait;
 use collection_application::{
     SessionRecord, SessionTicket, SiteReply, SiteRequest, TransportError,
 };
-use foundation_outbox::{FileObjectStorage, ObjectStorageService as _};
-use foundation_publisher_core::provider_outcome::{is_blocked, is_stop};
+use lane::provider_outcome::{is_blocked, is_stop};
+use object_store::{FileObjectStorage, ObjectStorageService as _};
 use wiremock::{matchers::path, Mock, MockServer, ResponseTemplate};
 
 use super::{due::Listed, *};

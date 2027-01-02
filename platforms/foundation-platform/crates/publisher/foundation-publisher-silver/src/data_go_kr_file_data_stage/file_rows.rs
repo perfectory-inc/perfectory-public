@@ -2,7 +2,7 @@
 //!
 //! Besides the rows: the records it read and left out, for the table's row account.
 
-use foundation_publisher_core::lakehouse_data_commit::{Reason, Unkept};
+use lakehouse::data_commit::{Reason, Unkept};
 
 /// What [`read_file`] read of a file: its data rows, and the records of blank cells it left out.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]

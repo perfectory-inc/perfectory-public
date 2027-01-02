@@ -13,12 +13,9 @@ use collect::{
 use collection_domain::{
     bronze_content_object_key_checksum, renamed_source_slugs, BRONZE_CONTENT_KEY_SEPARATOR,
 };
-use foundation_outbox::object_storage::{
-    R2InventoryObject, R2InventoryRequest, R2ObjectStorageConfig,
-};
-use foundation_outbox::R2ObjectStorage;
 use foundation_publisher_silver::hub_provider_release::ProviderMonth;
 use foundation_shared_kernel::settings;
+use object_store::{R2InventoryObject, R2InventoryRequest, R2ObjectStorage, R2ObjectStorageConfig};
 use serde::Serialize;
 use sqlx::PgPool;
 
@@ -67,7 +64,7 @@ pub(super) async fn run() -> anyhow::Result<()> {
     });
     // The run's log is what prod-check reads.
     println!("read-source-delivery-summary-json {summary}");
-    foundation_publisher_core::pipes::outcome("unchanged", Some(&summary));
+    lane::pipes::outcome("unchanged", Some(&summary));
     Ok(())
 }
 

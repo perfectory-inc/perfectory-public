@@ -5,7 +5,7 @@
 //! commit. `export-lineage-steward-fold` wrote the decisions as lineage rows
 //! (`stewardship_domain::fold::lineage_row` decides their shape); this checks the file, computes
 //! the rows and their run id in SQL, and stages one Parquet file. The caller appends it once
-//! (`foundation_publisher_core::lakehouse_data_commit`) and writes the summary
+//! (`lakehouse::data_commit`) and writes the summary
 //! `record-lineage-steward-folds` reads back.
 //!
 //! The run id is the digest of the decision ids, so staging the same file again names the same run
@@ -14,7 +14,7 @@
 use anyhow::{bail, ensure, Context};
 use chrono::{DateTime, Utc};
 use duckdb::params;
-use foundation_publisher_core::lakehouse_data_commit::{StagedFile, TableShape};
+use lakehouse::data_commit::{StagedFile, TableShape};
 use stewardship_domain::fold::{FoldHandoff, StewardEvidence, FOLD_HANDOFF_SCHEMA_VERSION};
 
 use crate::duckdb_parquet_stage::DuckDbParquetStage;

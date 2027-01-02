@@ -1,5 +1,5 @@
 use chrono::DateTime;
-use foundation_outbox::{FileObjectStorage, ObjectStorageService as _};
+use object_store::{FileObjectStorage, ObjectStorageService as _};
 
 use super::*;
 use crate::received::lines_of;

@@ -17,7 +17,6 @@ use std::{
 };
 
 use anyhow::{ensure, Context};
-use foundation_publisher_core::code_change;
 use foundation_publisher_silver::{
     administrative_boundary_served_stage,
     dataset_folders::{self, Dataset},
@@ -38,6 +37,7 @@ use foundation_publisher_silver::{
 };
 use foundation_shared_kernel::settings;
 use lakehouse_domain::{PLACE_ID_COLUMN, PLACE_UNIT_COLUMN};
+use lane::code_change;
 use serde_json::{json, Value};
 
 use self::explained::Explanations;
@@ -178,7 +178,7 @@ async fn run_by_sido(
     kind: &KindBuild,
     stage: &'static (dyn KindVersionsStage + Sync),
 ) -> anyhow::Result<()> {
-    let table = foundation_publisher_core::lakehouse_catalog::contract_table(kind.table)?;
+    let table = lakehouse::catalog::contract_table(kind.table)?;
     let started = Instant::now();
     let summary_path = settings::required(SUMMARY_ENV)?;
     let published_at_utc = chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string();

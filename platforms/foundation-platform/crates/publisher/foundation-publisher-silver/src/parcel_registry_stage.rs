@@ -22,8 +22,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{bail, ensure, Context};
 use chrono::{DateTime, Utc};
-use foundation_publisher_core::acceptance_gates;
 use lakehouse_domain::{LakehouseTableContract, SILVER_LAND_FOREST_REGISTER, SILVER_LAND_TRANSFER};
+use lane::acceptance_gates;
 use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};

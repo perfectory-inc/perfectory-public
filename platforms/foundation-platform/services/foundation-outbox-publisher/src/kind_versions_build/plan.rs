@@ -5,10 +5,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{ensure, Context};
-use foundation_publisher_core::{
-    lakehouse_catalog::CatalogSettings, lakehouse_data_commit::LakehouseDataCommitter,
-};
 use foundation_shared_kernel::settings;
+use lakehouse::{catalog::CatalogSettings, data_commit::LakehouseDataCommitter};
 use lakehouse_domain::{
     LakehouseTableContract, GOLD_VERSIONS_REMOVAL_COLUMN, GOLD_VERSION_SEQ_COLUMN,
 };
@@ -108,7 +106,7 @@ fn rehearses() -> anyhow::Result<bool> {
 /// Returns the catalog's or the committer's failure, and a table that does not exist after its
 /// creation.
 pub(super) async fn plan(kind: &KindBuild) -> anyhow::Result<Plan> {
-    let table = foundation_publisher_core::lakehouse_catalog::contract_table(kind.table)?;
+    let table = lakehouse::catalog::contract_table(kind.table)?;
     let versions_contract = contract(table.as_str())?;
     // A rehearsal reads with the reader's catalog token and writes nothing.
     let rehearsal = rehearses()?;
@@ -148,7 +146,7 @@ pub(super) async fn open(
     kind: &KindBuild,
     rehearsal: bool,
 ) -> anyhow::Result<Opened> {
-    let table = foundation_publisher_core::lakehouse_catalog::contract_table(kind.table)?;
+    let table = lakehouse::catalog::contract_table(kind.table)?;
     // A rehearsal of a table that does not exist yet rehearses its first build.
     let history = catalog.load_main_snapshot_history(table).await?;
     ensure!(

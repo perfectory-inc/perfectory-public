@@ -10,13 +10,10 @@ use anyhow::{ensure, Context as _};
 use async_trait::async_trait;
 use chrono::Utc;
 use collection_domain::CollectionError;
-use foundation_outbox::{
-    object_storage::{R2InventoryRequest, WorkStoreSettings},
-    ObjectStorageService, R2ObjectStorage,
-};
-use foundation_publisher_core::{ledger_pool, pipes};
 use foundation_shared_kernel::settings;
 use futures_util::{stream, StreamExt as _};
+use lane::{ledger_pool, pipes};
+use object_store::{ObjectStorageService, R2InventoryRequest, R2ObjectStorage, WorkStoreSettings};
 use serde_json::{json, Value as JsonValue};
 use sqlx::PgPool;
 

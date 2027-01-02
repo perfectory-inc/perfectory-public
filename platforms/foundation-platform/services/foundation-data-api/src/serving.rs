@@ -18,7 +18,6 @@ use arrow_array::types::Float64Type;
 use arrow_array::{Float64Array, RecordBatch};
 use axum::http::HeaderValue;
 use bytes::Bytes;
-use foundation_outbox::object_storage::{R2ObjectStorage, WorkStoreSettings};
 pub use foundation_serving_files::datasets::{
     COMPLEX, COMPLEX_EDGE, OTHER_CODE, PARCEL, PARCEL_DAILY, PARCEL_ID, PARCEL_NUMBER, REGION,
     UNIT, UNIT_PRICE,
@@ -26,6 +25,7 @@ pub use foundation_serving_files::datasets::{
 use foundation_serving_files::read::tiles::Maps;
 use foundation_serving_files::read::{Files, Keys, Served, Store};
 use foundation_serving_files::shape::{texts, Edition, Fact, List, Name, KEY};
+use object_store::{R2ObjectStorage, WorkStoreSettings};
 use serde_json::value::RawValue;
 use tokio::sync::watch;
 

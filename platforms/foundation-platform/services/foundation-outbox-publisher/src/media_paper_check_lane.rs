@@ -17,13 +17,6 @@ use std::{
 };
 
 use anyhow::{ensure, Context};
-use foundation_outbox::errors::PublishError;
-use foundation_outbox::object_storage::{
-    CreateOnlyCopyObjectRequest, ObjectStorageStreamingService, R2ObjectStorageConfig,
-    SINGLE_COPY_MAX_BYTES,
-};
-use foundation_outbox::R2ObjectStorage;
-use foundation_publisher_core::code_change;
 use foundation_shared_kernel::{
     content_addressed_key, document_key, settings, source_key, MediaFormat, ObjectKeyPrefix,
     Sha256Hex,
@@ -34,6 +27,11 @@ use lakehouse_domain::{
     SILVER_COURT_AUCTION_ITEM_PHOTO, SILVER_MEDIA_PAPER_CHECK, SILVER_ONBID_ANNOUNCEMENT_DETAIL,
     SILVER_ONBID_REAL_ESTATE_ITEM, SILVER_ONBID_REAL_ESTATE_ITEM_DETAIL,
     SILVER_ONBID_REAL_ESTATE_ITEM_PHOTO,
+};
+use lane::code_change;
+use object_store::{
+    CreateOnlyCopyObjectRequest, ObjectStorageStreamingService, R2ObjectStorage,
+    R2ObjectStorageConfig, StoreError, SINGLE_COPY_MAX_BYTES,
 };
 use serde::Deserialize;
 use serde_json::{json, Value as JsonValue};
@@ -328,7 +326,7 @@ async fn show(
         single_copy_max_bytes: SINGLE_COPY_MAX_BYTES,
     };
     match storage.copy_object_create_only(copy).await {
-        Ok(()) | Err(PublishError::ObjectAlreadyExists { .. }) => Ok(()),
+        Ok(()) | Err(StoreError::ObjectAlreadyExists { .. }) => Ok(()),
         Err(error) => Err(error).with_context(|| format!("{} was not put up", paper.sha256)),
     }
 }
@@ -469,7 +467,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         summary[code_change::REBUILT_UNDER] = version.into();
     }
     println!("media-paper-check {summary}");
-    foundation_publisher_core::pipes::outcome(
+    lane::pipes::outcome(
         if read == 0 { "unchanged" } else { "changed" },
         Some(&summary),
     );
@@ -478,11 +476,11 @@ pub(crate) async fn run() -> anyhow::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use foundation_outbox::object_storage::FileObjectStorage;
     use foundation_publisher_silver::{
         duckdb_parquet_stage::DuckDbParquetStage,
         intelligence_documents_stage::{relation, stage_run_rows},
     };
+    use object_store::FileObjectStorage;
 
     use super::*;
 

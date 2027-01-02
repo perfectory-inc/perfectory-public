@@ -17,12 +17,6 @@ use std::{
 
 use anyhow::{ensure, Context as _};
 use chrono::Utc;
-use foundation_publisher_core::{
-    code_change, lakehouse_catalog,
-    lakehouse_data_commit::row_account::{AS_OF_PROPERTY, WHOLE},
-    pipes,
-    serving_store::{edition_of, ServingStore},
-};
 use foundation_publisher_silver::{
     dataset_folders,
     dataset_stage::{no_rows, DatasetStage, DocumentFile, SectionRows},
@@ -39,8 +33,13 @@ use foundation_serving_files::{
     write::{Held, Part, Store, TooFew, Writer, Written},
 };
 use foundation_shared_kernel::{pnu::sido_range, settings};
+use lakehouse::data_commit::row_account::{AS_OF_PROPERTY, WHOLE};
 use lakehouse_domain::SILVER_PUBLIC_CLOSING;
 use lakehouse_infrastructure::IcebergRestCatalog;
+use lane::{
+    code_change, pipes,
+    serving_store::{edition_of, ServingStore},
+};
 use serde_json::{json, Value};
 use tempfile::TempDir;
 
@@ -137,7 +136,7 @@ impl Tables for Lakehouse {
 pub async fn run() -> anyhow::Result<()> {
     let sections = asked(&settings::required(SECTIONS_ENV)?)?;
     let named = scope_from(PARTITIONS_ENV, settings::one(PARTITIONS_ENV)?.as_deref())?;
-    let catalog = lakehouse_catalog::catalog_from_env().await?;
+    let catalog = lakehouse::catalog::catalog_from_env().await?;
     // The days are read before the snapshots: a section is never said to be of a newer day than its rows are.
     let days = days(&catalog, &sections).await?;
     let inputs = sections.iter().flat_map(|asked| asked.stage.inputs());
@@ -212,7 +211,7 @@ async fn days(
     let tables: BTreeSet<&String> = sources.map(|(_, table)| table).collect();
     let mut days = BTreeMap::new();
     for table in tables {
-        let named = lakehouse_catalog::contract_table(table)?;
+        let named = lakehouse::catalog::contract_table(table)?;
         let said = catalog.load_properties_under(named, AS_OF_PROPERTY).await?;
         days.insert(table.clone(), said.unwrap_or_default());
     }

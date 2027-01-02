@@ -16,10 +16,6 @@ use std::{
 
 use anyhow::{bail, ensure, Context as _};
 use chrono::{NaiveDate, Utc};
-use foundation_publisher_core::{
-    code_change, lakehouse_catalog, pipes,
-    serving_store::{edition_of, ServingStore},
-};
 use foundation_publisher_silver::{
     dataset_stage::DocumentFile,
     duckdb::Connection,
@@ -35,6 +31,10 @@ use foundation_serving_files::{
 };
 use foundation_shared_kernel::settings;
 use lakehouse_domain::TableName;
+use lane::{
+    code_change, pipes,
+    serving_store::{edition_of, ServingStore},
+};
 use serde_json::{json, Value};
 
 use crate::{
@@ -118,7 +118,7 @@ struct Made {
 /// a point, than their gates allow.
 pub async fn run() -> anyhow::Result<()> {
     let named = scope_from(SIDO_ENV, settings::one(SIDO_ENV)?.as_deref())?;
-    let catalog = lakehouse_catalog::catalog_from_env().await?;
+    let catalog = lakehouse::catalog::catalog_from_env().await?;
     let tables = stage::SOURCES.map(|table| table.as_str());
     let [registry, bridge, marker] = tables;
     let inputs = [registry, bridge, marker, stage::NAMES_SOURCE.as_str()];
@@ -132,7 +132,7 @@ pub async fn run() -> anyhow::Result<()> {
     let mut histories = BTreeMap::new();
     for table in tables {
         let history = catalog
-            .load_main_snapshot_history(lakehouse_catalog::contract_table(table)?)
+            .load_main_snapshot_history(lakehouse::catalog::contract_table(table)?)
             .await?
             .with_context(|| format!("{table} does not exist"))?;
         histories.insert(table, history);

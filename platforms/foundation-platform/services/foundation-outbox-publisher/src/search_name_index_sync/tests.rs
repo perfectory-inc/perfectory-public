@@ -1,6 +1,6 @@
-use foundation_outbox::object_storage::{DEAL_YEARS, FACTORY_POINTS, NEARBY_COPY};
 use foundation_publisher_silver::duckdb_parquet_stage::create_contract_table;
 use foundation_publisher_silver::place_named;
+use object_store::{DEAL_YEARS, FACTORY_POINTS, NEARBY_COPY};
 
 use super::*;
 
@@ -641,7 +641,7 @@ fn a_serving_file_of_other_tables_takes_another_name() -> anyhow::Result<()> {
             (kind.name.as_ref(), shape(&at(file))?.as_str()),
             (name, tables),
             "the tables of a serving file changed: a data API that reads the new ones does not start on the file that \
-             stands, so give the kind a new name (foundation_outbox `serving_file.rs`) and write both here, or let the \
+             stands, so give the kind a new name (object_store `serving_file.rs`) and write both here, or let the \
              data API read a file without them (`places::holds_column`) and write the tables here"
         );
     }

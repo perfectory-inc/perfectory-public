@@ -2,7 +2,7 @@
 #
 # Prevents: the verification command was unified but deferred live-backend tests, and in that
 # gap one area's tests read a connection variable, printed a notice and returned — cargo reported
-# PASSED, so a whole transport could rot untested behind a green check. foundation-outbox's
+# PASSED, so a whole transport could rot untested behind a green check. object-store's
 # publish_roundtrip carried the let-else form for six contract tests, and intelligence's
 # knowledge_source_registry_contract carried the rustfmt-wrapped print form that a line-based
 # guard walked past.

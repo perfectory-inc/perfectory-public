@@ -14,7 +14,7 @@ use super::{
 };
 use crate::duckdb_parquet_stage::DuckDbParquetStage;
 use crate::silver_changes::{self, REMOVED};
-use foundation_publisher_core::lakehouse_data_commit::Reason;
+use lakehouse::data_commit::Reason;
 
 /// How a lane's daily change files differ from its full ones.
 pub(super) struct Changes {

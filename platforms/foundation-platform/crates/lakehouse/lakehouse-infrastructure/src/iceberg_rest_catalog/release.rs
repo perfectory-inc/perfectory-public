@@ -3,7 +3,7 @@
 //! A lane writes its tables one commit at a time, so between the first and the last some hold the new rows and some the
 //! old. A reader therefore reads the snapshots the mark names: one property ([`RELEASE_PROPERTY`]) of the first table of
 //! the lane's set ([`released_with`]), moved by one commit after every table of the set stands
-//! (`foundation_publisher_core::table_release`). A run that stops before that leaves every reader where it was, and
+//! (`lakehouse::table_release`). A run that stops before that leaves every reader where it was, and
 //! readers go back to the edition before by one commit more ([`Release::back`]).
 //!
 //! - [`IcebergRestCatalog`]'s loads show a reader each table at its marked snapshot (`view_release`), so no reader asks

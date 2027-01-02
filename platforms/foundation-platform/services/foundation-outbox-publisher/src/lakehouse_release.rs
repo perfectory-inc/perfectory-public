@@ -2,13 +2,13 @@
 //!
 //! `before` takes the readers of a table's set back to the edition before the one they read, and holds them there: no run
 //! of the lane that writes the set moves them until `newest` lets them go on to where its tables stand
-//! (`foundation_publisher_core::table_release`).
+//! (`lakehouse::table_release`).
 //!
 //! The catalog client is that lane's. stdout: one JSON line, `table_release::Settled`.
 
 use clap::{Args, ValueEnum};
-use foundation_publisher_core::{
-    lakehouse_catalog::{catalog_from_env, contract_table},
+use lakehouse::{
+    catalog::{catalog_from_env, contract_table},
     table_release,
 };
 

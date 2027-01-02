@@ -30,8 +30,6 @@ use std::{
 
 use anyhow::{bail, ensure};
 use chrono::{TimeDelta, Utc};
-use foundation_outbox::object_storage::{ServingFile, ServingFileKind, ServingParts, DEAL_YEARS};
-use foundation_publisher_core::{code_change, serving_store::edition_of};
 use foundation_publisher_silver::{
     duckdb::Connection,
     duckdb_parquet_stage::{
@@ -42,6 +40,8 @@ use foundation_publisher_silver::{
 };
 use foundation_serving_files::datasets::COMPLEX_DEAL;
 use foundation_shared_kernel::settings;
+use lane::{code_change, serving_store::edition_of};
+use object_store::{ServingFile, ServingFileKind, ServingParts, DEAL_YEARS};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -251,7 +251,7 @@ fn places_at(connection: &Connection, points: &str) -> anyhow::Result<()> {
 /// last ones allow.
 pub async fn run() -> anyhow::Result<()> {
     let contract = index_contract()?;
-    let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
+    let catalog = lakehouse::catalog::catalog_from_env().await?;
     let (heads, pins) = pins(&catalog, &contract).await?;
     let head = heads[&contract.deals_by_year.source];
     let place = EditionPlace::of(DEAL_YEARS, heads[&contract.parcels.registry]).await?;
@@ -286,7 +286,7 @@ pub async fn run() -> anyhow::Result<()> {
         summary["edition"] = edition;
     }
     println!("deals {summary}");
-    foundation_publisher_core::pipes::outcome(outcome, Some(&summary));
+    lane::pipes::outcome(outcome, Some(&summary));
     Ok(())
 }
 

@@ -4,10 +4,10 @@
 //! geometry library, and a sorted table reads only the few row groups at the point's latitude.
 
 use anyhow::Context as _;
-use foundation_publisher_core::wkb_polygons::polygons;
 use foundation_publisher_silver::duckdb::{params, Connection};
 use foundation_publisher_silver::place_named;
 use lakehouse_domain::{CURRENT_ROWS_COLUMNS, CURRENT_ROWS_FILTER, CURRENT_ROWS_SOURCE};
+use lane::wkb_polygons::polygons;
 
 use crate::{
     gold_versions_support::contract as table_contract, search_index_contract::ComplexCopy,

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Fixture for tools/semgrep/rules/cargo-goes-through-xtask.yml (`opengrep scan --test`). Not run.
 # ruleid: scripts-run-cargo-test-through-xtask
-cargo test -p foundation-outbox --test kafka_live
+cargo test -p object-store --test kafka_live
 # ruleid: scripts-run-cargo-test-through-xtask
 cargo +1.90 test --workspace
 # ruleid: scripts-run-cargo-test-through-xtask

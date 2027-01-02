@@ -4,11 +4,11 @@ use crate::runtime_environment::{
     validate_bronze_driver, validate_foundation_r2_bucket, RuntimeContext,
 };
 use anyhow::{bail, Context};
-use foundation_outbox::{
-    object_storage::R2ObjectStorageConfig, FileObjectStorage, ObjectStorageService,
-    ObjectStorageStreamingService, R2ObjectStorage,
-};
 use foundation_shared_kernel::settings::{self, non_blank};
+use object_store::{
+    FileObjectStorage, ObjectStorageService, ObjectStorageStreamingService, R2ObjectStorage,
+    R2ObjectStorageConfig,
+};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum BronzeObjectStorageDriver {
@@ -171,8 +171,8 @@ fn preflight(
 mod tests {
     use std::collections::BTreeMap;
 
-    use foundation_outbox::object_storage::R2ObjectStorageConfig;
     use foundation_shared_kernel::settings;
+    use object_store::R2ObjectStorageConfig;
 
     use super::preflight;
     use crate::runtime_environment::{

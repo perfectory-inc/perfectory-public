@@ -10,30 +10,30 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{bail, ensure, Context};
-use foundation_publisher_core::lakehouse_data_commit::{
-    AppendOutcome, DataAppend, HeadMoved, LakehouseDataCommitter, RowAccount, StagedFile, Unit,
-};
-use foundation_publisher_core::{acceptance_gates, pipes};
 use foundation_publisher_silver::duckdb::Connection;
 use foundation_publisher_silver::duckdb_parquet_stage::{DuckDbParquetStage, STAGED_FILE_BYTES};
 use foundation_publisher_silver::row_account_count::rows_by_group;
 use foundation_publisher_silver::silver_changes::AppendedColumns;
+use lakehouse::data_commit::{
+    AppendOutcome, DataAppend, HeadMoved, LakehouseDataCommitter, RowAccount, StagedFile, Unit,
+};
 use lakehouse_domain::{
     LakehouseError, LakehouseTableContract, GOLD_VERSIONS_PNU_PARTITION, PLACE_ID_COLUMN,
     PLACE_UNIT_COLUMN,
 };
 use lakehouse_infrastructure::{IcebergRestCatalog, IcebergSnapshotSummary};
+use lane::{acceptance_gates, pipes};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 mod appended;
 pub(crate) use appended::appended_sql;
 mod head;
+pub(crate) use head::{version_at, Head};
 /// The table's commit number and its 시도 states: one part with their readers.
-pub(crate) use foundation_publisher_core::partition_states::{
+pub(crate) use lakehouse::partition_states::{
     BuiltFrom, PartitionStates, PARTITION_STATE_PROPERTY, VERSION_SEQ_PROPERTY,
 };
-pub(crate) use head::{version_at, Head};
 /// The current rows after the commit.
 pub(crate) const CURRENT_RECORDS_PROPERTY: &str = "foundation.current-records";
 /// The input pins, as `gold_rebuild.pins_property_value` writes them.
@@ -63,8 +63,7 @@ pub(crate) const SERVED_EDITION_PROPERTY: &str = "foundation.served-parcel-editi
 /// The current rows' fingerprint (`gold_fingerprint.PROPERTY`).
 pub(crate) const FINGERPRINT_PROPERTY: &str = "foundation.content-fingerprint";
 /// The keys this commit appended (`gold_incremental.KEYS_CHANGED_PROPERTY`).
-pub(crate) const KEYS_CHANGED_PROPERTY: &str =
-    foundation_publisher_core::lakehouse_data_commit::KEYS_CHANGED_PROPERTY;
+pub(crate) const KEYS_CHANGED_PROPERTY: &str = lakehouse::data_commit::KEYS_CHANGED_PROPERTY;
 /// Whether a commit's keys were found by building every PNU (`full`: a first build, a moved code
 /// version, edition or whole-table input) or only the PNUs whose inputs changed (`partial`, a
 /// parcel boundary fold). A reader that must start from a whole build, as a tile bake's input
@@ -648,7 +647,7 @@ fn partition_expression(spec: &str) -> anyhow::Result<String> {
 /// together every row of `appended`.
 pub(crate) fn stage(
     stage: &DuckDbParquetStage,
-    shape: &foundation_publisher_core::lakehouse_data_commit::TableShape,
+    shape: &lakehouse::data_commit::TableShape,
     run: &str,
     versions: &LakehouseTableContract,
 ) -> anyhow::Result<Vec<StagedFile>> {
@@ -658,7 +657,7 @@ pub(crate) fn stage(
 /// [`stage`], cutting a partition value's rows into key ranges of at most `max_bytes`.
 fn stage_in_ranges(
     stage: &DuckDbParquetStage,
-    shape: &foundation_publisher_core::lakehouse_data_commit::TableShape,
+    shape: &lakehouse::data_commit::TableShape,
     run: &str,
     versions: &LakehouseTableContract,
     max_bytes: u64,
@@ -797,7 +796,7 @@ struct KeySize {
 /// crate bundles carries the fix of duckdb/duckdb#30189.
 fn key_ranges(
     connection: &Connection,
-    shape: &foundation_publisher_core::lakehouse_data_commit::TableShape,
+    shape: &lakehouse::data_commit::TableShape,
     filter: &str,
     first: &str,
     max_bytes: u64,
@@ -1002,7 +1001,7 @@ pub(crate) async fn pin(
     for (input, snapshot) in pins {
         move_tag(
             catalog,
-            foundation_publisher_core::lakehouse_catalog::contract_table(input)?,
+            lakehouse::catalog::contract_table(input)?,
             &input_tag,
             *snapshot,
         )
@@ -1041,7 +1040,7 @@ pub(crate) async fn input_pins(
     let mut pins = BTreeMap::new();
     for input in inputs.iter().copied() {
         let pin = match catalog
-            .load_input_pin(foundation_publisher_core::lakehouse_catalog::contract_table(input)?)
+            .load_input_pin(lakehouse::catalog::contract_table(input)?)
             .await
         {
             Err(LakehouseError::InputRebuilding { .. }) => {
@@ -1056,7 +1055,7 @@ pub(crate) async fn input_pins(
             // A table born empty holds no event until its first commit: it is read empty and
             // pinned from that commit, which moves the build then.
             Some(None) if lakehouse_domain::lakehouse::BORN_EMPTY_TABLES.contains(&input) => {
-                let table = foundation_publisher_core::lakehouse_catalog::contract_table(input)?;
+                let table = lakehouse::catalog::contract_table(input)?;
                 let history = catalog.load_main_snapshot_history(table).await?;
                 ensure!(
                     history.is_some_and(|commits| commits.is_empty()),
@@ -1173,9 +1172,7 @@ pub(crate) async fn lost_pins(
         .chain(currents.values())
     {
         let refs = catalog
-            .load_snapshot_refs(
-                foundation_publisher_core::lakehouse_catalog::contract_table(table)?,
-            )
+            .load_snapshot_refs(lakehouse::catalog::contract_table(table)?)
             .await?
             .with_context(|| format!("{table} does not exist"))?;
         held.insert(table.clone(), refs.snapshot_ids.into_iter().collect());

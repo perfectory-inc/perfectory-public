@@ -1,14 +1,14 @@
 // Fixture for tools/semgrep/rules/hand-written-iceberg-scan.yml (`opengrep scan --test`). Not compiled.
 
 // ruleid: no-new-caller-of-the-hand-written-iceberg-scan
-use crate::lakehouse_snapshot_scan::{scan_snapshot_rows, LakehouseObjectReader};
+use crate::snapshot_scan::{scan_snapshot_rows, LakehouseObjectReader};
 
 // ruleid: no-new-caller-of-the-hand-written-iceberg-scan
-use foundation_publisher_core::lakehouse_snapshot_scan::iceberg_scan::ScannedDataFile;
+use lakehouse::snapshot_scan::iceberg_scan::ScannedDataFile;
 
 async fn a_new_reader(contract: &LakehouseTableContract) -> anyhow::Result<Vec<Row>> {
     // ruleid: no-new-caller-of-the-hand-written-iceberg-scan
-    let reader = foundation_publisher_core::lakehouse_snapshot_scan::LakehouseObjectReader::from_env()?;
+    let reader = lakehouse::snapshot_scan::LakehouseObjectReader::from_env()?;
     scan_rows(&reader, contract).await
 }
 

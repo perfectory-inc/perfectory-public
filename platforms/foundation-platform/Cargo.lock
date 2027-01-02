@@ -1804,14 +1804,14 @@ dependencies = [
  "flate2",
  "foundation-disposable-database",
  "foundation-media-originals",
- "foundation-outbox",
- "foundation-publisher-core",
  "foundation-shared-kernel",
  "foundation-workspace-hack",
  "futures-util",
  "http-body",
  "image",
  "lakehouse-application",
+ "lane",
+ "object-store",
  "outbound-http-infrastructure",
  "regex",
  "reqwest 0.12.28",
@@ -2889,15 +2889,15 @@ dependencies = [
  "duckdb",
  "foundation-contracts",
  "foundation-http-validators",
- "foundation-outbox",
- "foundation-publisher-core",
  "foundation-publisher-silver",
  "foundation-serving-files",
  "foundation-shared-kernel",
  "foundation-workspace-hack",
  "futures-util",
  "geo",
+ "lane",
  "meilisearch-sdk",
+ "object-store",
  "pmtiles",
  "reqwest 0.12.28",
  "serde",
@@ -2974,12 +2974,12 @@ dependencies = [
  "foundation-disposable-database",
  "foundation-http-validators",
  "foundation-identity-token",
- "foundation-outbox",
  "foundation-shared-kernel",
  "foundation-workspace-hack",
  "futures-util",
  "hmac 0.12.1",
  "jsonschema",
+ "object-store",
  "outbound-http-infrastructure",
  "reqwest 0.12.28",
  "serde",
@@ -3050,34 +3050,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "foundation-outbox"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "aws-config",
- "aws-credential-types",
- "aws-sdk-s3",
- "aws-smithy-types",
- "catalog-application",
- "catalog-infrastructure",
- "chrono",
- "clap",
- "foundation-contracts",
- "foundation-shared-kernel",
- "foundation-workspace-hack",
- "hmac 0.12.1",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "sqlx",
- "tempfile",
- "thiserror 1.0.69",
- "tokio",
- "tracing",
- "uuid",
-]
-
-[[package]]
 name = "foundation-outbox-publisher"
 version = "0.1.0"
 dependencies = [
@@ -3097,8 +3069,6 @@ dependencies = [
  "foundation-contracts",
  "foundation-disposable-database",
  "foundation-listing-api",
- "foundation-outbox",
- "foundation-publisher-core",
  "foundation-publisher-silver",
  "foundation-publisher-tiles",
  "foundation-serving-files",
@@ -3106,10 +3076,13 @@ dependencies = [
  "foundation-workspace-hack",
  "futures-util",
  "iceberg",
+ "lakehouse",
  "lakehouse-application",
  "lakehouse-domain",
  "lakehouse-infrastructure",
+ "lane",
  "meilisearch-sdk",
+ "object-store",
  "parquet 60.2.0",
  "proj4rs",
  "regex",
@@ -3141,49 +3114,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "foundation-publisher-core"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "apache-avro",
- "arrow-array 60.2.0",
- "arrow-schema 60.2.0",
- "async-trait",
- "aws-credential-types",
- "aws-sigv4",
- "base64 0.22.1",
- "bytes",
- "catalog-domain",
- "chrono",
- "clap",
- "collection-domain",
- "flate2",
- "foundation-outbox",
- "foundation-serving-files",
- "foundation-shared-kernel",
- "foundation-workspace-hack",
- "iceberg",
- "iceberg-catalog-rest",
- "iceberg-storage-opendal",
- "lakehouse-domain",
- "lakehouse-infrastructure",
- "parquet 60.2.0",
- "regex",
- "reqsign-core",
- "reqwest 0.12.28",
- "rustix",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "sqlx",
- "tempfile",
- "tokio",
- "tracing",
- "uuid",
- "wiremock",
-]
-
-[[package]]
 name = "foundation-publisher-silver"
 version = "0.1.0"
 dependencies = [
@@ -3196,16 +3126,17 @@ dependencies = [
  "duckdb",
  "encoding_rs",
  "flate2",
- "foundation-outbox",
- "foundation-publisher-core",
  "foundation-shapefile",
  "foundation-shared-kernel",
  "foundation-workspace-hack",
  "iceberg",
  "jsonschema",
+ "lakehouse",
  "lakehouse-application",
  "lakehouse-domain",
  "lakehouse-infrastructure",
+ "lane",
+ "object-store",
  "parquet 60.2.0",
  "petgraph",
  "regex",
@@ -3231,12 +3162,15 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "bytes",
+ "chrono",
  "csv",
  "flate2",
- "foundation-publisher-core",
+ "foundation-contracts",
  "foundation-serving-files",
  "foundation-shared-kernel",
  "foundation-workspace-hack",
+ "lane",
+ "object-store",
  "pmtiles",
  "prost",
  "reqwest 0.12.28",
@@ -4816,6 +4750,43 @@ dependencies = [
 ]
 
 [[package]]
+name = "lakehouse"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "apache-avro",
+ "arrow-array 60.2.0",
+ "arrow-schema 60.2.0",
+ "async-trait",
+ "aws-credential-types",
+ "aws-sigv4",
+ "base64 0.22.1",
+ "bytes",
+ "chrono",
+ "flate2",
+ "foundation-shared-kernel",
+ "foundation-workspace-hack",
+ "iceberg",
+ "iceberg-catalog-rest",
+ "iceberg-storage-opendal",
+ "lakehouse-domain",
+ "lakehouse-infrastructure",
+ "lane",
+ "object-store",
+ "parquet 60.2.0",
+ "reqsign-core",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "tokio",
+ "tracing",
+ "uuid",
+ "wiremock",
+]
+
+[[package]]
 name = "lakehouse-application"
 version = "0.1.0"
 dependencies = [
@@ -4860,6 +4831,35 @@ dependencies = [
  "serde_json",
  "thiserror 1.0.69",
  "tokio",
+ "uuid",
+ "wiremock",
+]
+
+[[package]]
+name = "lane"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "bytes",
+ "chrono",
+ "clap",
+ "collection-domain",
+ "flate2",
+ "foundation-serving-files",
+ "foundation-shared-kernel",
+ "foundation-workspace-hack",
+ "lakehouse-domain",
+ "object-store",
+ "reqwest 0.12.28",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "sqlx",
+ "tempfile",
+ "tokio",
+ "tracing",
  "uuid",
  "wiremock",
 ]
@@ -5449,6 +5449,33 @@ checksum = "91df4bbde75afed763b708b7eee1e8e7651e02d97f6d5dd763e89367e957b23b"
 dependencies = [
  "hermit-abi",
  "libc",
+]
+
+[[package]]
+name = "object-store"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-trait",
+ "aws-config",
+ "aws-credential-types",
+ "aws-sdk-s3",
+ "aws-smithy-types",
+ "catalog-domain",
+ "chrono",
+ "clap",
+ "foundation-shared-kernel",
+ "foundation-workspace-hack",
+ "hmac 0.12.1",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
+ "thiserror 1.0.69",
+ "tokio",
+ "tracing",
+ "uuid",
 ]
 
 [[package]]

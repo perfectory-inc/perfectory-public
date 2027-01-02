@@ -24,6 +24,7 @@
 //! The outbox-publisher tile lane: the bake of a map's archives and the making of the map.
 //!
 //! The publisher executable parses the command and calls the steps here;
-//! this crate depends on `foundation-publisher-core` and on no other lane.
+//! this crate depends on the base crates and on no other lane.
 
 pub mod lakehouse_tile_bake;
+pub mod vector_tile_manifest;

@@ -352,19 +352,17 @@ fn a_place_whose_number_moved_is_one_changed_row_and_leaves_no_marker() -> anyho
         read("SELECT place_id, pnu, change FROM appended ORDER BY place_id")?,
         found(&[("a", "9904", "added"), ("b", "9903", "changed")])
     );
-    let shape = foundation_publisher_core::lakehouse_data_commit::TableShape {
+    let shape = lakehouse::data_commit::TableShape {
         location: "s3://bucket/gold/parcel_real_transaction".to_owned(),
         fields: versions
             .columns
             .iter()
             .zip(1..)
-            .map(
-                |(column, id)| foundation_publisher_core::lakehouse_data_commit::TableField {
-                    id,
-                    name: column.name.to_owned(),
-                    required: false,
-                },
-            )
+            .map(|(column, id)| lakehouse::data_commit::TableField {
+                id,
+                name: column.name.to_owned(),
+                required: false,
+            })
             .collect(),
     };
     let files = super::stage(&stage, &shape, "run", versions)?;
@@ -843,19 +841,17 @@ fn a_partition_past_the_file_size_is_staged_as_consecutive_key_ranges_each_sorte
         .iter()
         .find(|contract| contract.table_name == "gold.parcel_real_transaction")
         .context("the deals versions table")?;
-    let shape = foundation_publisher_core::lakehouse_data_commit::TableShape {
+    let shape = lakehouse::data_commit::TableShape {
         location: "s3://bucket/gold/parcel_real_transaction".to_owned(),
         fields: versions
             .columns
             .iter()
             .zip(1..)
-            .map(
-                |(column, id)| foundation_publisher_core::lakehouse_data_commit::TableField {
-                    id,
-                    name: column.name.to_owned(),
-                    required: false,
-                },
-            )
+            .map(|(column, id)| lakehouse::data_commit::TableField {
+                id,
+                name: column.name.to_owned(),
+                required: false,
+            })
             .collect(),
     };
     let root = tempfile::tempdir()?;

@@ -6,12 +6,12 @@ use std::{collections::BTreeMap, path::Path};
 use anyhow::{ensure, Context as _};
 use chrono::Utc;
 use flate2::{write::GzEncoder, Compression};
-use foundation_publisher_core::serving_store::ServingStore;
 use foundation_publisher_silver::duckdb::Connection;
 use foundation_serving_files::{
     shape::{Built, Section},
     write::{Cut, Held, Part, Store, Writer},
 };
+use lane::serving_store::ServingStore;
 use serde::Serialize;
 use serde_json::{json, Value};
 use tempfile::TempDir;

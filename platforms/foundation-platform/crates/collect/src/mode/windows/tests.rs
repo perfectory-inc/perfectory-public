@@ -1,5 +1,5 @@
 use chrono::{DateTime, Utc};
-use foundation_outbox::FileObjectStorage;
+use object_store::FileObjectStorage;
 use serde_json::json;
 use wiremock::{
     matchers::{method, path, query_param},

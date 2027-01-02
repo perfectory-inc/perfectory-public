@@ -1,9 +1,6 @@
 use chrono::DateTime;
 use foundation_disposable_database::{login, run_in_production_database, TestResult};
-use foundation_outbox::{
-    object_storage::{ObjectWriteMode, PutObjectRequest},
-    FileObjectStorage,
-};
+use object_store::{FileObjectStorage, ObjectWriteMode, PutObjectRequest};
 
 use super::*;
 use crate::{

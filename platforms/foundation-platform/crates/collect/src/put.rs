@@ -13,16 +13,16 @@ use std::{
 use anyhow::{ensure, Context as _};
 use bytes::Bytes;
 use collection_domain::CollectionError;
-use foundation_outbox::{
-    object_storage::{ByteStream, ObjectWriteMode, PutObjectRequest, StreamingPutObjectRequest},
-    ObjectStorageService, ObjectStorageStreamingService, PublishError,
-};
 use foundation_shared_kernel::Sha256Hex;
 use futures_util::{
     stream::{self, BoxStream},
     StreamExt as _,
 };
 use http_body::Frame;
+use object_store::{
+    ByteStream, ObjectStorageService, ObjectStorageStreamingService, ObjectWriteMode,
+    PutObjectRequest, StoreError, StreamingPutObjectRequest,
+};
 use sha2::{Digest, Sha256};
 use tokio::io::AsyncReadExt as _;
 
@@ -88,7 +88,7 @@ where
                 })
             }
             // It was put without its digest, as a stream is, or a moment ago.
-            Err(PublishError::ObjectAlreadyExists { .. }) => {
+            Err(StoreError::ObjectAlreadyExists { .. }) => {
                 let read = storage
                     .read_object_bytes(key)
                     .await
@@ -244,7 +244,7 @@ where
     });
     match put.await {
         Ok(()) => Ok(true),
-        Err(PublishError::ObjectAlreadyExists { .. }) => Ok(false),
+        Err(StoreError::ObjectAlreadyExists { .. }) => Ok(false),
         Err(error) => Err(error).with_context(|| format!("failed to put {key}")),
     }
 }

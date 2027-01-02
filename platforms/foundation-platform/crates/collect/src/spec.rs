@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use anyhow::{bail, ensure, Context};
 use chrono::NaiveDate;
 use collection_domain::source_slug;
-use foundation_publisher_core::provider_outcome::Unanswered;
+use lane::provider_outcome::Unanswered;
 use serde::Deserialize;
 use serde_json::Value as JsonValue;
 
