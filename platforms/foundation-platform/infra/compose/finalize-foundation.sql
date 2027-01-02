@@ -4,6 +4,11 @@
 REVOKE CREATE ON DATABASE :"DBNAME" FROM foundation_migrator;
 REVOKE CREATE ON SCHEMA public FROM foundation_migrator;
 
+-- A login holds what the grants give it by name, never another's with it.
+SELECT format('REVOKE %I FROM %I', held.rolname, holder.rolname)
+FROM pg_auth_members AS m JOIN pg_roles AS held ON held.oid = m.roleid JOIN pg_roles AS holder ON holder.oid = m.member
+WHERE held.rolname LIKE 'foundation\_%' AND holder.rolname LIKE 'foundation\_%' \gexec
+
 DO $foundation_compose_role_contract$
 BEGIN
     IF EXISTS (

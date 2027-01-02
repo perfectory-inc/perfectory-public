@@ -434,6 +434,7 @@ async fn direct_sql_cannot_readdress_a_wrong_source_or_change_its_bytes_lineage_
             );
         }
 
+        // No login may rewrite a release, so the owner of the tables does here.
         // Legacy release CHECKs admit SQL UNKNOWN for nullable metadata. Neither new trigger may
         // mistake such a row for a validated source merely because validated_at is present.
         let original_row = release_json(&pool, input.active_release_id).await?;
@@ -445,7 +446,7 @@ async fn direct_sql_cannot_readdress_a_wrong_source_or_change_its_bytes_lineage_
             json!({"pmtiles_bytes": null}),
             json!({"validation_evidence_sha256": null}),
         ] {
-            replace_source_metadata(&pool, input.active_release_id, &patch).await?;
+            replace_source_metadata(&admin, input.active_release_id, &patch).await?;
             let error = clone_release(
                 &pool,
                 input.active_release_id,
@@ -468,7 +469,7 @@ async fn direct_sql_cannot_readdress_a_wrong_source_or_change_its_bytes_lineage_
                     .is_err(),
                 "a build must not start from NULL validation metadata"
             );
-            replace_source_metadata(&pool, input.active_release_id, &original_row).await?;
+            replace_source_metadata(&admin, input.active_release_id, &original_row).await?;
             assert_eq!(ledger_counts(&pool).await?, counts);
         }
         assert_eq!(

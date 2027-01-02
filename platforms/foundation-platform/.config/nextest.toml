@@ -24,6 +24,8 @@ failure-output = "immediate-final"
 # `steward_decisions` is out until production runs the release that
 # names staff by the number they sign in as: the one before it records no review of a parcel's lineage on these tables
 # (20270101283000), and does everything else.
+# The last four are out until production runs the release that gives each login its own rights by name: in the one before
+# it they rewrite a map release, record a delivery or read what landed as the tile bakes' login, which no run of it does.
 [profile.before]
 inherits = "ci"
 default-filter = """
@@ -34,6 +36,10 @@ and not test(/(^|::)a_members_rows_are_read_by_their_own_service_and_rewritten_b
 and not test(/(^|::)vocabulary::/)
 and not test(/(^|::)a_listing_closed_past_its_period_leaves_whole$/)
 and not binary(steward_decisions)
+and not test(/(^|::)direct_sql_cannot_readdress_a_wrong_source_or_change_its_bytes_lineage_or_selection$/)
+and not test(/(^|::)a_release_names_only_file_assets_that_exist_and_keeps_them$/)
+and not test(/(^|::)a_source_ages_by_the_days_another_one_delivered$/)
+and not test(/(^|::)a_load_is_told_every_file_each_time_it_took_a_place$/)
 """
 
 # A test that needs a database makes its own, except these, whose subject is the audit record of the one database CI

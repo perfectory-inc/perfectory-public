@@ -162,13 +162,13 @@ async fn a_members_rows_are_read_by_their_own_service_and_rewritten_by_few() -> 
             ]
         );
 
-        // The lanes' common login, and the two that inherit it, reach nothing here; of the members' rows no other service
+        // The collectors' login, the tile bakes' and the console's reach nothing here; of the members' rows no other service
         // adds any but the roster's load.
         let common = ask(format!(
             "SELECT format('%s %s %s', r.rolname, p.kind, c.oid::regclass) COLLATE \"C\"
              FROM pg_roles r, pg_class c, unnest(ARRAY['SELECT', 'INSERT', 'UPDATE']) AS p (kind)
              WHERE c.relkind IN ('r', 'p', 'v', 'm') AND c.relnamespace::regnamespace::text IN ('member', 'listing')
-               AND (r.rolname IN ('foundation_api', 'foundation_publisher', 'foundation_staff') OR p.kind = 'INSERT'
+               AND (r.rolname IN ('foundation_api', 'foundation_publisher', 'foundation_reader', 'foundation_staff') OR p.kind = 'INSERT'
                     AND r.rolname NOT IN {THEIRS} AND c.relnamespace = 'member'::regnamespace) AND {}
              ORDER BY 1",
             holds("has_any_column_privilege({}, c.oid, p.kind)"),

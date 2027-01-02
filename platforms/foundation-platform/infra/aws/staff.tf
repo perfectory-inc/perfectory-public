@@ -1,6 +1,6 @@
 # The staff plane on AWS (scale-ledger S05; owner 2026-12-04 Q1: its own service, apart from identity; W127 plan §2.2-2.3; contract
 # `staff`): one task of foundation-api and the Dawneer console on the task's loopback, as the data host ran them until W130e
-# on the data host. foundation-api reads and writes the platform instance's foundation database as its runtime role and
+# on the data host. foundation-api reads and writes the platform instance's foundation database as its own role and
 # asks identity-api for the staff's sessions and decisions: identity-api runs in this task too, on the loopback, because
 # foundation-api takes an identity address only over HTTPS or on the loopback (identity_token_verifier.rs
 # parse_secure_endpoint_url; 2026-12-10 a private name over plain HTTP stopped every start). Dawneer keeps its
@@ -67,7 +67,7 @@ resource "aws_security_group" "staff" {
   vpc_id      = data.aws_vpc.platform.id
 }
 
-# Execution: pull, write the logs, inject the secrets (the runtime role's, the session login's and identity-api's
+# Execution: pull, write the logs, inject the secrets (its database role's, the session login's and identity-api's
 # passwords; the configuration's project id and the console's client). The task's own role opens ECS Exec, the way in until the window.
 resource "aws_iam_role" "staff_execution" {
   name                 = "${local.project}-staff-execution"
@@ -226,7 +226,7 @@ resource "aws_ecs_task_definition" "staff" {
       essential = true
       environment = concat([
         { name = "MALLOC_ARENA_MAX", value = "2" },
-        # Its own role (contract database.foundation.staff_username): the runtime role's rights and alone what staff ask for and decide.
+        # Its own role (contract database.foundation.staff_username): what staff ask for and decide.
         { name = "DATABASE_URL", value = "postgres://${local.foundation.staff_username}@${local.staff_database}?sslmode=verify-full&sslrootcert=${module.database_trust.file}&application_name=foundation-api" },
         { name = "FOUNDATION_PLATFORM_API_BIND_ADDR", value = "127.0.0.1:${local.staff_service.api_port}" },
         # Its pool, from the instance's one connection budget (contract database.connection_budget).

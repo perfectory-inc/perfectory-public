@@ -94,6 +94,10 @@ data "aws_secretsmanager_secret" "foundation_publisher" {
   name = local.foundation.publisher_secret
 }
 
+data "aws_secretsmanager_secret" "foundation_reader" {
+  name = local.foundation.reader_secret
+}
+
 data "aws_secretsmanager_secret" "foundation_runtime" {
   name = local.foundation.runtime_secret
 }
