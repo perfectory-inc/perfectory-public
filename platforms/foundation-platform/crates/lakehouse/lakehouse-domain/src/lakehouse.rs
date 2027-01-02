@@ -69,6 +69,18 @@ pub const REMOVED_MARKER: &str = "removed";
 /// to leave it out removes it.
 pub const MISSED_MARKER: &str = "missed";
 
+/// Whether `table` is born empty, so read as empty while it holds no snapshot: its folder says so, and why.
+///
+/// Its lane appends only events (a commit refuses an empty append), so the first commit is the first event and a table
+/// that holds no snapshot holds no event yet, which is how Iceberg reads it. A build reads one as empty then and pins it
+/// from its first commit; any other input that holds no snapshot is one whose load has not run, and the build waits for it.
+#[must_use]
+pub fn is_born_empty(table: &str) -> bool {
+    crate::dataset_folders::BORN_EMPTY
+        .iter()
+        .any(|born| *born == *table)
+}
+
 /// How a table's rows pile up, and so which rows a reader takes as current.
 ///
 /// Required on every contract: a table that appends without saying how is what failed the complex

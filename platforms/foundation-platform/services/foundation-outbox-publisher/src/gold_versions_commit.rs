@@ -961,7 +961,7 @@ impl std::fmt::Display for InputNotReady {
 impl std::error::Error for InputNotReady {}
 
 /// The pins one run builds from: every input at its head. A table born empty
-/// (`lakehouse_domain::lakehouse::BORN_EMPTY_TABLES`) is no input to wait for: it is read empty
+/// (`lakehouse_domain::lakehouse::is_born_empty`) is no input to wait for: it is read empty
 /// while nothing was ever written to it.
 ///
 /// # Errors
@@ -987,7 +987,7 @@ pub(crate) async fn input_pins(
             }
             // A table born empty holds no event until its first commit: it is read empty and
             // pinned from that commit, which moves the build then.
-            Some(None) if lakehouse_domain::lakehouse::BORN_EMPTY_TABLES.contains(&input) => {
+            Some(None) if lakehouse_domain::lakehouse::is_born_empty(input) => {
                 let table = foundation_publisher_core::lakehouse_catalog::contract_table(input)?;
                 let history = catalog.load_main_snapshot_history(table).await?;
                 ensure!(

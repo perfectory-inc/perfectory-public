@@ -24,6 +24,7 @@
       "description": "관리자 폴리곤 편집을 덧붙이기만 하는 원장이다. 접기가 편집 저장소를 비워도 편집은 여기 남는다.",
       "status": "implemented",
       "owner": "foundation-platform",
+      "born_empty": "첫 줄이 곧 첫 편집이다. 편집이 하나도 없는 동안에는 쓴 적이 없으니, 스냅숏이 없으면 빈 표로 읽고 기다리지 않는다.",
       "evidence_refs": [
         "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
       ],

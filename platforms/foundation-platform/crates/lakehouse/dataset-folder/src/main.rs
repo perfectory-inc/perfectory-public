@@ -3,7 +3,7 @@
 use std::{fs, path::Path, process::Command};
 
 use anyhow::{ensure, Context};
-use dataset_folder::{document, folders, rust};
+use dataset_folder::{born_empty, document, folders, rust};
 
 const DOCUMENT: &str = "config/dataset-folders.v1.json";
 const TABLES: &str = "crates/lakehouse/lakehouse-domain/src/dataset_folders.rs";
@@ -17,7 +17,7 @@ fn main() -> anyhow::Result<()> {
     let document = serde_json::to_string_pretty(&document(&folders)?)?;
     fs::write(platform.join(DOCUMENT), format!("{document}\n")).context(DOCUMENT)?;
     let tables = platform.join(TABLES);
-    fs::write(&tables, rust(&folders)?).context(TABLES)?;
+    fs::write(&tables, rust(&folders, &born_empty(platform)?)?).context(TABLES)?;
     // As every Rust file here: what formats them all would otherwise write it again.
     let formatted = Command::new("rustfmt")
         .args(["--edition", "2021"])

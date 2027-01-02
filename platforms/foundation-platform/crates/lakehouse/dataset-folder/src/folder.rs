@@ -118,6 +118,51 @@ fn under(platform: &Path, path: &Path) -> anyhow::Result<String> {
     Ok(parts.collect::<anyhow::Result<Vec<_>>>()?.join("/"))
 }
 
+/// The tables their folders say are born empty (`born_empty`, why, of an asset of `dataset.definition.json`).
+///
+/// # Errors
+/// A definition cannot be read, or something other than a table says it, or gives no reason.
+pub fn born_empty(platform: &Path) -> anyhow::Result<BTreeSet<String>> {
+    let mut tables = BTreeSet::new();
+    for group in held(&platform.join("datasets"))? {
+        if !group.is_dir() {
+            continue;
+        }
+        for folder in held(&group)? {
+            let file = folder.join("dataset.definition.json");
+            if file.is_file() {
+                let said: Value = serde_json::from_str(&fs::read_to_string(&file)?)
+                    .with_context(|| file.display().to_string())?;
+                tables.extend(born_empty_of(&said)?);
+            }
+        }
+    }
+    Ok(tables)
+}
+
+fn born_empty_of(definition: &Value) -> anyhow::Result<Vec<String>> {
+    let assets = definition["assets"].as_array().into_iter().flatten();
+    assets
+        .filter(|asset| asset.get("born_empty").is_some())
+        .map(|asset| {
+            let id = asset["id"].as_str().context("an asset's id")?;
+            let layer = asset["type"]
+                .as_str()
+                .and_then(|it| it.strip_suffix("_table"));
+            let name = layer.and_then(|layer| id.strip_prefix(layer)?.strip_prefix('-'));
+            let (layer, name) = layer
+                .zip(name)
+                .with_context(|| format!("{id} is no table, so it is not born empty"))?;
+            let why = asset["born_empty"].as_str().unwrap_or_default();
+            ensure!(
+                !why.trim().is_empty(),
+                "{id} does not say why it is born empty"
+            );
+            Ok(format!("{layer}.{}", name.replace('-', "_")))
+        })
+        .collect()
+}
+
 /// What the folders say as one JSON document (`config/dataset-folders.v1.json`).
 ///
 /// Of each folder its definition as written and the files that make it, and of each table named by its place the name, its
@@ -187,7 +232,7 @@ pub fn document(folders: &[Folder]) -> anyhow::Result<Value> {
 ///
 /// # Errors
 /// As [`document`].
-pub fn rust(folders: &[Folder]) -> anyhow::Result<String> {
+pub fn rust(folders: &[Folder], born_empty: &BTreeSet<String>) -> anyhow::Result<String> {
     let (mut constants, mut names, mut lanes) = (String::new(), String::new(), String::new());
     let (mut shapes, mut builds) = (String::new(), String::new());
     let (mut refreshes, mut computations) = (String::new(), String::new());
@@ -217,6 +262,10 @@ pub fn rust(folders: &[Folder]) -> anyhow::Result<String> {
             None => {}
         }
     }
+    let mut empty = String::new();
+    for table in born_empty {
+        writeln!(empty, "    TableName::new({table:?}),")?;
+    }
     Ok(format!(
         "//! The tables the dataset folders make, and their lanes. Written from `datasets/*/*/dataset.yaml` by\n\
          //! `crates/lakehouse/dataset-folder`; never edit.\n\n\
@@ -234,7 +283,8 @@ pub fn rust(folders: &[Folder]) -> anyhow::Result<String> {
          pub const FOLDER_REFRESHES: &[FolderRefresh] = &[\n{refreshes}];\n\n\
          /// The builds of those built from other tables.\npub const FOLDER_BUILDS: &[FolderBuild] = &[\n{builds}];\n\n\
          /// The computations of those whose rows are the answer of now.\n\
-         pub const COMPUTED_CURRENT_TABLES: &[ComputedCurrentTable] = &[\n{computations}];\n"
+         pub const COMPUTED_CURRENT_TABLES: &[ComputedCurrentTable] = &[\n{computations}];\n\n\
+         /// Those born empty ([`crate::lakehouse::is_born_empty`]).\npub const BORN_EMPTY: &[TableName] = &[\n{empty}];\n"
     ))
 }
 

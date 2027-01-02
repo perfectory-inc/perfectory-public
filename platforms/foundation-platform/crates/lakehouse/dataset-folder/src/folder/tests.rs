@@ -24,7 +24,7 @@ fn folders_of(said: &[(&str, &str)]) -> anyhow::Result<Vec<Folder>> {
 
 fn written(said: &[(&str, &str)]) -> anyhow::Result<(Value, String)> {
     let folders = folders_of(said)?;
-    Ok((document(&folders)?, rust(&folders)?))
+    Ok((document(&folders)?, rust(&folders, &BTreeSet::new())?))
 }
 
 #[test]
@@ -129,4 +129,26 @@ fn a_table_of_a_source_s_file_is_loaded_by_one_run() {
     ] {
         assert!(Definition::read(&text).is_err(), "{why}");
     }
+}
+
+#[test]
+fn a_table_born_empty_says_why_in_its_folder() -> anyhow::Result<()> {
+    let of = |asset: Value| {
+        born_empty_of(&json!({"assets": [asset, {"id": "silver-b", "type": "silver_table"}]}))
+    };
+    let why = "nothing is in it until somebody asks";
+    let said = of(json!({"id": "silver-a-b", "type": "silver_table", "born_empty": why}))?;
+    assert_eq!(said, ["silver.a_b"]);
+    for refused in [
+        json!({"id": "silver-a", "type": "silver_table", "born_empty": " "}),
+        json!({"id": "silver-a", "type": "silver_table", "born_empty": true}),
+        json!({"id": "gold-a", "type": "silver_table", "born_empty": why}),
+        json!({"id": "a-store", "type": "serving_surface", "born_empty": why}),
+    ] {
+        assert!(of(refused.clone()).is_err(), "{refused}");
+    }
+    assert!(born_empty_of(&json!({"assets": []}))?.is_empty());
+    let written = rust(&[], &BTreeSet::from(["silver.a_b".to_owned()]))?;
+    assert!(written.contains(r#"TableName::new("silver.a_b")"#));
+    Ok(())
 }

@@ -19,6 +19,6 @@ pub use definition::{
     FileCovers, Kind, Latest, Loads, LookupDefinition, Place, Read, Run, Split, Stamps,
     StepDefinition, TableOfRun, Versions, NAMES_A_PERSON, PERSON_NAME_WORDS,
 };
-pub use folder::{document, folders, rust, Folder};
+pub use folder::{born_empty, document, folders, rust, Folder};
 pub use loaded::Loaded;
 pub use table::Table;

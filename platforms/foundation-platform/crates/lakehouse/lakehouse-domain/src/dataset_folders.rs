@@ -3338,3 +3338,9 @@ pub const COMPUTED_CURRENT_TABLES: &[ComputedCurrentTable] = &[ComputedCurrentTa
     stage: "legal_dong_code_change",
     follows_day: true,
 }];
+
+/// Those born empty ([`crate::lakehouse::is_born_empty`]).
+pub const BORN_EMPTY: &[TableName] = &[
+    TableName::new("silver.map_edit_ledger"),
+    TableName::new("silver.public_closing"),
+];

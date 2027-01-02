@@ -121,19 +121,6 @@ pub const SILVER_MAP_EDIT_LEDGER: LakehouseTableContract = LakehouseTableContrac
     },
 };
 
-/// The tables born empty, read as empty while they hold no snapshot.
-///
-/// Their lane appends only events (a commit refuses an empty append), so the first commit is the
-/// first event and a table that holds no snapshot holds no event yet, which is how Iceberg reads it.
-/// A build reads one as empty then and pins it from its first commit; any other input that holds no
-/// snapshot is one whose load has not run, and the build waits for it. The map-edit ledger: the store
-/// held no edit when the fold moved to AWS (W135, its first ledger run on 2026-12-10 found nothing
-/// pending in either unit). The closings: nothing is closed until a person first asks for it.
-pub const BORN_EMPTY_TABLES: [&str; 2] = [
-    SILVER_MAP_EDIT_LEDGER.table_name.as_str(),
-    crate::SILVER_PUBLIC_CLOSING.table_name.as_str(),
-];
-
 pub(super) const GOLD_STALE_MAP_EDIT_COLUMNS: &[LakehouseColumn] = &[
     LakehouseColumn {
         name: "unit",

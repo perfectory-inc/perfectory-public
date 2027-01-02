@@ -48,7 +48,7 @@ fn plain(text: &str) -> anyhow::Result<&str> {
 
 /// Reads `unit`'s ledgered edits at `pin` into `edit_ledger`, empty with no pin.
 ///
-/// Born empty (`lakehouse_domain::lakehouse::BORN_EMPTY_TABLES`), the ledger holds no edit while it
+/// Born empty (`lakehouse_domain::lakehouse::is_born_empty`), the ledger holds no edit while it
 /// holds no snapshot, and a build leaves it unpinned then.
 ///
 /// # Errors

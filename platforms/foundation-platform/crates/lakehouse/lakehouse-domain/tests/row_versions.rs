@@ -314,7 +314,7 @@ fn an_edition_loaded_twice_is_read_as_its_newest_load() {
 /// the event that wrote them.
 #[test]
 fn every_table_born_empty_holds_events() {
-    for name in lakehouse_domain::lakehouse::BORN_EMPTY_TABLES {
+    for name in lakehouse_domain::BORN_EMPTY {
         assert!(
             industrial_complex_lakehouse_contract_by_table_name(name).is_some_and(|contract| {
                 match contract.row_versions {

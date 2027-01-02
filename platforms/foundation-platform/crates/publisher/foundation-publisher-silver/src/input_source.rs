@@ -63,7 +63,7 @@ impl Source<'_> {
     /// current rows this run pinned.
     fn unwritten(&self, table: &str) -> bool {
         matches!(self, Self::Pinned { pins, .. } if !pins.0.contains_key(table))
-            && lakehouse_domain::lakehouse::BORN_EMPTY_TABLES.contains(&table)
+            && lakehouse_domain::lakehouse::is_born_empty(table)
     }
 
     /// The reference `DuckDB` reads `table` through: no row of a table nothing was written to yet.
