@@ -1508,9 +1508,8 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
         sources = [path.read_text(encoding="utf-8") for path in
                    (PLATFORM / "services" / "foundation-outbox-publisher" / "src").rglob("*.rs")]
         lanes = CONTRACT["collect"]["lanes"]
-        prefixes = CONTRACT["collect"]["command_env_prefixes"]
         for lane in [lane for lane, entry in CHECKS["launch"]["lanes"].items() if entry["scope"] == "sido" or "one_sido" in entry]:
-            prefix = prefixes[lanes[lane]["command"]]
+            prefix = lanes[lane]["env_prefix"]
             # The setting as one literal, or as the file's PREFIX const and `{PREFIX}_SIDO`.
             self.assertTrue(any(f'"{prefix}_SIDO"' in text or (f'PREFIX: &str = "{prefix}";' in text and '"{PREFIX}_SIDO"' in text)
                                 for text in sources), lane)

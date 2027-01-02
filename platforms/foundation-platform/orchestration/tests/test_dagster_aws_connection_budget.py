@@ -29,23 +29,13 @@ def client_most(platform):
 class EveryLoginInOneBudget(unittest.TestCase):
     def run_costs(self):
         """What each run holds of the database at worst: a lane's run, its
-        worker's connections and its command's ledger pool as the contract declares it (sequential by default, a
-        concurrent lane its width plus one up to concurrent_max, none for a ledgerless lane); the maintenance's."""
+        worker's connections and its command's pool, or none of a command that opens none; the maintenance's."""
         _, collect_lane = load()
         platform = collect_lane.contract()
         queue = platform["dagster"]["run_queue"]
-        pool = json.loads((PLATFORM / "config" / "ledger-database.contract.json").read_text(encoding="utf-8"))["publisher_pool"]
+        pool = json.loads((PLATFORM / "config" / "ledger-database.contract.json").read_text(encoding="utf-8"))["publisher_pool"]["connections"]
         lanes = platform["collect"]["lanes"]
-        self.assertLessEqual(set(queue["concurrent_lanes"]) | set(queue["ledgerless_lanes"]), set(lanes))
-        self.assertFalse(set(queue["concurrent_lanes"]) & set(queue["ledgerless_lanes"]))
-
-        def lane_pool(job_id):
-            if job_id in queue["ledgerless_lanes"]:
-                return 0
-            width = queue["concurrent_lanes"].get(job_id)
-            return pool["sequential"] if width is None else min(max(width + 1, pool["sequential"]), pool["concurrent_max"])
-
-        costs = {job_id: queue["worker_connections"] + lane_pool(job_id) for job_id in lanes}
+        costs = {job_id: queue["worker_connections"] + (pool if lane["opens_database"] else 0) for job_id, lane in lanes.items()}
         costs["lakehouse maintenance"] = queue["maintenance_connections"]
         database = platform["database"]
         budget = database["max_connections"] - database["reserved_connections"] - sum(client_most(platform).values())
@@ -59,7 +49,7 @@ class EveryLoginInOneBudget(unittest.TestCase):
         worst = sorted(costs.values(), reverse=True)
         limit = aws_concurrency()["runs"]["max_concurrent_runs"]
         self.assertLessEqual(sum(worst[:limit]), budget, "the limit's worst case fits")
-        self.assertEqual((limit, budget, sum(worst[:limit])), (8, 64, 53))
+        self.assertEqual((limit, budget, sum(worst[:limit])), (8, 64, 32))
         # What Dagster holds at once while that many runs go: theirs, the daemon's, which it keeps, and the code server's.
         clients = load()[1].contract()["database"]["connection_budget"]["clients"]
         held = sum(worst[:limit]) + sum(clients[name]["per_task"] for name in ("dagster_daemon", "dagster_code_server"))

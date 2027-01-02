@@ -204,6 +204,18 @@ class Run(unittest.TestCase):
                 else:
                     os.environ[key] = value
 
+    def test_a_command_that_opens_no_database_is_given_no_address_of_it(self):
+        every = secrets_for(*LANES[self.LANE]["secrets"])
+        # The database's own secret is not asked for either: here it is not there to be read.
+        sources = Secrets({slot: value for slot, value in every.values.items() if "/source/" in slot})
+        given = []
+        for opens, secrets in ((False, sources), (True, every)):
+            self.contract["collect"]["lanes"][self.LANE]["opens_database"] = opens
+            collect_lane.collect(self.LANE, "run-1", secrets, Parameters({}), Vendor(), lambda line: None,
+                                 lambda argv, env: given.append(env) or collect_lane.Report(outcome="unchanged"),
+                                 program=["publisher"], store_factory=lambda credentials: Store())
+            self.assertIs("DATABASE_URL" in given[-1], opens)
+
     def test_with_no_state_at_all_an_overlap_lane_asks_nothing(self):
         self.contract["collect"]["lanes"][self.LANE]["handover"] = collect_lane.OVERLAP
         store = Store()
@@ -616,22 +628,27 @@ class TheLaneAsDeclared(unittest.TestCase):
                 short[job_id] = (lane["size"], disk, int(declared))
         self.assertEqual(short, {})
 
-    def test_a_lanes_env_prefix_is_its_commands_and_said_once(self):
-        """SSOT item 35: the prefix is the command's, in collect.command_env_prefixes; no lane states it, none is left
-        over, and a lane whose command has none is refused."""
+    def test_what_a_command_is_is_said_once_and_of_no_lane(self):
+        """SSOT item 35: a command's prefix and whether it opens the database are in collect.commands; no lane states
+        either, no command is left over, and a lane one of whose commands is not there is refused."""
         raw = json.loads(collect_lane.CONTRACT.read_text(encoding="utf-8"))["collect"]
         folders = json.loads(collect_lane.FOLDERS.read_text(encoding="utf-8"))["lanes"]
         self.assertEqual(set(raw["lanes"]) & set(folders), set(), "a lane its dataset's folder makes is said there alone")
         raw["lanes"].update(folders)
-        prefixes = raw["command_env_prefixes"]
-        self.assertEqual([job_id for job_id, lane in raw["lanes"].items() if "env_prefix" in lane], [])
-        self.assertEqual(set(prefixes), {lane["command"] for lane in raw["lanes"].values()})
-        for lane in LANES.values():
-            self.assertEqual(lane["env_prefix"], prefixes[lane["command"]])
-        with mock.patch.object(collect_lane.json, "loads", return_value={
-                "collect": {"command_env_prefixes": {}, "lanes": {"x": {"command": "run-nothing"}}},
-                "lanes": {}}), self.assertRaisesRegex(KeyError, "run-nothing"):
-            collect_lane.contract({"aws_jobs": []})
+        commands = raw["commands"]
+        self.assertEqual([job_id for job_id, lane in raw["lanes"].items() if {"env_prefix", "opens_database"} & set(lane)], [])
+        run = {job_id: {lane["command"], *([lane["files"]["command"]] if "files" in lane else [])}
+               for job_id, lane in raw["lanes"].items()}
+        self.assertEqual(set(commands), set().union(*run.values()))
+        for job_id, lane in LANES.items():
+            self.assertEqual(lane["env_prefix"], commands[lane["command"]]["env_prefix"])
+            self.assertIs(lane["opens_database"], any(commands[each]["opens_database"] for each in run[job_id]), job_id)
+        said = {"run-it": {"env_prefix": "X", "opens_database": False}}
+        for lane in ({"command": "run-nothing"}, {"command": "run-it", "files": {"command": "run-nothing"}}):
+            with mock.patch.object(collect_lane.json, "loads", return_value={
+                    "collect": {"commands": said, "lanes": {"x": lane}}, "lanes": {}}), \
+                    self.assertRaisesRegex(KeyError, "run-nothing"):
+                collect_lane.contract({"aws_jobs": []})
 
     def test_a_paused_lane_runs_nowhere_and_says_why(self):
         """the Bronze epoch pauses onbid's handoff lane while its host job stays off."""

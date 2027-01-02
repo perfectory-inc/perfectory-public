@@ -167,7 +167,7 @@ pub async fn run() -> anyhow::Result<()> {
     }
     if !zipped.is_empty() {
         // Also when nothing landed: what an earlier run left unmeasured is measured now.
-        let measured = lane::measured(&zipped).await?;
+        let measured = lane::measured(&pool, &zipped).await?;
         tracing::info!(%measured, "measured the ZIPs");
     }
     end(&held, failed)

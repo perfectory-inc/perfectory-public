@@ -35,11 +35,11 @@ use anyhow::{bail, Context};
 use async_trait::async_trait;
 use chrono::NaiveDateTime;
 use foundation_outbox::{object_storage::R2ObjectStorageConfig, R2ObjectStorage};
-use foundation_publisher_core::ledger_pool::LedgerDatabase;
+use foundation_publisher_core::ledger_pool::{self, LedgerDatabase};
 use foundation_shared_kernel::settings::{self, non_blank, switch};
 use futures_util::{stream, StreamExt};
 use serde::Serialize;
-use sqlx::{postgres::PgPoolOptions, PgPool};
+use sqlx::PgPool;
 use uuid::Uuid;
 
 use zip_directory::{Member, Tail};
@@ -562,9 +562,7 @@ pub async fn run() -> anyhow::Result<()> {
     let given: MeasureSettings = settings::load()?;
     let database = given.database.clone();
     let config = RunConfig::from_settings(given)?;
-    let pool = PgPoolOptions::new()
-        .max_connections(u32::try_from(config.concurrency)? + 1)
-        .connect(database.url()?)
+    let pool = ledger_pool::connect(database.url()?)
         .await
         .context("cannot connect to the Foundation database")?;
     let storage = R2ObjectStorage::from_config(

@@ -156,7 +156,7 @@ NO_STATE_OBJECT = (TABLE_STATE, LEDGER_STATE)
 
 
 def contract(job_list=None):
-    """The platform contract, each lane with its job's started_by, its command's env_prefix and its generated prefixes (SSOT 5, 35).
+    """The platform contract, each lane with its job's started_by, what its commands are and its generated prefixes (SSOT 5, 35).
     Read once a process; each caller's is a copy of its own to change."""
     return pickle.loads(_contract()) if job_list is None else _contract_of(job_list)
 
@@ -170,13 +170,15 @@ def _contract_of(job_list):
     platform, folders, generated = (json.loads(path.read_text(encoding="utf-8")) for path in (CONTRACT, FOLDERS, LANE_PREFIXES))
     platform["collect"]["lanes"] = {**folders["lanes"], **platform["collect"]["lanes"]}
     started = {entry["id"]: entry.get("started_by") for entry in all_jobs(job_list)}
-    prefixes = platform["collect"]["command_env_prefixes"]
+    commands = platform["collect"]["commands"]
     for job_id, lane in platform["collect"]["lanes"].items():
         if started.get(job_id) is not None:
             lane["started_by"] = started[job_id]
-        if lane["command"] not in prefixes:
-            raise KeyError(f"lane {job_id}: command {lane['command']} has no collect.command_env_prefixes entry")
-        lane["env_prefix"] = prefixes[lane["command"]]
+        runs = [lane["command"], *([lane["files"]["command"]] if "files" in lane else [])]
+        if unsaid := [command for command in runs if command not in commands]:
+            raise KeyError(f"lane {job_id}: collect.commands does not say what {', '.join(unsaid)} is")
+        lane["env_prefix"] = commands[lane["command"]]["env_prefix"]
+        lane["opens_database"] = any(commands[command]["opens_database"] for command in runs)
         lane.update(generated["lanes"][job_id])
     return _beside("schedule").resolve(platform, contract_value)
 
@@ -1245,7 +1247,7 @@ def map_edit_environment(lane):
 
 
 def environment(lane, credentials, url, keys, work, refresh, reader_refresh=None):
-    """The publisher's environment for one run; `refresh` and `reader_refresh` are the credential_process commands of
+    """The publisher's environment for one run, with the database's address unless `url` is None; `refresh` and `reader_refresh` are the credential_process commands of
     its writer and reader pairs."""
     writer = credentials["writer"]
     prefix = lane["env_prefix"]
@@ -1264,7 +1266,7 @@ def environment(lane, credentials, url, keys, work, refresh, reader_refresh=None
         env_name("LAKEHOUSE_WRITER_SESSION_TOKEN"): writer["session_token"],
         **reader_environment(credentials.get("reader"), reader_refresh),
         CREDENTIAL_PROCESS_ENV: refresh,
-        "DATABASE_URL": url,
+        **({} if url is None else {"DATABASE_URL": url}),
         f"{prefix}_OUTPUT_DIR": str(work / "output"),
         f"{prefix}_STATE_DIR": str(work / "state"),
     }
@@ -1310,7 +1312,7 @@ def collect(job_id, run_id, secrets_client, parameters_client, lambda_client, lo
     lane = platform["collect"]["lanes"][job_id]
     credentials = vended(lambda_client, vendor_function(platform), job_id, run_id)
     keys = {**source_keys(secrets_client, platform, lane), **run_catalog_client(parameters_client, job_id)}
-    url = database_url(secrets_client, platform, lane.get("database", "runtime"))
+    url = database_url(secrets_client, platform, lane.get("database", "runtime")) if lane["opens_database"] else None
     store, bucket, prefix = store_factory(credentials), credentials["bucket"], state_prefix(platform, job_id)
     keeps_state = lane.get("state") not in NO_STATE_OBJECT
     with tempfile.TemporaryDirectory(prefix=f"{job_id}-") as scratch:

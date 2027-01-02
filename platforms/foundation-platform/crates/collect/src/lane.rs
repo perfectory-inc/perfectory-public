@@ -363,7 +363,7 @@ pub async fn files() -> anyhow::Result<()> {
     let measured = if sources.is_empty() {
         None
     } else {
-        Some(measured(&sources).await?)
+        Some(measured(&lane.pool, &sources).await?)
     };
     let landed = report.values().any(|file| file["status"] == "succeeded");
     pipes::outcome(
@@ -430,15 +430,11 @@ pub async fn release_files(
 ///
 /// # Errors
 /// The ledger or the store is out of reach. A ZIP that cannot be read is counted, and the next run reads it again.
-pub async fn measured(sources: &BTreeSet<String>) -> anyhow::Result<JsonValue> {
+pub async fn measured(pool: &PgPool, sources: &BTreeSet<String>) -> anyhow::Result<JsonValue> {
     let members = RunConfig::for_sources(sources.iter().map(String::as_str))?;
-    // The measurement records members.concurrency objects at a time.
-    let pool =
-        ledger_pool::connect_concurrent(&settings::required("DATABASE_URL")?, members.concurrency)
-            .await?;
     let storage = R2ObjectStorage::from_env()
         .context("cannot configure the lakehouse for the member measurement")?;
-    let summary = bronze_object_members::run_with(&pool, Arc::new(storage), &members).await?;
+    let summary = bronze_object_members::run_with(pool, Arc::new(storage), &members).await?;
     Ok(
         json!({"selected": summary.selected, "zip": summary.zip, "members": summary.members, "failed": summary.failed}),
     )

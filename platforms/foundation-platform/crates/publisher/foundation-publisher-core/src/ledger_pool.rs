@@ -21,10 +21,8 @@ struct LedgerDatabaseContract {
 /// The contract's pool sizes.
 #[derive(Debug, Deserialize)]
 pub struct PublisherPool {
-    /// A command whose database work runs one step at a time.
-    pub sequential: u32,
-    /// The most a command with database tasks side by side holds: its width plus one, up to this.
-    pub concurrent_max: u32,
+    /// What a run holds at most.
+    pub connections: u32,
 }
 
 fn contract() -> anyhow::Result<&'static LedgerDatabaseContract> {
@@ -41,11 +39,8 @@ fn contract() -> anyhow::Result<&'static LedgerDatabaseContract> {
                     contract.schema_version
                 ));
             }
-            if pool.sequential < 1 || pool.concurrent_max < pool.sequential {
-                return Err(format!(
-                    "ledger database contract needs 1 <= sequential <= concurrent_max, got {} and {}",
-                    pool.sequential, pool.concurrent_max
-                ));
+            if pool.connections < 1 {
+                return Err("a publisher's pool holds no connection".to_owned());
             }
             Ok(contract)
         })
@@ -56,16 +51,6 @@ fn contract() -> anyhow::Result<&'static LedgerDatabaseContract> {
 /// The contract's pool sizes, read once.
 pub fn publisher_pool() -> anyhow::Result<&'static PublisherPool> {
     Ok(&contract()?.publisher_pool)
-}
-
-/// The connections a command with `width` database tasks side by side may hold: one a task and one more, at least
-/// the sequential size and at most `concurrent_max`.
-pub fn concurrent_connections(width: usize) -> anyhow::Result<u32> {
-    let pool = publisher_pool()?;
-    Ok(u32::try_from(width)
-        .unwrap_or(u32::MAX)
-        .saturating_add(1)
-        .clamp(pool.sequential, pool.concurrent_max))
 }
 
 /// The ledger a command opens (`DATABASE_URL`).
@@ -90,18 +75,10 @@ impl LedgerDatabase {
     }
 }
 
-/// The pool of a command whose database work runs one step at a time.
+/// The pool of a command: its tasks side by side wait for one of its connections, which each holds for its statements alone.
 pub async fn connect(url: &str) -> anyhow::Result<PgPool> {
     Ok(PgPoolOptions::new()
-        .max_connections(publisher_pool()?.sequential)
-        .connect(url)
-        .await?)
-}
-
-/// The pool of a command that runs `width` database tasks side by side (`buffer_unordered(width)`).
-pub async fn connect_concurrent(url: &str, width: usize) -> anyhow::Result<PgPool> {
-    Ok(PgPoolOptions::new()
-        .max_connections(concurrent_connections(width)?)
+        .max_connections(publisher_pool()?.connections)
         .connect(url)
         .await?)
 }
@@ -111,19 +88,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_contract_sizes_the_pools() -> anyhow::Result<()> {
-        let pool = publisher_pool()?;
-        assert_eq!((pool.sequential, pool.concurrent_max), (2, 9));
-        Ok(())
-    }
-
-    #[test]
-    fn a_concurrent_pool_is_its_width_plus_one_within_the_contract() -> anyhow::Result<()> {
-        let pool = publisher_pool()?;
-        assert_eq!(concurrent_connections(0)?, pool.sequential);
-        assert_eq!(concurrent_connections(4)?, 5);
-        assert_eq!(concurrent_connections(8)?, pool.concurrent_max);
-        assert_eq!(concurrent_connections(64)?, pool.concurrent_max);
+    fn the_contract_sizes_the_pool() -> anyhow::Result<()> {
+        assert_eq!(publisher_pool()?.connections, 2);
         Ok(())
     }
 }

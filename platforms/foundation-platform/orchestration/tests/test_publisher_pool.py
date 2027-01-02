@@ -1,147 +1,61 @@
-"""Every AWS collection lane's command makes its Postgres pool from config/ledger-database.contract.json.
+"""What collect.commands says of every lane's command is what its code does: it reads the names under its prefix, and its
+pool is the one config/ledger-database.contract.json sizes, so the run queue can count each lane's connections.
 
-A run holds the connections its database work uses, not sqlx's default of
-ten, so the run queue can count every lane's connections and the database is sized for them. The pool is
-foundation-publisher-core's ledger_pool: connect (one step at a time) or connect_concurrent (width + 1, at most the
-contract's concurrent_max). A lane whose command is not in LANE_COMMANDS fails here: read its code for side-by-side
-database work and add its modules.
+A command that says it opens no database is given no address of it (test_aws_collect_lane.py), so one that opens it after
+all fails at once; here one that says it does must reach the code that opens it.
 """
 
 from __future__ import annotations
 
 import json
 import pathlib
+import re
 import sys
 import unittest
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PLATFORM / "orchestration"))
-from foundation_dagster import collect_lane  # noqa: E402
+from foundation_dagster import code_versions, collect_lane  # noqa: E402
 
-SERVICE = "services/foundation-outbox-publisher/src"
-SILVER = "crates/publisher/foundation-publisher-silver/src"
 CONTRACT = PLATFORM / "config" / "ledger-database.contract.json"
-
-# command -> (the modules that make its pool, the pool each makes: "connect" or "connect_concurrent")
-LANE_COMMANDS = {
-    "collect": {"crates/collect/src/run.rs": {"connect"}},
-    # Its children open the steward database one step at a time.
-    "run-lineage-stewardship": {f"{SERVICE}/lineage_review_items_load.rs": {"connect"},
-                                f"{SERVICE}/lineage_steward_fold.rs": {"connect"}},
-    "run-lineage-review-queue": {f"{SERVICE}/lineage_review_queue_lane.rs": {"connect"}},
-    # The engine's own landing, one step at a time.
-    "collect-vworld-parcel-edition": {f"{SERVICE}/vworld_parcel_edition_collect.rs": {"connect"}},
-    # A lane by release: its plan and its landings one step at a time, then its member measurement (config.concurrency).
-    "collect-plan": {"crates/collect/src/lane.rs": {"connect", "connect_concurrent"}},
-    "collect-files": {"crates/collect/src/lane.rs": {"connect", "connect_concurrent"}},
-    # The ILIS address source: its pages one at a time, its ledger writes one step at a time (W123g).
-    # A Silver refresh reads the Bronze ledger once, then loads with DuckDB (the HUB titles lane).
-    "run-silver-refresh": {f"{SILVER}/remote_lakehouse_job/silver_refresh.rs": {"connect"}},
-    # The root switch's loads: each plans its owed objects from the Bronze ledger once a pass
-    # (silver_load_lane::run_passes, plan-silver-load-objects' own code), then loads with DuckDB.
-    "run-court-auction-silver": {f"{SERVICE}/bronze_ledger_objects.rs": {"connect"}},
-    "run-onbid-public-auction-silver": {f"{SERVICE}/bronze_ledger_objects.rs": {"connect"}},
-    "run-data-go-kr-file-data-silver": {f"{SERVICE}/bronze_ledger_objects.rs": {"connect"}},
-    "run-industrial-complex-silver": {f"{SERVICE}/bronze_ledger_objects.rs": {"connect"}},
-    "run-legal-dong-code-snapshot-silver": {f"{SERVICE}/bronze_ledger_objects.rs": {"connect"}},
-    "run-rt-molit-real-transaction-silver": {f"{SERVICE}/bronze_ledger_objects.rs": {"connect"}},
-    # The broker roster load reads its Silver through the catalog and writes the AWS ledger.
-    "load-real-estate-broker-lookup": {f"{SERVICE}/real_estate_broker_lookup_load.rs": {"connect"}},
-    # The one-off listing import writes the listing store through the listing API's own append.
-    "import-gongzzang-listings": {f"{SERVICE}/gongzzang_listing_import.rs": {"connect"}},
-    # The one-off member import reads the copy restored for its run (not the ledger), then writes the copy's listings for
-    # business members alone as the listing import does, one step at a time.
-    "import-gongzzang-members": {f"{SERVICE}/gongzzang_member_import.rs": {"connect"},
-                                 f"{SERVICE}/gongzzang_listing_import.rs": {"connect"}},
-    # The listing versions' Silver load reads the store's outbox events, one query, and commits to the catalog.
-    # It reads the accepted editions, not the ledger: no database work.
-    "run-parcel-boundaries-silver": {},
-    # It reads its inputs through the catalog and commits there (B4 of the Basin move): no database work.
-    "run-parcel-registry": {},
-    # The boundary round reads the source's Bronze objects from the ledger once, then works in DuckDB (B4c).
-    "run-administrative-boundary": {f"{SERVICE}/bronze_ledger_objects.rs": {"connect"}},
-    "run-complex-boundary-release": {f"{SERVICE}/bronze_ledger_objects.rs": {"connect"}},
-    # The edits' served releases are read from the publication ledger, one step at a time (W135).
-    "run-map-edit-fold": {f"{SERVICE}/map_edit_handoff_export.rs": {"connect"}},
-    # A Gold of row versions reads its inputs through the catalog and commits there (B5): no database work.
-    "run-gold-versions": {},
-    # A computed current table from its inputs at their heads: the catalog only, no database.
-    "run-computed-current-table": {},
-    # The search name index sync reads gold.search_name through the catalog and writes Meilisearch: no
-    # database work.
-    "sync-search-names": {},
-    # The deals' files by kind and year read their two tables through the catalog and write the work store: no database work.
-    "sync-deals": {},
-    # The facilities' file reads its tables through the catalog and writes the work store: no database work.
-    "sync-nearby-facilities": {},
-    # The factory points' file reads its tables through the catalog and writes the work store: no database work.
-    "sync-factory-points": {},
-    # The files of where every land is read their tables through the catalog and write the work store: no database work.
-    "sync-parcel-places": {},
-    # Nor do the files of what the sections say of every land, which are made from their tables the same way.
-    "sync-land-sections": {},
-    # Nor does the switch of the edition, which reads the registry through the catalog and moves one file.
-    "switch-serving-edition": {},
-    # The customer photo copy lists and copies objects, R2 to S3: no database work.
-    "copy-customer-photos": {},
-    # The notices' reader reads its tables through the catalog and appends there: no database work.
-    "run-complex-document-facts": {},
-    # So does the check of the sales' papers.
-    "check-media-papers": {},
-    # A closing or an opening writes what was asked to Bronze, and so its row in the ledger.
-    "close-public": {f"{SERVICE}/public_closing_lane.rs": {"connect"}},
-    # The industrial-complex profile export reads its Gold through the catalog and writes serving objects (W129).
-    "export-industrial-complex-gold-profiles": {},
-    # A tile step: a prefix's bake and the merge read the active release, the release writes
-    # its build, result and promotion, each one step at a time.
-    "run-tile-step": {"crates/publisher/foundation-publisher-tiles/src/lakehouse_tile_bake_assets.rs": {"connect"}},
-}
+POOL = "crates/publisher/foundation-publisher-core/src/ledger_pool.rs"
+OPENS = re.compile(r"\bledger_pool::connect\(")
+OWN_POOL = re.compile(r"\bPgPool::connect\(|\bPgPoolOptions\b|\bPgConnection::connect\b")
 
 
-class EveryLanesPoolIsTheContracts(unittest.TestCase):
-    def test_every_lane_command_is_known(self) -> None:
-        lanes = collect_lane.contract()["collect"]["lanes"]
-        commands = {lane["command"] for lane in lanes.values()} | {lane["files"]["command"] for lane in lanes.values()
-                                                                    if "files" in lane}
-        self.assertEqual(commands, set(LANE_COMMANDS))
+def reached():
+    """{command: the code of every module it reaches}, by file."""
+    return {command: {path: code_versions._code(PLATFORM, path)
+                      for path in code_versions.reach(PLATFORM, code_versions.arm_modules(PLATFORM, command))}
+            for command in collect_lane.contract()["collect"]["commands"]}
 
-    def test_each_lane_s_declared_pool_is_what_its_command_opens(self) -> None:
-        # The run queue's limit is computed from what each lane declares it
-        # opens (config/aws-platform.contract.json dagster.run_queue), so the declaration must be the code's: a lane
-        # whose command (or files command) calls connect_concurrent is a concurrent lane with its width, one that
-        # opens no ledger pool is ledgerless, any other is sequential. Three concurrent lanes were counted as
-        # sequential before (building_hub_bulk_sweep, parcel_number_change_history, vworld_dataset_sweep).
-        platform = collect_lane.contract()
-        queue = platform["dagster"]["run_queue"]
-        for job_id, lane in platform["collect"]["lanes"].items():
-            commands = [lane["command"]] + ([lane["files"]["command"]] if "files" in lane else [])
-            opened = [LANE_COMMANDS[command] for command in commands]
-            pools = set().union(*(pools for modules in opened for pools in modules.values()))
-            opens = "concurrent" if "connect_concurrent" in pools else "sequential" if pools else "none"
-            declared = ("concurrent" if job_id in queue["concurrent_lanes"]
-                        else "none" if job_id in queue["ledgerless_lanes"] else "sequential")
-            with self.subTest(lane=job_id):
-                self.assertEqual(declared, opens)
 
-    def test_no_lane_module_makes_a_pool_of_its_own(self) -> None:
-        for command, modules in LANE_COMMANDS.items():
-            for module, pools in modules.items():
-                with self.subTest(command=command, module=module):
-                    text = (PLATFORM / module).read_text(encoding="utf-8")
-                    self.assertNotIn("PgPool::connect(", text)
-                    self.assertNotIn("PgPoolOptions", text)
-                    self.assertNotIn("PgConnection::connect", text)
-                    for pool in pools:
-                        self.assertIn(f"ledger_pool::{pool}(", text)
+class EveryCommandIsWhatTheContractSays(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.commands, cls.code = collect_lane.contract()["collect"]["commands"], reached()
+
+    def test_a_command_reads_the_names_under_its_prefix(self) -> None:
+        unread = [command for command, said in self.commands.items()
+                  if not any(said["env_prefix"] in text for text in self.code[command].values())]
+        self.assertEqual(unread, [])
+
+    def test_a_command_that_says_it_opens_the_database_reaches_the_code_that_does(self) -> None:
+        never = [command for command, said in self.commands.items() if said["opens_database"]
+                 and not any(OPENS.search(text) for text in self.code[command].values())]
+        self.assertEqual(never, [])
+
+    def test_no_command_makes_a_pool_of_its_own(self) -> None:
+        # In the crates the commands are of: one they use may be another program's too, with its own pool.
+        own = {path for command, files in self.code.items() for path, text in files.items() if OWN_POOL.search(text)
+               and any(path.startswith(f"{crate}/") for crate, _ in code_versions.arm_modules(PLATFORM, command))}
+        self.assertEqual(own, set())
 
     def test_the_contract_sizes_a_run_s_pool(self) -> None:
-        pool = json.loads(CONTRACT.read_text(encoding="utf-8"))["publisher_pool"]
-        self.assertGreaterEqual(pool["sequential"], 1)
-        self.assertGreaterEqual(pool["concurrent_max"], pool["sequential"])
-        core = (PLATFORM / "crates/publisher/foundation-publisher-core/src/ledger_pool.rs").read_text(encoding="utf-8")
+        self.assertGreaterEqual(json.loads(CONTRACT.read_text(encoding="utf-8"))["publisher_pool"]["connections"], 1)
+        core = (PLATFORM / POOL).read_text(encoding="utf-8")
         self.assertIn('include_str!("../../../../config/ledger-database.contract.json")', core)
-        self.assertIn(".max_connections(publisher_pool()?.sequential)", core)
-        self.assertIn(".max_connections(concurrent_connections(width)?)", core)
+        self.assertIn(".max_connections(publisher_pool()?.connections)", core)
 
 
 if __name__ == "__main__":
