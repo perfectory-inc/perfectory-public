@@ -21,10 +21,10 @@ use anyhow::{bail, ensure, Context};
 use async_trait::async_trait;
 use chrono::{DateTime, SecondsFormat, Utc};
 use collect::{
-    bronze::{objects_of, Object},
     bronze_object_members::{self, ObjectRanges},
     lane::release_files,
     mode::releases::{listed, Catalogue, Listed},
+    received::objects_of,
     run::as_one,
     seen::Seen,
     sources,
@@ -55,8 +55,8 @@ const DATASET: &str = "parcel";
 pub(crate) trait Provider: Send + Sync {
     /// Every file the provider lists.
     async fn list(&self) -> anyhow::Result<Vec<Listed>>;
-    /// Collects the files Bronze lacks of `files`, and returns the object of every one of them.
-    async fn collect(&self, files: &[&Listed]) -> anyhow::Result<Vec<Object>>;
+    /// Collects the files Bronze lacks of `files`, and returns the key and the size of every one of them.
+    async fn collect(&self, files: &[&Listed]) -> anyhow::Result<Vec<(String, u64)>>;
 }
 
 /// The lakehouse side: the accepted editions, the collected objects' ranges, and the create-only
@@ -155,8 +155,8 @@ pub(crate) async fn cycle(
     extend(&mut summary, json!({"files": files.len()}));
     let collected = provider.collect(&files).await?;
     let mut measured = Vec::with_capacity(collected.len());
-    for object in collected {
-        measured.push(measure(lake.ranges(), object.key, object.bytes).await?);
+    for (key, bytes) in collected {
+        measured.push(measure(lake.ranges(), key, bytes).await?);
     }
     let entry = propose(&contract, &edition, &measured, now.date_naive())?;
     let at = now.to_rfc3339_opts(SecondsFormat::Secs, true);
@@ -181,7 +181,7 @@ fn extend(summary: &mut Value, more: Value) {
 
 /// One object's members and their dates, from its ZIP central directory.
 async fn measure(ranges: &dyn ObjectRanges, key: String, size: u64) -> anyhow::Result<Measured> {
-    let (outcome, _) = bronze_object_members::measure(ranges, &key, size).await;
+    let outcome = bronze_object_members::measure(ranges, &key, size).await;
     let bronze_object_members::Outcome::Zip(members) = outcome else {
         bail!("{key} could not be read as a ZIP: {outcome:?}");
     };
@@ -241,20 +241,14 @@ impl Provider for Engine {
         listed(self.from.as_ref(), dataset).await
     }
 
-    async fn collect(&self, files: &[&Listed]) -> anyhow::Result<Vec<Object>> {
+    async fn collect(&self, files: &[&Listed]) -> anyhow::Result<Vec<(String, u64)>> {
         let dataset = self.dataset()?;
         let source = self.spec.bronze_source(dataset)?;
-        let seen = Seen::load(&self.pool, &source).await?;
-        let lacked: Vec<Listed> = files
-            .iter()
-            .filter(|file| file.held(&seen).is_none())
-            .map(|file| (*file).clone())
-            .collect();
         let failed = release_files(
             &self.spec,
             self.from.as_ref(),
             dataset,
-            &lacked,
+            files.iter().copied(),
             &self.pool,
             &self.work,
         )
@@ -262,7 +256,7 @@ impl Provider for Engine {
         if let Some(error) = as_one(failed) {
             return Err(error.context("the edition is not whole; nothing is proposed"));
         }
-        let seen = Seen::load(&self.pool, &source).await?;
+        let seen = Seen::read(&self.pool, &source).await?;
         let held = files
             .iter()
             .map(|file| {
@@ -273,10 +267,10 @@ impl Provider for Engine {
         let objects = objects_of(&self.pool, &source, held.iter().copied()).await?;
         held.into_iter()
             .map(|sha256| {
-                objects
+                let (key, bytes) = objects
                     .get(sha256)
-                    .cloned()
-                    .with_context(|| format!("the ledger holds no object of {sha256}"))
+                    .with_context(|| format!("Bronze holds no object of {sha256}"))?;
+                Ok((key.clone(), u64::try_from(*bytes)?))
             })
             .collect()
     }

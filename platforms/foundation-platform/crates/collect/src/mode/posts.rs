@@ -19,10 +19,12 @@ use serde_json::{json, Value as JsonValue};
 use sha2::{Digest as _, Sha256};
 
 use crate::{
-    bronze::{Bronze, LineWriter},
+    bronze::Bronze,
+    bronze_line_objects::JsonLinesWriter,
     data_go_kr::kst_date,
     http::Http,
     media_store::{store_spooled_received, MediaStore, Stored},
+    received::Rule,
     seen::Seen,
     sources::onbid,
     spec::{Extent, Posts, Walked},
@@ -163,6 +165,9 @@ pub fn envelope(source: &str, read: Read<'_>) -> JsonValue {
     })
 }
 
+/// How the files of a board are read.
+pub const RULE: Rule = Rule { told, version: 1 };
+
 /// What the lines of one object tell of the posts they read: how the read ended and what the listed row was.
 ///
 /// # Errors
@@ -188,9 +193,14 @@ pub fn told(
         .collect()
 }
 
-/// A post's fingerprint in [`Seen`]: no landed object's holds a space.
+/// What a post says in [`Seen`].
 fn given(outcome: &str, print: &str) -> String {
     format!("{outcome} {print}")
+}
+
+/// Whether a post read so is read again only when it is listed otherwise.
+fn is_settled(outcome: &str) -> bool {
+    [Outcome::Read.name(), Outcome::Gone.name()].contains(&outcome)
 }
 
 /// Whether a listed post is asked: never read, listed otherwise than when it was read, or not settled on an earlier day.
@@ -199,8 +209,7 @@ fn owed(seen: &Seen, id: &str, print: &str, at: DateTime<Utc>) -> bool {
     let (Some((outcome, before)), Some(when)) = (last, seen.when(id)) else {
         return true;
     };
-    let settled = [Outcome::Read.name(), Outcome::Gone.name()].contains(&outcome);
-    before != print || (!settled && kst_date(when) < kst_date(at))
+    before != print || (!is_settled(outcome) && kst_date(when) < kst_date(at))
 }
 
 /// What tells one version of a listed row from another: the hash of the `fields` the provider changes with the post, in
@@ -267,14 +276,9 @@ async fn pages(
     http: &Http,
     out: &Bronze<'_>,
     mut lists: Option<&mut Bronze<'_>>,
-    mut into: Option<(&Files<'_>, &mut LineWriter<'_>)>,
+    mut into: Option<(&Files<'_>, &mut JsonLinesWriter<'_>)>,
 ) -> anyhow::Result<usize> {
-    let mut known: BTreeSet<String> = out
-        .seen
-        .items()
-        .filter(|(_, given, _)| given.contains(' '))
-        .map(|(id, ..)| id.to_owned())
-        .collect();
+    let mut known: BTreeSet<String> = out.seen.items().map(|(id, ..)| id.to_owned()).collect();
     let (mut asked, mut in_a_row, mut total) = (BTreeSet::new(), 0, None);
     let mut failed = 0;
     for number in 1_u32.. {
@@ -294,7 +298,7 @@ async fn pages(
         for listed in &page.rows {
             let print = print(&listed.row, &posts.changed_by);
             // A post made meanwhile moves the others over a page's edge.
-            if !owed(&out.seen, &listed.id, &print, out.at) || !asked.insert(listed.id.clone()) {
+            if !owed(&out.seen, &listed.id, &print, out.at()) || !asked.insert(listed.id.clone()) {
                 continue;
             }
             owes = true;

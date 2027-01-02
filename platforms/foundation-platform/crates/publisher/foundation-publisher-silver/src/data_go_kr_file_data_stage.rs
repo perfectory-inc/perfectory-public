@@ -648,8 +648,10 @@ pub(crate) fn check_edition_size(
 /// One Bronze file a plan fetched.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PlannedFile {
-    /// Its key in the lakehouse bucket: the batch identity the table records.
+    /// Its key in the lakehouse bucket.
     pub object_key: String,
+    /// What the tables record of it.
+    pub landing: String,
     /// The dataset it is an edition of.
     pub slug: String,
     /// Where the plan put it.
@@ -713,8 +715,12 @@ pub fn planned_files(
                 !local.starts_with('/') && !local.split('/').any(|part| part == ".."),
                 "{key}: the local path {local:?} leaves the plan directory"
             );
+            let landing = item["landing"]
+                .as_str()
+                .with_context(|| format!("{key}: the plan names no landing"))?;
             files.push(PlannedFile {
                 object_key: key.to_owned(),
+                landing: landing.to_owned(),
                 slug: file.slug.clone(),
                 path: plan_dir.join(local),
                 ledger: item.clone(),

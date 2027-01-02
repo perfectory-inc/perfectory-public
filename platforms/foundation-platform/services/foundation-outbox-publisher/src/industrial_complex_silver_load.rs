@@ -87,7 +87,7 @@ fn complex_of(key: &str) -> Option<&str> {
 }
 
 /// The newest object of `input` among `listed` (its own source), or of each complex: newest by when
-/// it landed (its ledger row, which a re-key keeps), then by key.
+/// it landed, then by what a table records of it.
 ///
 /// # Errors
 /// A source with no object of its extension: the export cannot be built without it.
@@ -109,9 +109,9 @@ pub(crate) fn newest<'a>(
         } else {
             ""
         };
-        let newer = chosen
-            .get(group)
-            .is_none_or(|held| (object.landed_at, &object.key) > (held.landed_at, &held.key));
+        let newer = chosen.get(group).is_none_or(|held| {
+            (object.landed_at, &object.landing) > (held.landed_at, &held.landing)
+        });
         if newer {
             chosen.insert(group, object);
         }
@@ -179,7 +179,7 @@ async fn plan_in(work: &Path) -> anyhow::Result<()> {
     let unrecorded = chosen
         .iter()
         .filter(|(_, object)| object.is_owed(&recorded, derivation.as_deref()))
-        .map(|(_, object)| object.key.clone())
+        .map(|(_, object)| object.landing.clone())
         .collect::<Vec<_>>();
     let owed = !unrecorded.is_empty();
     let bronze_root = work.join("bronze-root");
@@ -194,7 +194,7 @@ async fn plan_in(work: &Path) -> anyhow::Result<()> {
             }
             storage.download(key, &path).await?;
         }
-        objects.push(json!({"source_slug": slug, "object_key": key}));
+        objects.push(json!({"source_slug": slug, "landing": object.landing}));
     }
     let plan = json!({
         "schema_version": PLAN_SCHEMA,
@@ -212,24 +212,27 @@ async fn plan_in(work: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The input keys a plan chose, each once.
-pub(crate) fn planned_keys(plan: &Value) -> anyhow::Result<Vec<String>> {
+/// What the table records of the inputs a plan chose, each once.
+pub(crate) fn planned_landings(plan: &Value) -> anyhow::Result<Vec<String>> {
     ensure!(
         plan["schema_version"] == PLAN_SCHEMA,
         "not a {PLAN_SCHEMA} plan"
     );
-    let mut keys = BTreeSet::new();
+    let mut landings = BTreeSet::new();
     for object in plan["objects"]
         .as_array()
         .context("the plan lists no objects")?
     {
-        let key = object["object_key"]
+        let landing = object["landing"]
             .as_str()
-            .context("a planned object has no key")?;
-        ensure!(keys.insert(key.to_owned()), "the plan names {key} twice");
+            .context("a planned object has no landing")?;
+        ensure!(
+            landings.insert(landing.to_owned()),
+            "the plan names {landing} twice"
+        );
     }
-    ensure!(!keys.is_empty(), "the plan names no input");
-    Ok(keys.into_iter().collect())
+    ensure!(!landings.is_empty(), "the plan names no input");
+    Ok(landings.into_iter().collect())
 }
 
 /// The AWS lane's one command: the steps in one process over one run directory, then the outcome line (`unchanged` when every input is recorded or no complex changed).
@@ -279,7 +282,7 @@ async fn load_from(work: &Path, export: &Path) -> anyhow::Result<u64> {
         &std::fs::read(work.join("plan.json"))
             .with_context(|| format!("cannot read the plan in {}", work.display()))?,
     )?;
-    let batch = planned_keys(&plan)?;
+    let batch = planned_landings(&plan)?;
     let committer = LakehouseDataCommitter::from_env().await?;
     let catalog = CatalogSettings::from_env()?.rest_catalog().await?;
     let read = LakehouseRead::from_env()?;

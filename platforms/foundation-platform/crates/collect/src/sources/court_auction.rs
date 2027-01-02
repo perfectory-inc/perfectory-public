@@ -26,8 +26,9 @@ use tokio::time::Instant;
 use crate::{
     bronze::Bronze,
     data_go_kr::kst_date,
+    received::Rule,
     run::Failed,
-    seen::Rule,
+    seen::Told,
     spec::{Dataset, Mode, Spec},
 };
 
@@ -168,23 +169,18 @@ fn asked_by(spec: &Spec, section: &mut JsonValue) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// How the landed lines of `dataset` are read back; none of a dataset asked whole every run.
+/// How the landed files of `dataset` are read; none of a dataset asked whole every run.
 #[must_use]
 pub fn rule(dataset: &Dataset) -> Option<Rule> {
-    match dataset.slug.as_str() {
-        "case_detail" => Some(Rule {
-            told: told::cases,
-            version: 2,
-        }),
-        "item_detail" => Some(Rule {
-            told: told::details,
-            version: 2,
-        }),
-        "dividend_notice" => Some(Rule::first(told::dividends)),
-        "sale_result" => Some(Rule::first(told::sale_results)),
-        "sale_specification" => Some(Rule::first(told::specifications)),
-        _ => None,
-    }
+    let told: Told = match dataset.slug.as_str() {
+        "case_detail" => told::cases,
+        "dividend_notice" => told::dividends,
+        "item_detail" => told::details,
+        "sale_result" => told::sale_results,
+        "sale_specification" => told::specifications,
+        _ => return None,
+    };
+    Some(Rule { told, version: 1 })
 }
 
 /// The datasets of a run, by name.

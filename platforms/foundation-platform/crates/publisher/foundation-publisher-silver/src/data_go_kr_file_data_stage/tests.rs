@@ -439,6 +439,7 @@ fn the_rows_of_a_file_are_placed_by_what_its_link_reads() -> anyhow::Result<()> 
 fn an_edition_id_is_the_bronze_leaf_without_its_extension() {
     let planned = PlannedFile {
         object_key: "bronze/source=datagokr__port/port-12345.csv".to_owned(),
+        landing: String::new(),
         slug: "port".to_owned(),
         path: std::path::PathBuf::new(),
         ledger: serde_json::Value::Null,
@@ -496,6 +497,7 @@ fn planned(path: std::path::PathBuf) -> PlannedFile {
     PlannedFile {
         object_key: "bronze/source=datagokr__registered_factory/registered_factory-abc.zip"
             .to_owned(),
+        landing: String::new(),
         slug: "registered_factory".to_owned(),
         path,
         ledger: serde_json::Value::Null,
@@ -704,6 +706,7 @@ fn the_official_pnu_change_record_reads_folds_and_quarantines_as_its_reader_did(
         object_key: format!(
             "bronze/source=vworldkr__parcel_number_change_history/MK30527-1--sha256-{checksum}.zip"
         ),
+        landing: String::new(),
         slug: file.slug.clone(),
         path,
         ledger: json!({"provider_updated_at": "2099-07-10", "collected_at": format!("{collected}T03:00:00+00:00")}),
@@ -830,6 +833,7 @@ fn a_standard_land_price_is_keyed_by_its_lot_and_year_in_either_layout() -> anyh
         };
         let planned = PlannedFile {
             object_key: "bronze/source=datagokr__standard_land_price/a--sha256-00.csv".to_owned(),
+            landing: String::new(),
             slug: entry.slug.clone(),
             path,
             ledger: json!({"earlier_edition": !cp949, "edition_year": year}),
@@ -912,6 +916,7 @@ fn an_earlier_edition_loads_only_beside_the_newer_ones() -> anyhow::Result<()> {
         let table = contract(&file.table())?;
         let mut planned = PlannedFile {
             object_key: format!("bronze/source=datagokr__{slug}/{slug}--sha256-00.csv"),
+            landing: String::new(),
             slug: slug.to_owned(),
             path: std::path::PathBuf::new(),
             ledger: json!({"earlier_edition": true}),

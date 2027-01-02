@@ -1,45 +1,30 @@
-//! The one writer of the gzip JSON Lines Bronze objects a collector builds.
+//! The gzip JSON Lines objects a collector builds.
 //!
-//! A collector hands [`JsonLinesWriter::push_group`] its lines a group at a time: one property's
-//! 물건상세, one notice, one whole search. The writer gzips each line as it comes, never splits a
-//! group, and closes the object it is filling at the first group boundary once the contract's
-//! `close_after_seconds` have passed since that object's first group, as Kinesis Data Firehose's
-//! buffering interval and the Kafka Connect S3 sink's `rotate.interval.ms` do. Each object closes
-//! through the one landing of a file ([`land_file`]) in an ingestion run of its own, so a
-//! run killed part way keeps every object it closed; a lane's stop and error paths still call
-//! [`JsonLinesWriter::finish`], so what was read is committed. A dry run writes each object under
-//! `objects/` of its output directory instead.
-//!
-//! The lane says only what is its own ([`LineObjects`]): its source, the name of its object number
-//! `n` (the lane's key form), whether the key carries the checksum, and what it
-//! adds to the request parameters as an object closes. The gzip and the plan are here, once.
+//! A collector hands [`JsonLinesWriter::push_group`] its lines a group at a time: one property's 물건상세, one notice. The
+//! writer gzips each line as it comes, never splits a group, and closes the object it is filling at the first group boundary
+//! once the contract's `close_after_seconds` have passed since that object's first group, as Kinesis Data Firehose's
+//! buffering interval and the Kafka Connect S3 sink's `rotate.interval.ms` do. Each object lands as it closes, so a run
+//! killed part way keeps every object it closed; a lane's stop and error paths still call [`JsonLinesWriter::finish`], so
+//! what was read lands.
 
-use std::io::Write as _;
-use std::path::Path;
-use std::sync::OnceLock;
-use std::time::{Duration, Instant};
-
-use anyhow::{ensure, Context};
-use chrono::{DateTime, Utc};
-use collection_application::ports::BronzeIngestUnitOfWork;
-use collection_application::{
-    plan_public_data_bulk_file, PublicDataBulkFileIdentity, PublicDataBulkFilePlan,
-    PublicDataBulkFilePlanInput,
+use std::{
+    io::Write as _,
+    sync::OnceLock,
+    time::{Duration, Instant},
 };
-use collection_domain::{build_bronze_content_object_key, IngestionTrigger, SourceCatalogEntry};
-use foundation_outbox::ObjectStorageService;
-use foundation_shared_kernel::ids::IngestionRunId;
+
+use anyhow::{ensure, Context as _};
+use collection_domain::build_bronze_file_key;
+use flate2::{write::GzEncoder, Compression};
+use foundation_shared_kernel::Sha256Hex;
 use serde::Deserialize;
 use serde_json::{json, Value as JsonValue};
-use uuid::Uuid;
 
-use crate::bronze_file_landing::{land_file, write_local_copy, Landing};
+use crate::received::{Came, Landed, Ledger};
 
 /// The writer's contract: when it closes an object.
 pub const CONTRACT_JSON: &str =
     include_str!("../../../contracts/lakehouse/bronze-line-objects.contract.json");
-
-const CONTENT_TYPE: &str = "application/gzip";
 
 #[derive(Debug, Deserialize)]
 struct Contract {
@@ -67,114 +52,111 @@ pub fn close_after_seconds() -> anyhow::Result<u64> {
         .map_err(anyhow::Error::msg)
 }
 
-/// What one lane says about the line objects of one run.
-pub struct LineObjects<'a> {
-    /// The source the objects belong to; upserted with each object.
-    pub source: SourceCatalogEntry,
-    /// The provider operation the lines answer.
-    pub operation: &'a str,
-    /// When the run started: every object's `collected_at`, ingest date and snapshot date.
-    pub collected_at: DateTime<Utc>,
-    /// The provider file id of the run's object number `n` (0 first): the lane's key form. The
-    /// object's file name is this id with `.gz`.
-    pub file_id: Box<dyn Fn(u32) -> String + Send + Sync + 'a>,
-    /// Whether the key carries the object's checksum, so the same lines again are the same
-    /// object.
-    pub content_qualified: bool,
-    /// What the lane adds to the run's and the object's request parameters as an object closes
-    /// (an object, or `null` for nothing).
-    pub params: Box<dyn Fn() -> JsonValue + Send + Sync + 'a>,
-}
-
-/// Where the objects go.
-pub enum Target<'a, Uow: ?Sized, Storage: ?Sized> {
-    /// Committed to Bronze and recorded in the ledger.
-    Live { uow: &'a Uow, storage: &'a Storage },
-    /// Planned and written under `objects/` of `output_dir` only.
-    DryRun { output_dir: &'a Path },
-}
-
-impl<'a, Uow: ?Sized, Storage: ?Sized> Target<'a, Uow, Storage> {
-    /// A live run's ledger and store, else a dry run into `output_dir`.
-    pub fn of(live: Option<(&'a Uow, &'a Storage)>, output_dir: &'a Path) -> Self {
-        match live {
-            Some((uow, storage)) => Self::Live { uow, storage },
-            None => Self::DryRun { output_dir },
-        }
-    }
-}
-
-/// One object the writer closed.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct LineObject {
-    pub object_key: String,
-    pub checksum_sha256: String,
-    pub size_bytes: u64,
-    pub lines: usize,
-    /// Where a dry run wrote it, relative to its output directory.
-    pub local_path: Option<String>,
-    /// Committed to Bronze (a live run).
-    pub written: bool,
-    /// Recorded by this run: false when Bronze already held it (a retry of the run, or a
-    /// content-qualified key whose same bytes landed before).
-    pub new: bool,
-    /// The ingestion run that committed it (a live run).
-    pub run_id: Option<IngestionRunId>,
-}
-
-/// The object being filled.
+/// An object being filled.
 struct Open {
-    gzip: flate2::write::GzEncoder<Vec<u8>>,
+    gzip: GzEncoder<Vec<u8>>,
     lines: usize,
     since: Instant,
 }
 
-/// Writes one lane's JSON Lines objects of one run.
-pub struct JsonLinesWriter<'a, Uow: ?Sized, Storage: ?Sized> {
-    lane: LineObjects<'a>,
-    target: Target<'a, Uow, Storage>,
-    close_after: Duration,
-    open: Option<Open>,
-    closed: Vec<LineObject>,
-}
-
-impl<'a, Uow, Storage> JsonLinesWriter<'a, Uow, Storage>
-where
-    Uow: BronzeIngestUnitOfWork + ?Sized,
-    Storage: ObjectStorageService + ?Sized,
-{
-    /// A writer for `lane`'s objects of one run, closing them as the contract says.
-    ///
-    /// # Errors
-    /// Refuses a contract that does not parse.
-    pub fn new(lane: LineObjects<'a>, target: Target<'a, Uow, Storage>) -> anyhow::Result<Self> {
-        Ok(Self::closing_after(
-            lane,
-            target,
-            Duration::from_secs(close_after_seconds()?),
-        ))
-    }
-
-    pub(crate) fn closing_after(
-        lane: LineObjects<'a>,
-        target: Target<'a, Uow, Storage>,
-        close_after: Duration,
-    ) -> Self {
+impl Open {
+    fn new() -> Self {
         Self {
-            lane,
-            target,
-            close_after,
-            open: None,
-            closed: Vec::new(),
+            gzip: GzEncoder::new(Vec::new(), Compression::default()),
+            lines: 0,
+            since: Instant::now(),
         }
     }
 
-    /// Adds one group of lines to the object being filled, whole, and closes that object when
-    /// `close_after_seconds` have passed since its first group.
+    fn push(&mut self, line: &str) -> anyhow::Result<()> {
+        self.lines += 1;
+        ensure!(
+            !line.contains('\n'),
+            "the line {} holds a newline: it would be two",
+            self.lines
+        );
+        self.gzip.write_all(line.as_bytes())?;
+        self.gzip.write_all(b"\n")?;
+        Ok(())
+    }
+}
+
+/// `lines` as one gzip JSON Lines object.
+///
+/// # Errors
+/// There is none, or one holds a newline.
+pub fn gzipped(lines: &[String]) -> anyhow::Result<Vec<u8>> {
+    ensure!(!lines.is_empty(), "there is no line to land");
+    let mut open = Open::new();
+    for line in lines {
+        open.push(line)?;
+    }
+    Ok(open.gzip.finish()?)
+}
+
+/// Lands one gzip JSON Lines object of the answers of `operation`, named by `id` and its bytes; as `item` when it holds only
+/// that. `said` is what else is known of it.
+///
+/// # Errors
+/// `id` makes no key, or the ledger or the store refuses.
+pub async fn land(
+    ledger: &Ledger<'_>,
+    operation: &str,
+    id: &str,
+    item: Option<String>,
+    mut said: JsonValue,
+    object: Vec<u8>,
+) -> anyhow::Result<Landed> {
+    said["operation"] = json!(operation);
+    let sha256 = Sha256Hex::of(&object);
+    let key = build_bronze_file_key(&ledger.source, operation, id, "gz", Some(sha256.as_str()))?;
+    let came = Came {
+        item,
+        key: key.as_str().to_owned(),
+        content_type: "application/gzip".to_owned(),
+        day: None,
+        said,
+    };
+    ledger.land(came, object).await
+}
+
+/// Writes the JSON Lines objects of one run, each of many answers.
+pub struct JsonLinesWriter<'a> {
+    ledger: Ledger<'a>,
+    /// The provider operation the lines answer.
+    operation: String,
+    /// What object number `n` (0 first) is called in its key.
+    id: Box<dyn Fn(u32) -> String + Send + Sync + 'a>,
+    close_after: Duration,
+    open: Option<Open>,
+    closed: Vec<Landed>,
+}
+
+impl<'a> JsonLinesWriter<'a> {
+    /// A writer of `operation`'s lines that closes an object when the contract says.
     ///
     /// # Errors
-    /// Refuses a line that holds a newline (it would land as two lines), and fails when the object
-    /// that closes cannot be committed.
+    /// Refuses a contract that does not parse.
+    pub fn new(
+        ledger: Ledger<'a>,
+        operation: &str,
+        id: impl Fn(u32) -> String + Send + Sync + 'a,
+    ) -> anyhow::Result<Self> {
+        Ok(Self {
+            ledger,
+            operation: operation.to_owned(),
+            id: Box::new(id),
+            close_after: Duration::from_secs(close_after_seconds()?),
+            open: None,
+            closed: Vec::new(),
+        })
+    }
+
+    /// Adds one group of lines to the object being filled, whole, and closes that object when `close_after_seconds` have
+    /// passed since its first group.
+    ///
+    /// # Errors
+    /// Refuses a line that holds a newline, and fails when the object that closes does not land.
     pub async fn push_group<L: AsRef<str>>(&mut self, lines: &[L]) -> anyhow::Result<()> {
         self.fill(lines)?;
         if self.is_due() {
@@ -213,22 +195,10 @@ where
         if lines.is_empty() {
             return Ok(());
         }
-        let open = self.open.get_or_insert_with(|| Open {
-            gzip: flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default()),
-            lines: 0,
-            since: Instant::now(),
-        });
+        let open = self.open.get_or_insert_with(Open::new);
         for line in lines {
-            let line = line.as_ref();
-            ensure!(
-                !line.contains('\n'),
-                "a JSON Lines line holds a newline (line {} of {})",
-                open.lines + 1,
-                self.lane.operation
-            );
-            open.gzip.write_all(line.as_bytes())?;
-            open.gzip.write_all(b"\n")?;
-            open.lines += 1;
+            let pushed = open.push(line.as_ref());
+            pushed.with_context(|| format!("an answer of {}", self.operation))?;
         }
         Ok(())
     }
@@ -236,8 +206,8 @@ where
     /// Closes the object being filled, if any, and returns every object of the run in order.
     ///
     /// # Errors
-    /// Fails when the last object cannot be committed.
-    pub async fn finish(mut self) -> anyhow::Result<Vec<LineObject>> {
+    /// The last object does not land.
+    pub async fn finish(mut self) -> anyhow::Result<Vec<Landed>> {
         self.close().await?;
         Ok(self.closed)
     }
@@ -247,92 +217,19 @@ where
             return Ok(());
         };
         let number = u32::try_from(self.closed.len()).context("a run of 2^32 objects")?;
-        let bytes = open.gzip.finish()?;
-        let lane = &self.lane;
-        let file_id = (lane.file_id)(number);
-        let at = lane.collected_at;
-        let params = (lane.params)();
-        let run_params = merged(
-            json!({"operation": lane.operation, "object": number, "lines": open.lines}),
-            &params,
+        let id = (self.id)(number);
+        let object = open.gzip.finish()?;
+        let landed = land(
+            &self.ledger,
+            &self.operation,
+            &id,
+            None,
+            JsonValue::Null,
+            object,
         );
-        let plan = move |run| -> anyhow::Result<PublicDataBulkFilePlan> {
-            let mut plan = plan_public_data_bulk_file(PublicDataBulkFilePlanInput {
-                source_slug: &lane.source.slug,
-                ingest_date: at.date_naive(),
-                ingestion_run_id: run,
-                identity: PublicDataBulkFileIdentity {
-                    operation: lane.operation.to_owned(),
-                    provider_file_period: None,
-                    provider_snapshot_date: Some(at.date_naive()),
-                    provider_file_name: format!("{file_id}.gz"),
-                    provider_file_id: file_id,
-                    provider_updated_at: None,
-                },
-                raw_payload: bytes,
-                content_type: CONTENT_TYPE.to_owned(),
-            })
-            .context("failed to plan a Bronze line object")?;
-            if lane.content_qualified {
-                plan.object_key =
-                    build_bronze_content_object_key(&plan.object_key, &plan.checksum_sha256)
-                        .with_context(|| {
-                            format!("failed to content-qualify {}", plan.object_key.as_str())
-                        })?;
-            }
-            plan.request_params = merged(plan.request_params, &params);
-            Ok(plan)
-        };
-        let object = match &self.target {
-            Target::Live { uow, storage } => {
-                let landing = Landing {
-                    source: &lane.source,
-                    trigger: IngestionTrigger::Scheduled,
-                    run_params,
-                    records: Some(u64::try_from(open.lines)?),
-                    provider_file: None,
-                    at,
-                };
-                let landed = land_file(*uow, *storage, landing, plan).await?;
-                LineObject {
-                    object_key: landed.object_key,
-                    checksum_sha256: landed.checksum_sha256,
-                    size_bytes: landed.size_bytes,
-                    lines: open.lines,
-                    local_path: None,
-                    written: true,
-                    new: landed.new,
-                    run_id: Some(landed.run_id),
-                }
-            }
-            Target::DryRun { output_dir } => {
-                let plan = plan(IngestionRunId::new(Uuid::new_v4()))?;
-                let local = write_local_copy(output_dir, &plan)?;
-                LineObject {
-                    object_key: plan.object_key.as_str().to_owned(),
-                    checksum_sha256: plan.checksum_sha256,
-                    size_bytes: plan.size_bytes,
-                    lines: open.lines,
-                    local_path: Some(local),
-                    written: false,
-                    new: false,
-                    run_id: None,
-                }
-            }
-        };
-        self.closed.push(object);
+        self.closed.push(landed.await?);
         Ok(())
     }
-}
-
-/// `base` with the keys of `extra` added (an `extra` that is not an object adds nothing).
-fn merged(mut base: JsonValue, extra: &JsonValue) -> JsonValue {
-    if let (Some(base), Some(extra)) = (base.as_object_mut(), extra.as_object()) {
-        for (key, value) in extra {
-            base.insert(key.clone(), value.clone());
-        }
-    }
-    base
 }
 
 #[cfg(test)]

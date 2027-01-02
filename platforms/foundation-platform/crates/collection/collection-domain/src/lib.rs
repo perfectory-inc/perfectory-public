@@ -1,6 +1,6 @@
 //! Raw-data collection domain contracts and invariants.
 
-/// Bronze ingestion metadata and object-key contracts.
+/// The keys of the objects in Bronze.
 pub mod bronze;
 
 /// 법원경매정보 collection rules that hold without I/O.
@@ -19,12 +19,9 @@ pub mod run_stamp;
 pub mod source_slug;
 
 pub use bronze::{
-    bronze_content_object_key_checksum, build_bronze_content_object_key, build_bronze_object_key,
-    validate_bronze_object_key_contract, BronzeObject, BronzeObjectKeyError, BronzeObjectKeyParts,
-    BronzeSnapshotMetadataError, IngestionRun, IngestionRunStatus, IngestionTrigger,
-    ParseIngestionRunStatusError, ParseIngestionTriggerError, ParseSourceAuthKindError,
-    ParseSourcePayloadFormatError, SnapshotBasis, SnapshotGranularity, SourceAuthKind,
-    SourceCatalogEntry, SourcePayloadFormat, BRONZE_CONTENT_KEY_SEPARATOR,
+    bronze_content_object_key_checksum, build_bronze_content_object_key, build_bronze_file_key,
+    build_bronze_object_key, validate_bronze_object_key_contract, BronzeObjectKeyError,
+    BronzeObjectKeyParts, BRONZE_CONTENT_KEY_SEPARATOR,
 };
 pub use errors::CollectionError;
 pub use operation_dataset_slug::{

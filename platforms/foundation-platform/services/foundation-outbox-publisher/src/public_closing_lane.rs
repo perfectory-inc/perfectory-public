@@ -626,9 +626,9 @@ pub(crate) async fn run() -> anyhow::Result<()> {
             thing.clone_from(named.keys().next().context("no sale was found")?);
         }
         let decision = decision(thing, *state, next, &decided, &stands)?;
-        let pool = ledger_pool::connect(&settings::required("DATABASE_URL")?).await?;
-        let (ledger, at) = (decided::Ledger::new(pool), time_of(decision.revision)?);
-        decided::write(&ledger, &bronze, DECISIONS, &decision.line, at).await?;
+        let tables = ledger_pool::connect(&settings::required("DATABASE_URL")?).await?;
+        let at = time_of(decision.revision)?;
+        decided::write(Some(tables), &bronze, DECISIONS, &decision.line, at).await?;
         stands.insert(thing.clone(), *state);
     }
 
@@ -786,7 +786,6 @@ fn lines(moves: &Moves, revision: i64) -> anyhow::Result<String> {
 
 #[cfg(test)]
 mod tests {
-    use collect::recording_ledger::RecordingLedger;
     use foundation_outbox::FileObjectStorage;
     use foundation_publisher_silver::{
         duckdb_parquet_stage::DuckDbParquetStage, intelligence_documents_stage::stage_run_rows,
@@ -846,9 +845,8 @@ mod tests {
 
     /// Bronze as a run finds and leaves it.
     struct Bronze {
-        root: TempDir,
         store: FileObjectStorage,
-        ledger: RecordingLedger,
+        _root: TempDir,
     }
 
     impl Bronze {
@@ -856,25 +854,17 @@ mod tests {
             let root = tempfile::tempdir()?;
             Ok(Self {
                 store: FileObjectStorage::new(root.path())?,
-                ledger: RecordingLedger::default(),
-                root,
+                _root: root,
             })
         }
 
-        /// The decisions' files, the ledger not asked.
-        fn keys(&self) -> anyhow::Result<Vec<String>> {
-            let folder = "bronze/source=perfectory__public_closing";
-            let held = self.root.path().join(folder);
-            if !held.exists() {
-                return Ok(Vec::new());
-            }
-            std::fs::read_dir(held)?
-                .map(|file| Ok(format!("{folder}/{}", file?.file_name().to_string_lossy())))
-                .collect()
+        /// How many decisions it holds.
+        async fn decisions(&self) -> anyhow::Result<usize> {
+            Ok(decided::read(&self.store, DECISIONS).await?.len())
         }
 
         async fn decided(&self) -> anyhow::Result<Decided> {
-            last_decided(decided::lines(&self.store, self.keys()?).await?)
+            last_decided(decided::read(&self.store, DECISIONS).await?)
         }
 
         /// A run asked to put `thing` in `state`, as far as what it writes here.
@@ -888,7 +878,7 @@ mod tests {
             let decided = self.decided().await?;
             let decision = decision(thing, state, revision, &decided, &stands(closed, &decided))?;
             let at = time_of(decision.revision)?;
-            decided::write(&self.ledger, &self.store, DECISIONS, &decision.line, at).await
+            decided::write(None, &self.store, DECISIONS, &decision.line, at).await
         }
 
         /// The rest of that run, or a run asked for nothing, as `revision`: what is closed after it of what was `closed`.
@@ -928,7 +918,7 @@ mod tests {
         );
         // Asked again, and by a run its inputs started: nothing moves until the sale names another place.
         bronze.asked(&case, State::Closed, &closed, 3).await?;
-        assert_eq!(bronze.keys()?.len(), 2);
+        assert_eq!(bronze.decisions().await?, 2);
         assert_eq!(bronze.made(closed.clone(), &named, 3).await?, closed);
         let mut more = named.clone();
         let another = Thing {
@@ -947,7 +937,7 @@ mod tests {
             .asked(&alone, State::Opened, &closed, 4)
             .await
             .is_err());
-        assert_eq!(bronze.keys()?.len(), 2);
+        assert_eq!(bronze.decisions().await?, 2);
         bronze.asked(&case, State::Opened, &closed, 4).await?;
         assert_eq!(
             bronze.made(closed, &named, 4).await?,
@@ -988,7 +978,7 @@ mod tests {
             closed = bronze.made(closed, &named, revision).await?;
         }
         assert_eq!(closed.len(), 3);
-        assert_eq!(bronze.keys()?.len(), 6);
+        assert_eq!(bronze.decisions().await?, 6);
 
         let again = bronze.made(Closed::new(), &named, 7).await?;
         assert!(again.keys().eq(closed.keys()));
@@ -1011,8 +1001,7 @@ mod tests {
         bronze
             .asked(&file, State::Closed, &Closed::new(), 3)
             .await?;
-        assert_eq!(bronze.keys()?.len(), 1);
-        assert_eq!(bronze.ledger.objects()?.len(), 1);
+        assert_eq!(bronze.decisions().await?, 1);
 
         // An opening cut short is finished too.
         bronze.asked(&file, State::Opened, &closed, 4).await?;

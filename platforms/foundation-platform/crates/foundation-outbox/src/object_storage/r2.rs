@@ -873,6 +873,35 @@ impl ObjectStorageService for R2ObjectStorage {
         self.get_object_bytes(key).await
     }
 
+    async fn list_keys_after(
+        &self,
+        prefix: &str,
+        after: &str,
+    ) -> Result<Vec<String>, PublishError> {
+        let mut pages = self
+            .client
+            .list_objects_v2()
+            .bucket(&self.bucket_name)
+            .prefix(prefix)
+            .start_after(after)
+            .into_paginator()
+            .send();
+        let mut keys = Vec::new();
+        while let Some(page) = pages.next().await {
+            let page = page.map_err(|error| {
+                PublishError::Broadcaster(format!(
+                    "failed to list the R2 objects of {prefix}: {}",
+                    aws_sdk_s3::error::DisplayErrorContext(&error)
+                ))
+            })?;
+            keys.extend(page.contents().iter().filter_map(|object| {
+                let key = object.key()?;
+                self.namespace.logical_key(key).map(str::to_owned)
+            }));
+        }
+        Ok(keys)
+    }
+
     async fn read_object_sha256(&self, key: &str) -> Result<Option<String>, PublishError> {
         // A missing object is Ok(None), not an error: content-addressed writers HEAD before every
         // write and the key is usually absent (the sibling read_object_sha256_and_size_by_rehash

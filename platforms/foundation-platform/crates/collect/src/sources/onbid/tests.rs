@@ -10,7 +10,7 @@ use wiremock::{
 };
 
 use super::*;
-use crate::{media_store::MediaStore, recording_ledger::RecordingLedger, run::collect, sources};
+use crate::{media_store::MediaStore, received::lines_of, run::collect, sources};
 
 /// What the provider holds one day. Synthetic only: no real item number or address.
 #[derive(Clone)]
@@ -160,9 +160,7 @@ impl Rig {
         let (mut spec, _) = sources::named("data-go-kr-onbid")?;
         spec.media.as_mut().context("media")?.host = "127.0.0.1".to_owned();
         let seen = spec.datasets.keys();
-        let seen = seen
-            .map(|slug| (slug.clone(), Seen::nothing(slug)))
-            .collect();
+        let seen = seen.map(|slug| (slug.clone(), Seen::default())).collect();
         Ok(Self {
             spec,
             root: tempfile::tempdir()?,
@@ -192,22 +190,22 @@ impl Rig {
             "onbid_announcement_detail",
             "onbid_announcement_bid_result",
         ] {
-            let (dataset, ledger) = (&self.spec.datasets[slug], RecordingLedger::default());
+            let dataset = &self.spec.datasets[slug];
+            let source = self.spec.bronze_source(dataset)?;
+            let before = lines_of(&storage, &source).await?.len();
             let listed = dataset.answers()?.asked_of.as_ref();
             let listed = listed.map(|list| &self.seen[list]);
             let api = Api::of(&self.spec, dataset, &self.seen[slug], listed, at, "the-key")?;
-            let seen = self.seen.insert(slug.to_owned(), Seen::nothing(slug));
-            let seen = seen.context(slug)?;
-            let mut out = Bronze::new(&self.spec, dataset, seen, &ledger, &storage, at);
+            let seen = std::mem::take(self.seen.get_mut(slug).context(slug)?);
+            let mut out = Bronze::new(&self.spec, dataset, seen, &storage, at)?;
             out.media = Some(MediaStore::of(&storage));
             let failed = collect(&[Box::new(api)], &http, &mut out).await.pop();
             self.seen.insert(slug.to_owned(), out.seen);
-            for object in ledger.objects()? {
-                let object = storage
-                    .read_object_bytes(object.object_key.as_str())
-                    .await?;
+            for came in &lines_of(&storage, &source).await?[before..] {
+                let key = came["object"]["key"].as_str().context("a file")?;
+                let object = storage.read_object_bytes(key).await?;
                 let seen = self.seen.get_mut(slug).context(slug)?;
-                let told = seen.count(&object, told(dataset.answers()?)?, at)?;
+                let told = seen.count(&object, rule(dataset.answers()?)?.told, at)?;
                 if dataset.answers()?.page_rows.is_none() {
                     let operation = dataset.operation();
                     let names = told.keys().filter(|name| !name.starts_with("file "));
@@ -447,13 +445,15 @@ async fn the_answers_name_their_files_by_hash_and_never_the_key() -> anyhow::Res
         .root
         .path()
         .join("bronze/source=datagokr__onbid_real_estate_item_detail");
+    let record = details.join("received");
     let mut files = vec![details];
     let object = loop {
         let path = files.pop().context("no detail landed")?;
         if path.is_file() {
             break std::fs::read(path)?;
         }
-        files.extend(std::fs::read_dir(path)?.flatten().map(|entry| entry.path()));
+        let held = std::fs::read_dir(path)?.flatten().map(|entry| entry.path());
+        files.extend(held.filter(|path| *path != record));
     };
     let mut text = String::new();
     std::io::Read::read_to_string(
@@ -606,12 +606,12 @@ fn what_the_collector_before_the_engine_did_not_store_is_asked_for_however_often
         json!({"request": {"pbancMngNo": "N-1"}, "http_status": 200, "body": body.to_string()});
     let mut since = before.clone();
     since["files"] = json!({});
-    let mut listed = Seen::nothing("synthetic");
+    let mut listed = Seen::default();
     let row = |_: &Seen, _: Lines<'_>| Ok(BTreeMap::from([("N-1".to_owned(), format!("{ROW}1"))]));
     let day = |day: i64| DateTime::<Utc>::UNIX_EPOCH + Duration::days(day);
     listed.count(&[], row, day(0))?;
     let told: Told = |seen, lines| told_details(seen, lines, "pbancMngNo");
-    let mut seen = Seen::nothing("synthetic");
+    let mut seen = Seen::default();
     for _ in 0..4 {
         seen.count(&gzip(vec![Ok(before.clone())])?, told, day(1))?;
         assert_eq!(announcements_owed(&listed, &seen).len(), 1);
@@ -674,7 +674,7 @@ fn gzip(lines: Vec<anyhow::Result<Value>>) -> anyhow::Result<Vec<u8>> {
 
 #[test]
 fn a_list_that_was_cut_short_ends_no_round() -> anyhow::Result<()> {
-    let mut seen = Seen::nothing("synthetic");
+    let mut seen = Seen::default();
     let two = [round("A-1", 1, "", ""), round("A-1", 2, "", "209901101000")];
     let told = told_rounds(&seen, &mut listed(&two, 2).into_iter())?;
     assert_eq!(told["A-1/1"], "open - -");
@@ -713,17 +713,11 @@ fn the_announcements_are_listed_from_the_day_they_were_last_read() -> anyhow::Re
         let asks = announcement_lists(&Contract::compiled()?, answers, seen, at)?;
         Ok([asks[0][2].1.clone(), asks[0][3].1.clone()])
     };
-    let mut seen = Seen::nothing("synthetic");
+    let mut seen = Seen::default();
     assert_eq!(from(&seen)?, ["20990618", "20990820"]);
-    let read = |_: &Seen, _: Lines<'_>| {
-        Ok(BTreeMap::from([(
-            "announcement-list".to_owned(),
-            "read".to_owned(),
-        )]))
-    };
-    seen.count(&[], read, at - Duration::days(1))?;
+    seen.landed(None, at - Duration::days(1));
     assert_eq!(from(&seen)?, ["20990618", "20990820"]);
-    seen.count(&[], read, at - Duration::days(10))?;
+    seen.landed(None, at - Duration::days(10));
     assert_eq!(from(&seen)?, ["20990611", "20990820"]);
     Ok(())
 }

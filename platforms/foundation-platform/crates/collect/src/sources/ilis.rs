@@ -15,7 +15,6 @@ use std::{
 use anyhow::{anyhow, bail, ensure, Context as _};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use collection_application::ports::BronzeIngestUnitOfWork;
 use foundation_outbox::{
     object_storage::{R2ObjectStorage, R2ObjectStorageConfig},
     ObjectStorageService,
@@ -57,8 +56,7 @@ const COUNT: &str = "/result/cnt";
 /// # Errors
 /// Nothing was received of the list or the profile, one does not read, or the list lacks more than it may.
 pub async fn codes(
-    pool: &PgPool,
-    ledger: &dyn BronzeIngestUnitOfWork,
+    tables: &PgPool,
     storage: &dyn ObjectStorageService,
     spec: &Spec,
     dataset: &Dataset,
@@ -71,30 +69,28 @@ pub async fn codes(
         .datasets
         .get(lacked_by)
         .context("lacked by no dataset")?;
-    let seen = Seen::load(pool, &spec.bronze_source(list)?).await?;
-    let landed = Bronze::new(spec, list, seen, ledger, storage, at)
+    let seen = Seen::read(tables, &spec.bronze_source(list)?).await?;
+    let landed = Bronze::new(spec, list, seen, storage, at)?
         .landed_answer()
         .await?
         .context("no 산업단지 list was received")?;
     let codes = unlisted(
-        &newest_profile(pool).await?,
+        &newest_profile(tables).await?,
         &rows(&serde_json::from_slice(&landed)?, &list.rows()?.rows_at)?,
     );
     asked(codes, *at_most)
 }
 
 /// The complexes of the newest profile received, read with the lane's read-only key.
-async fn newest_profile(pool: &PgPool) -> anyhow::Result<Vec<String>> {
+async fn newest_profile(tables: &PgPool) -> anyhow::Result<Vec<String>> {
     let key: String = sqlx::query_scalar(
-        "SELECT object.object_key
-           FROM catalog.bronze_object AS object
-           JOIN catalog.source_catalog AS source ON source.id = object.source_catalog_id
-          WHERE source.slug = $1 AND object.object_key LIKE '%.zip'
-          ORDER BY object.provider_updated_at DESC NULLS LAST, object.collected_at DESC, object.id DESC
+        "SELECT object_key FROM collect.landed
+          WHERE source = $1 AND object_key LIKE '%.zip'
+          ORDER BY said ->> 'provider_updated_at' DESC NULLS LAST, record DESC, line DESC
           LIMIT 1",
     )
     .bind(PROFILE)
-    .fetch_optional(pool)
+    .fetch_optional(tables)
     .await
     .context("failed to read the newest profile")?
     .with_context(|| format!("nothing was received of {PROFILE}"))?;
@@ -368,10 +364,8 @@ impl Source for List {
                 return Ok(());
             }
         }
-        let landed = out
-            .answer(NATIONAL, self.page_rows, body, received, whole)
-            .await?;
-        out.received(ONE_PAGE, &landed).await
+        out.answer(ONE_PAGE, NATIONAL, self.page_rows, body, whole)
+            .await
     }
 }
 
@@ -401,10 +395,8 @@ impl Source for Details {
             "the answer has no record at {}",
             self.rows.rows_at
         );
-        let landed = out
-            .answer(&format!("complex={code}"), 1, body, 1, Whole::body())
-            .await?;
-        out.received(code, &landed).await
+        out.answer(code, &format!("complex={code}"), 1, body, Whole::body())
+            .await
     }
 }
 

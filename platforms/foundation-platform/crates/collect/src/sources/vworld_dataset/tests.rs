@@ -10,7 +10,7 @@ use crate::{
     bronze::Bronze,
     content_spool::{SpoolDir, SPOOL_MIN_FREE_BYTES},
     mode::releases::{self, receive, Spool},
-    recording_ledger::RecordingLedger,
+    received::lines_of,
     seen::Seen,
     sources,
     spec::Mode,
@@ -76,20 +76,12 @@ async fn a_file_uploaded_again_under_its_number_lands_beside_the_one_before() ->
     let dataset = &spec.datasets["boundary_sido"];
     let root = tempfile::tempdir()?;
     let storage = FileObjectStorage::new(root.path().join("store"))?;
-    let ledger = RecordingLedger::default();
     let spool = Spool {
         dir: SpoolDir::with_free_bytes(&root.path().join("spool"), room)?,
         storage: &storage,
     };
     let at = chrono::DateTime::parse_from_rfc3339("2099-02-02T03:04:05Z")?.to_utc();
-    let mut out = Bronze::new(
-        &spec,
-        dataset,
-        Seen::nothing("vworldkr__boundary_sido"),
-        &ledger,
-        &storage,
-        at,
-    );
+    let mut out = Bronze::new(&spec, dataset, Seen::default(), &storage, at)?;
     let editions: [(&str, &[u8]); 2] = [
         ("2099-01-10", b"PK\x03\x04first"),
         ("2099-02-01", b"PK\x03\x04second"),
@@ -120,25 +112,18 @@ async fn a_file_uploaded_again_under_its_number_lands_beside_the_one_before() ->
     }
     assert_eq!(out.landed(), 2);
 
-    let objects = ledger.objects()?;
-    let checksums = editions.map(|(_, bytes)| {
-        crate::bulk_streaming_bronze::sha256_hex(&<sha2::Sha256 as sha2::Digest>::digest(bytes))
-    });
-    for ((object, (day, bytes)), checksum) in objects.iter().zip(editions).zip(&checksums) {
-        let key = object.object_key.as_str();
+    let came = lines_of(&storage, "vworldkr__boundary_sido").await?;
+    assert_eq!(came.len(), 2);
+    for (line, (day, bytes)) in came.iter().zip(editions) {
+        let sha256 = foundation_shared_kernel::Sha256Hex::of(bytes);
+        let key = line["object"]["key"].as_str().context("a file")?;
         assert!(
             key.starts_with("bronze/source=vworldkr__boundary_sido/")
-                && key.ends_with(&format!("30001-9001--sha256-{checksum}.zip")),
+                && key.ends_with(&format!("30001-9001--sha256-{}.zip", sha256.as_str())),
             "{key}"
         );
-        assert_eq!(object.provider_file_id.as_deref(), Some("30001-9001"));
-        assert_eq!(
-            object
-                .provider_updated_at
-                .map(|day| day.to_string())
-                .as_deref(),
-            Some(day)
-        );
+        assert_eq!(line["said"]["provider_file_id"], "30001-9001");
+        assert_eq!(line["said"]["provider_updated_at"], day);
         assert_eq!(std::fs::read(root.path().join("store").join(key))?, bytes);
     }
     // The spool keeps nothing.

@@ -10,7 +10,6 @@ use std::collections::BTreeMap;
 use anyhow::{bail, ensure, Context as _};
 use async_trait::async_trait;
 use chrono::{DateTime, Duration, NaiveDate, Utc};
-use collection_application::ports::BronzeIngestUnitOfWork;
 use foundation_outbox::{
     object_storage::{R2ObjectStorage, R2ObjectStorageConfig},
     ObjectStorageService,
@@ -55,26 +54,21 @@ impl Regions {
 ///
 /// # Errors
 /// No table was received, the ledger or the store refuses, or the table names no 시군구.
-pub async fn regions(
-    pool: &PgPool,
-    ledger: &dyn BronzeIngestUnitOfWork,
-    at: DateTime<Utc>,
-) -> anyhow::Result<Regions> {
+pub async fn regions(tables: &PgPool, at: DateTime<Utc>) -> anyhow::Result<Regions> {
     let spec = Spec::of(SOURCE)?;
-    let seen = Seen::load(pool, &spec.bronze_source(&spec.datasets[LEGAL_DONG])?).await?;
+    let seen = Seen::read(tables, &spec.bronze_source(&spec.datasets[LEGAL_DONG])?).await?;
     let store = R2ObjectStorage::from_config(R2ObjectStorageConfig::lakehouse_reader_from_env()?);
-    regions_of(&spec, seen, ledger, &store, at).await
+    regions_of(&spec, seen, &store, at).await
 }
 
 async fn regions_of(
     spec: &Spec,
     seen: Seen,
-    ledger: &dyn BronzeIngestUnitOfWork,
     store: &dyn ObjectStorageService,
     at: DateTime<Utc>,
 ) -> anyhow::Result<Regions> {
     let dataset = &spec.datasets[LEGAL_DONG];
-    let table = Bronze::new(spec, dataset, seen, ledger, store, at)
+    let table = Bronze::new(spec, dataset, seen, store, at)?
         .landed_bytes(&dataset.leaf(), FileFormat::Html)
         .await?
         .context("no 법정동 table was received")?;
@@ -131,7 +125,7 @@ impl Source for LegalDong {
     async fn fetch(&self, _task: &Task, http: &Http, out: &mut Bronze<'_>) -> anyhow::Result<()> {
         let table = FullTableContract::compiled()?;
         let confirmed = out.seen.get(CONFIRMED);
-        let since = asked_from(confirmed, &self.0.changes, out.at);
+        let since = asked_from(confirmed, &self.0.changes, out.at());
         let cookies = self.cookies(http).await?;
         let changes = table.parse(text(&self.ask(http, &cookies, Some(since)).await?)?)?;
         let answer = format!("{since} {}", digest(&changes)?);
@@ -149,8 +143,7 @@ impl Source for LegalDong {
         if landed.as_ref() != Some(&rows) {
             out.file(&self.0.file, page, Whole::body()).await?;
         }
-        let at = out.at;
-        out.seen.note(CONFIRMED, &answer, at).await
+        out.note(CONFIRMED, &answer).await
     }
 }
 

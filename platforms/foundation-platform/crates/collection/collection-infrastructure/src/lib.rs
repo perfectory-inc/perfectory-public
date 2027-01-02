@@ -1,14 +1,11 @@
-//! Collection persistence and provider adapters.
+//! The clients of the providers that need their own.
 
-pub mod bronze_repository;
 pub mod building_hub_bulk;
 #[cfg(feature = "court-auction-browser")]
 pub mod court_auction_browser;
 mod outbound_http_error;
-mod row_map;
 pub mod vworld_dataset_file;
 
-pub use bronze_repository::{PgBronzeIngestRepository, PgBronzeIngestUnitOfWork};
 pub use building_hub_bulk::{
     parse_building_hub_bulk_inventory, BuildingHubBulkClient, BuildingHubBulkConfig,
     BuildingHubBulkDownloadRequest, BuildingHubBulkFile, BuildingHubBulkFileStream,

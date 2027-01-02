@@ -24,7 +24,7 @@ pub struct Given {
     pub name: String,
     /// The day it stands for, when that reads as one.
     pub day: Option<NaiveDate>,
-    /// What the provider says of it, kept in its ledger row.
+    /// What the provider says of it, kept in its record.
     pub said: JsonValue,
     pub bytes: Bytes,
 }
@@ -74,9 +74,8 @@ async fn every_window(
     http: &Http,
     out: &mut Bronze<'_>,
 ) -> anyhow::Result<()> {
-    let at = out.at;
     // Today's files are still being made.
-    let last = kst_date(at) - Days::new(1);
+    let last = kst_date(out.at()) - Days::new(1);
     let settled = last - Days::new(asked.settles_in_days);
     let mut from = first_owed(feed, rules, asked, out)?;
     while from <= last {
@@ -89,9 +88,7 @@ async fn every_window(
             out.given(file).await?;
         }
         if !files.is_empty() || to <= settled {
-            out.seen
-                .note(&asked_until(asked), &to.to_string(), at)
-                .await?;
+            out.note(&asked_until(asked), &to.to_string()).await?;
         }
         from = to + Days::new(1);
     }

@@ -5,7 +5,7 @@ use wiremock::{
 };
 
 use super::*;
-use crate::{bronze::Bronze, recording_ledger::RecordingLedger, run::collect, seen::Seen, sources};
+use crate::{bronze::Bronze, received::lines_of, run::collect, seen::Seen, sources};
 
 // Synthetic only: made-up bytes with no real rows (public repository).
 const SLUG: &str = "road_address_korean_full";
@@ -67,26 +67,20 @@ async fn the_newest_month_out_lands_once_though_the_new_year_has_none() -> anyho
     let (spec, _) = sources::named("juso-public-file")?;
     let dataset = &spec.datasets[SLUG];
     let root = tempfile::tempdir()?;
-    let (ledger, storage) = (
-        RecordingLedger::default(),
-        FileObjectStorage::new(root.path())?,
-    );
+    let storage = FileObjectStorage::new(root.path())?;
     let http = Http::new(&spec, &site.uri())?;
-    let mut seen = Seen::nothing(&spec.bronze_source(dataset)?);
+    let mut seen = Seen::default();
     for landed in [1, 0] {
-        let mut out = Bronze::new(&spec, dataset, seen, &ledger, &storage, Utc::now());
+        let mut out = Bronze::new(&spec, dataset, seen, &storage, Utc::now())?;
         let failed = collect(&of_dataset(dataset)?, &http, &mut out).await;
         assert!(failed.is_empty(), "{failed:?}");
         assert_eq!(out.landed(), landed);
         seen = out.seen;
     }
-    let keys: Vec<_> = ledger
-        .objects()?
-        .iter()
-        .map(|object| object.object_key.as_str().to_owned())
-        .collect();
-    assert_eq!(keys.len(), 1);
-    assert!(keys[0].starts_with(
+    let came = lines_of(&storage, &spec.bronze_source(dataset)?).await?;
+    assert_eq!(came.len(), 1);
+    let key = came[0]["object"]["key"].as_str().unwrap_or_default();
+    assert!(key.starts_with(
         "bronze/source=jusogokr__road_address_korean_full/road-address-korean-full--sha256-"
     ));
     Ok(())

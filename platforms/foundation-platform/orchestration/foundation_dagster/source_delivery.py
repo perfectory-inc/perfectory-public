@@ -6,7 +6,8 @@
 - its run, under the contract's source_delivery role and a collect size class, runs the publisher's read-source-delivery
   through Dagster Pipes (PipesSubprocessClient, as a lane's command) with the database role and a read pair on Bronze,
   from the credential vendor's alias of its own. It reads the Bronze ledger, which every collector writes, so this one
-  run after each collector judges every source;
+  run after each collector judges every source. The records the ledger is made of lie in Bronze: the run reads in those
+  it lacks;
 - its summary names each source's newest file and the newest day its provider said its data is of: the console's data
   status shows those (alerts.data_facts), and nothing else counts the ledger for them;
 - the check `sources_delivered` warns, naming them, when a source the endpoint catalog says is collected never
@@ -63,14 +64,21 @@ def run_tags(platform):
     return collect_lane.task_tags(platform, source_delivery["size"], KIND, source_delivery["role"])
 
 
-def environment(url, credentials, refresh):
-    """The publisher's environment: the database role and the read pair on Bronze, with the command that renews it."""
+def environment(url, credentials, refresh, writer_refresh):
+    """The publisher's environment: the database role and the read pair on Bronze, with the command that renews it; and
+    the write pair, while what the old ledgers held is written there (crates/collect received/before.rs)."""
+    writer = credentials["writer"]
     return {
         collect_lane.env_name("RUNTIME_ENV"): "production",
         collect_lane.env_name("EXECUTION_CONTEXT"): "service",
         "DATABASE_URL": url,
         **collect_lane.lakehouse_environment(credentials),
         **collect_lane.reader_environment(credentials["reader"], refresh),
+        collect_lane.env_name("BRONZE_OBJECT_STORAGE_DRIVER"): "r2",
+        collect_lane.env_name("LAKEHOUSE_WRITER_ACCESS_KEY_ID"): writer["access_key_id"],
+        collect_lane.env_name("LAKEHOUSE_WRITER_SECRET_ACCESS_KEY"): writer["secret_access_key"],
+        collect_lane.env_name("LAKEHOUSE_WRITER_SESSION_TOKEN"): writer["session_token"],
+        collect_lane.CREDENTIAL_PROCESS_ENV: writer_refresh,
     }
 
 
@@ -100,9 +108,9 @@ def definitions(collectors, condition, platform=None):
         alias = platform["source_delivery"]["vend_alias"]
         credentials = collect_lane.vended(boto3.client("lambda", region_name=platform["region"]),
                                           collect_lane.vendor_function(platform), alias, context.run_id)
-        refresh = collect_lane.credential_process(alias, context.run_id, "reader")
+        refreshes = [collect_lane.credential_process(alias, context.run_id, role) for role in ("reader", "writer")]
         result = PipesSubprocessClient().run(context=context, command=[program, COMMAND],
-                                             env=environment(url, credentials, refresh)).get_materialize_result()
+                                             env=environment(url, credentials, *refreshes)).get_materialize_result()
         summary = reported_summary(result.metadata) or {}
         silent = silent_sources(summary.get("days_since_delivery") or {})
         # A command that reported none read none.
