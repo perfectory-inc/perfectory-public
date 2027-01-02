@@ -6,6 +6,6 @@ boto3==1.45.3
 dagster-pipes==1.13.27
 requests==2.34.2
 # scrapling 0.4 pins the patchright whose browser the Dockerfile checks by its sha256.
-scrapling[fetchers]==0.4.11
+scrapling[fetchers]==0.5.4
 # With browserforge 2, scrapling 0.4 sends a random system's User-Agent (Windows, Firefox) instead of its own browser's.
 browserforge==1.2.4
