@@ -1,0 +1,8 @@
+# The document text job's own files, at their paths under platforms/: Foundation's code location image takes them in
+# (orchestration/deploy/Dockerfile.aws) and hands them to the task that has the tools (Dockerfile beside this file).
+FROM scratch
+COPY intelligence-platform/config/document-extraction.contract.json intelligence-platform/config/ksic-divisions.json /intelligence-platform/config/
+COPY intelligence-platform/jobs/document_text/document_text /intelligence-platform/jobs/document_text/document_text
+# The 지목 table the fact rules read (SSOT 14), and how a person's number is told, which the auction documents and a
+# member's papers are held to too.
+COPY foundation-platform/config/land-categories.contract.json foundation-platform/config/personal-data.contract.json /foundation-platform/config/

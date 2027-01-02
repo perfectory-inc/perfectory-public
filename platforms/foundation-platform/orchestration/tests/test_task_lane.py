@@ -419,7 +419,21 @@ class ALanesWholeRunInItsTask(unittest.TestCase):
         self.assertEqual(override["environment"],
                          [*version, {"name": "FOUNDATION_PLATFORM_SYNTHETIC_TILES_PREFIXES", "value": "first"}])
         [plain] = task_lane.lane_task_params(TILES_LANE, "j", "r", {}, {})["overrides"]["containerOverrides"]
-        self.assertEqual(plain["environment"], version, "the tiles image holds no baked versions: the run gives it")
+        self.assertEqual(plain["environment"], version)
+
+    def test_the_task_s_image_holds_tools_and_gets_our_programs_from_the_code_location_s(self):
+        code = CONTRACT["collect"]["task_code"]
+        self.assertEqual(code["command"], ["cp", "-a", f"{code['directory']}/.", f"{code['handed']}/"])
+        stack = (PLATFORM / "infra" / "aws" / "task-lanes.tf").read_text(encoding="utf-8")
+        # The tools' container starts once the copy ended well, and cannot write what it was handed.
+        for line in ('dependsOn   = [{ containerName = code.container, condition = "SUCCESS" }]',
+                     "mountPoints = [{ sourceVolume = code.container, containerPath = code.directory, readOnly = true }]"):
+            self.assertIn(line, stack)
+        for lane in (each for each in CONTRACT["collect"]["lanes"].values() if "task" in each):
+            self.assertNotEqual(lane["task"]["container"], code["container"])
+            for name in ("PYTHON", "READER_DIR", "EXTRACTION", "PLATFORM_DIR"):
+                place = lane["environment"].get(name, code["directory"])
+                self.assertTrue(name == "PYTHON" or place.startswith(code["directory"]), (name, place))
 
     def test_the_task_runs_the_lane_s_own_command(self):
         self.assertIs(collect_lane.task_of(TILES_LANE), TILES_LANE["task"])

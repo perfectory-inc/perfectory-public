@@ -11,8 +11,6 @@
     "foundation": {
       "targets": [
         "code-location",
-        "tiles",
-        "documents",
         "data-api",
         "listing-api",
         "member-api"
@@ -37,21 +35,24 @@
       "context": "platforms",
       "dockerfile": "intelligence-platform/jobs/document_text/Dockerfile"
     },
+    "reader-program": {
+      "context": "platforms",
+      "dockerfile": "intelligence-platform/jobs/document_text/Dockerfile.program"
+    },
     "code-location": {
       "context": "platforms/foundation-platform",
       "dockerfile": "orchestration/deploy/Dockerfile.aws",
       "contexts": {
         "foundation-outbox-publisher:local": "target:publisher",
         "foundation-engine-extensions:local": ".build/extensions",
-        "foundation-cosign:local": ".build/cosign"
+        "foundation-cosign:local": ".build/cosign",
+        "intelligence-reader-program:local": "target:reader-program"
       }
     },
     "tiles": {
       "context": "platforms/foundation-platform",
       "dockerfile": "orchestration/deploy/Dockerfile.aws-tiles",
       "contexts": {
-        "foundation-outbox-publisher:local": "target:publisher",
-        "foundation-engine-extensions:local": ".build/extensions",
         "foundation-tippecanoe:local": "target:tippecanoe"
       }
     },
@@ -59,8 +60,6 @@
       "context": "platforms/foundation-platform",
       "dockerfile": "orchestration/deploy/Dockerfile.aws-documents",
       "contexts": {
-        "foundation-outbox-publisher:local": "target:publisher",
-        "foundation-engine-extensions:local": ".build/extensions",
         "intelligence-document-text:local": "target:reader"
       }
     },

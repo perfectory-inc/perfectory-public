@@ -353,6 +353,8 @@ def main() -> int:
     for job, names in jobs().items():
         if (job in ON_X86) == (platform.machine() == "x86_64"):
             images |= build(names, push=False)
+    if {"code-location", *image_checks.TOOLS} <= images.keys():
+        image_checks.handed_over(images)
     arguments.out.write_text(json.dumps(images, indent=2) + "\n", encoding="utf-8")
     return 0
 

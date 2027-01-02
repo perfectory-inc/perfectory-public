@@ -1010,6 +1010,13 @@
   "collect": {
     "credential_ttl_seconds": 3600,
     "state_prefix": "collector-state/",
+    "task_code": {
+      "container": "code",
+      "directory": "/opt/foundation-platform",
+      "command": ["cp", "-a", "/opt/foundation-platform/.", "/handed/"],
+      "handed": "/handed",
+      "reason": "How a lane's own task gets our programs: its image holds tools alone and is built again only when a tool is another. A container of the code location's image, the one the lane's run is, puts its `directory` on the task's volume and ends; the tools' container then starts with the volume at the same path, which it cannot write. As root, for ECS makes an empty volume root's (https://docs.aws.amazon.com/AmazonECS/latest/developerguide/bind-mounts.html)."
+    },
     "work_store": {
       "bucket": "perfectory-platform-work-091109217099",
       "expire_days": 7,
@@ -1681,8 +1688,8 @@
         "secrets": [],
         "environment": {
           "PYTHON": "/usr/local/bin/python",
-          "READER_DIR": "/opt/intelligence/jobs/document_text",
-          "EXTRACTION": "/opt/intelligence/config/document-extraction.contract.json",
+          "READER_DIR": "/opt/foundation-platform/platforms/intelligence-platform/jobs/document_text",
+          "EXTRACTION": "/opt/foundation-platform/platforms/intelligence-platform/config/document-extraction.contract.json",
           "PLATFORM_DIR": "/opt/foundation-platform/current",
           "MAX_COMPLEXES": "360"
         },
@@ -1711,8 +1718,8 @@
         "secrets": [],
         "environment": {
           "PYTHON": "/usr/local/bin/python",
-          "READER_DIR": "/opt/intelligence/jobs/document_text",
-          "EXTRACTION": "/opt/intelligence/config/document-extraction.contract.json",
+          "READER_DIR": "/opt/foundation-platform/platforms/intelligence-platform/jobs/document_text",
+          "EXTRACTION": "/opt/foundation-platform/platforms/intelligence-platform/config/document-extraction.contract.json",
           "PLATFORM_DIR": "/opt/foundation-platform/current",
           "MAX_PAPERS": "450"
         },

@@ -1,0 +1,8 @@
+# The build context is platforms/; only what Dockerfile.program copies goes in.
+*
+!intelligence-platform/config/document-extraction.contract.json
+!intelligence-platform/config/ksic-divisions.json
+!intelligence-platform/jobs/document_text/document_text
+intelligence-platform/jobs/document_text/document_text/**/__pycache__
+!foundation-platform/config/land-categories.contract.json
+!foundation-platform/config/personal-data.contract.json

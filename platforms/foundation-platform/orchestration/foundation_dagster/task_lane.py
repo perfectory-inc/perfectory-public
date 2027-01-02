@@ -1,10 +1,11 @@
-"""The ECS tasks a lane has of its own, in images that hold what its run's does not (infra/aws/task-lanes.tf), started through
+"""The ECS tasks a lane has of its own, on tools its run's image does not hold (infra/aws/task-lanes.tf), started through
 Dagster Pipes in the run's cluster and network (dagster_aws.pipes.PipesECSClient, as maintenance.py starts its Spark task):
 
 - the lane's whole run (the contract's `collect.lanes.<id>.task`: the tile bakes, the document readers). `run` starts it,
   and `python task_lane.py <job id> <run id>`, its command, is collect_lane.collect in the task itself: the lane's keys are
   vended and renewed there and never pass through RunTask's overrides, and the lane's command runs under a Pipes session of its
-  own (a message file, as Dagster's PipesSubprocessClient gives a command launched in the run), whose report is the answer. The
+  own (a message file, as Dagster's PipesSubprocessClient gives a command launched in the run), whose report is the answer. Its
+  image holds tools alone: our programs are put beside them from the run's own image as it starts (`collect.task_code`). The
   task ends 0 once it reported; a task that ends otherwise could not report, and its run fails.
 - the files a provider gives only through its own download agent (`files.task`: the V-World sweep's RAON archives, on
   X86_64 because the vendor's agent is amd64 only). The plan's command reports them as `task_files` (releases); `task_keys` makes
@@ -102,8 +103,8 @@ def lane_task_params(lane, job_id, run_id, network, environment):
 
 
 def version_environment(lane):
-    """The lane's code version (collect_lane.code_version) as the task's environment: the task's image (the tile tools')
-    holds no baked versions (code_versions.BAKED), so the run, whose image does, gives it."""
+    """The lane's code version (collect_lane.code_version) as the task's environment: the run gives its own, the one Dagster
+    records, for a deploy between the two leaves the task a newer release's programs."""
     return [{"name": collect_lane.CODE_VERSION_ENV, "value": collect_lane.code_version(lane)}]
 
 

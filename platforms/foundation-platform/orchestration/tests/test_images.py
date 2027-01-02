@@ -146,9 +146,11 @@ class EveryImageIsBuiltAndChecked(unittest.TestCase):
             with self.subTest(machine=machine), tempfile.TemporaryDirectory() as folder, mock.patch.object(images, "run"), \
                     mock.patch.object(images.platform, "machine", return_value=machine), \
                     mock.patch.object(images, "build", side_effect=lambda names, push: dict.fromkeys(names, "built")), \
+                    mock.patch.object(image_checks, "handed_over") as handed, \
                     mock.patch.object(sys, "argv", ["images.py", "check", f"{folder}/images.json"]):
                 images.main()
                 self.assertEqual(sorted(json.loads(pathlib.Path(folder, "images.json").read_text(encoding="utf-8"))), built)
+                self.assertEqual(handed.call_count, machine == "aarch64", "our programs are tried on the tools where both are built")
 
     def test_every_outside_image_a_build_names_is_counted(self) -> None:
         named = {reference for build in images.BAKE["target"].values()
@@ -171,6 +173,29 @@ class EveryImageIsBuiltAndChecked(unittest.TestCase):
             self.assertIsNone(images.held("dagster", "imageTag=x"))
         with mock.patch.object(images.subprocess, "run", return_value=mock.Mock(returncode=0, stdout="sha256:x\n")):
             self.assertEqual(images.held("dagster", "imageTag=x"), "sha256:x")
+
+
+class ATaskSToolsAreBuiltAgainOnlyWhenAToolIsAnother(unittest.TestCase):
+    """A lane's own task takes our programs from the code location's image (the contract's collect.task_code)."""
+
+    TOOLS = sorted(image_checks.TOOLS)
+
+    def test_a_tools_image_takes_no_file_of_ours_but_what_pins_its_tools(self) -> None:
+        packages = "platforms/foundation-platform/orchestration/deploy/requirements-task-lane.txt"
+        reader = f"platforms/{pathlib.PurePosixPath(images.BAKE['target']['reader']['dockerfile']).parent}"
+        self.assertEqual({name: sorted(set().union(*(images.sources(target)[0] for target in images.under(name)))) for name in self.TOOLS},
+                         {"documents": [packages, f"{reader}/requirements.txt"], "tiles": [packages]})
+
+    def test_our_programs_are_tried_on_every_tools_image_as_the_task_starts_them(self) -> None:
+        built, code = {name: f"{name}:built" for name in ("code-location", *self.TOOLS)}, images.CONTRACT["collect"]["task_code"]
+        with mock.patch.object(image_checks.subprocess, "run") as ran:
+            image_checks.handed_over(built)
+        first, *others, last = [call.args[0] for call in ran.call_args_list]
+        self.assertEqual(first[first.index("code-location:built") - 1:], [code["command"][0], "code-location:built", *code["command"][1:]])
+        self.assertEqual(sorted({name for words in others for name in built.values() if name in words}), [f"{name}:built" for name in self.TOOLS])
+        for words in others:
+            self.assertTrue([word for word in words if word.endswith(f":{code['directory']}:ro")], words)
+        self.assertEqual(last[:3], ["docker", "volume", "rm"])
 
 
 class AServiceStartsAgainWhenItsOwnImageIsAnother(unittest.TestCase):

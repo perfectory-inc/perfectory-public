@@ -11,6 +11,9 @@
 #                                      platform, fetched by scripts/ci/fetch_pinned.py
 #   foundation-cosign:local            the cosign tools/cosign.env pins for that platform, which the audit digest
 #                                      signs with, fetched by scripts/ci/fetch_pinned.py
+#   intelligence-reader-program:local  the notices' reader, which the documents task runs
+#                                      (../intelligence-platform/jobs/document_text/Dockerfile.program)
+# A lane's own task, in an image of tools alone, takes /opt/foundation-platform from here (contract collect.task_code).
 
 # Wheels only, every one checked against the lock's hashes for both platforms: nothing is compiled
 # or resolved here. The stage below reads with them too: a dataset folder's definition is YAML.
@@ -82,6 +85,7 @@ COPY contracts /opt/foundation-platform/current/contracts
 COPY generated /opt/foundation-platform/current/generated
 COPY datasets /opt/foundation-platform/current/datasets
 COPY docs/catalog /opt/foundation-platform/current/docs/catalog
+COPY --from=intelligence-reader-program:local / /opt/foundation-platform/platforms/
 # Every lane's Rust version, baked above (code_versions.BAKED): a release that changes a lane's entry or a declaration
 # it reaches re-runs that lane alone.
 COPY --from=code-versions /code-versions.json /opt/foundation-platform/current/orchestration/foundation_dagster/code-versions.json

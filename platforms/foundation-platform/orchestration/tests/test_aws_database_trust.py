@@ -1,4 +1,5 @@
 """The database proves it is ours before a step sends it a password: verify-full against RDS's own roots (config/rds-ca.crt)."""
+import json
 import os
 import pathlib
 import re
@@ -97,12 +98,19 @@ class TheDatabaseProvesItself(unittest.TestCase):
         roots = "/opt/foundation-platform/current/config/rds-ca.crt"
         asking = [image for image in DEPLOY.glob("Dockerfile.*")
                   if re.search(r"^COPY .*(?:foundation-(?:outbox-publisher|listing-api|member-api) |dagster\.yaml )", image.read_text(encoding="utf-8"), re.M)]
-        self.assertGreaterEqual(len(asking), 5, asking)
-        for image in asking:
+        self.assertGreaterEqual(len(asking), 3, asking)
+        # A lane's own task is handed our programs, this file with them, from the code location's image.
+        collect = json.loads(aws_stack.CONTRACT.read_text(encoding="utf-8"))["collect"]
+        lanes, code = collect["lanes"].values(), collect["task_code"]
+        handed = {DEPLOY / f"Dockerfile.aws-{lane['task']['image']}" for lane in lanes if "task" in lane}
+        self.assertIn(DEPLOY / "Dockerfile.aws", asking)
+        self.assertTrue(handed and roots.startswith(f"{code['directory']}/"))
+        for image in {*asking, *handed}:
             with self.subTest(image=image.name):
                 lines = image.read_text(encoding="utf-8").splitlines()
                 self.assertIn(f"ENV PGSSLROOTCERT={roots}", lines)
-                self.assertTrue({"COPY config /opt/foundation-platform/current/config", f"COPY config/rds-ca.crt {roots}"} & set(lines))
+                copies = {"COPY config /opt/foundation-platform/current/config", f"COPY config/rds-ca.crt {roots}"} & set(lines)
+                self.assertEqual(bool(copies), image not in handed)
 
 
 if __name__ == "__main__":

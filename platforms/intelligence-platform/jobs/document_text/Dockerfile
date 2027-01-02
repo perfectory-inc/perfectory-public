@@ -1,6 +1,6 @@
-# The document text job: pdfplumber for the PDF text layer, ocrmypdf with
+# What the document text job reads with: pdfplumber for the PDF text layer, ocrmypdf with
 # Tesseract (kor) for the pages that are scans, drawn first at a fixed resolution by Ghostscript, LibreOffice with the H2Orestart filter to print
-# HWP 5 / HWPX to PDF. The tools run as child processes of `python -m document_text.run`.
+# HWP 5 / HWPX to PDF. The job itself is beside it (Dockerfile.program): a change of ours builds no LibreOffice.
 # Build from platforms/: docker build -f intelligence-platform/jobs/document_text/Dockerfile .
 # Dockerfile.dockerignore beside this file lets in only what the COPY lines below take.
 FROM python:3.14.11-slim-trixie@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0
@@ -32,14 +32,4 @@ RUN pip install --no-cache-dir --require-hashes --only-binary=:all: -r /tmp/requ
  && rm /tmp/requirements.txt \
  && useradd --uid 10001 --create-home --shell /usr/sbin/nologin intelligence
 
-COPY intelligence-platform/config/document-extraction.contract.json /opt/intelligence/config/document-extraction.contract.json
-COPY intelligence-platform/config/ksic-divisions.json /opt/intelligence/config/ksic-divisions.json
-COPY intelligence-platform/jobs/document_text/document_text /opt/intelligence/jobs/document_text/document_text
-# The 지목 table the fact rules read (SSOT 14), at the path it has beside this platform in the repo.
-COPY foundation-platform/config/land-categories.contract.json /opt/foundation-platform/config/land-categories.contract.json
-# How a person's number is told, which the auction documents and a member's papers are held to too.
-COPY foundation-platform/config/personal-data.contract.json /opt/foundation-platform/config/personal-data.contract.json
-
 USER intelligence
-WORKDIR /opt/intelligence/jobs/document_text
-ENTRYPOINT ["python", "-m", "document_text.run"]

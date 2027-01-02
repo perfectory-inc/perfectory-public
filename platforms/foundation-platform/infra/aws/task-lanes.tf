@@ -17,7 +17,7 @@ variable "raon_image" {
 }
 
 variable "tiles_image" {
-  description = "The release's tiles task image (orchestration/deploy/Dockerfile.aws-tiles, linux/arm64: GDAL, tippecanoe, the publisher and the lane runner); null: nothing runs it, and there is no task definition yet."
+  description = "The release's tiles task image (orchestration/deploy/Dockerfile.aws-tiles, linux/arm64: GDAL, tippecanoe and the lane runner's packages); null: nothing runs it, and there is no task definition yet."
   type        = string
   default     = null
   validation {
@@ -27,7 +27,7 @@ variable "tiles_image" {
 }
 
 variable "documents_image" {
-  description = "The release's documents task image (orchestration/deploy/Dockerfile.aws-documents, linux/arm64: the notices' reader, the publisher and the lane runner); null: nothing runs it, and there is no task definition yet."
+  description = "The release's documents task image (orchestration/deploy/Dockerfile.aws-documents, linux/arm64: what the notices' reader opens papers with, and the lane runner's packages); null: nothing runs it, and there is no task definition yet."
   type        = string
   default     = null
   validation {
@@ -54,6 +54,8 @@ locals {
   } }
   # Each task's image, by the name the contract gives it.
   task_lane_images = { raon = var.raon_image, tiles = var.tiles_image, documents = var.documents_image }
+  # A whole run's task holds tools alone: our programs come from the code location's image (the contract's collect.task_code).
+  task_code = local.collect.task_code
   # Each task's containers log to the platform's group, under the lane's prefix (the execution role's one grant).
   task_lane_logs = { for id, task in local.task_lanes : id => {
     logDriver = "awslogs"
@@ -120,6 +122,12 @@ resource "aws_ecs_task_definition" "task_lane" {
       name = volume.value
     }
   }
+  dynamic "volume" {
+    for_each = each.value.whole_run ? [local.task_code.container] : []
+    content {
+      name = volume.value
+    }
+  }
   container_definitions = jsonencode(concat([merge({
     name                   = each.value.container
     image                  = local.task_lane_images[each.value.image]
@@ -127,10 +135,22 @@ resource "aws_ecs_task_definition" "task_lane" {
     readonlyRootFilesystem = false
     linuxParameters        = { initProcessEnabled = true }
     logConfiguration       = local.task_lane_logs[each.key]
-    }, [for agent in [each.value.agent] : {
+    }, concat([for agent in [each.value.agent] : {
       dependsOn   = [{ containerName = agent.container, condition = "START" }]
       mountPoints = [{ sourceVolume = agent.container, containerPath = dirname(agent.ready_file), readOnly = true }]
-    } if agent != null]...)], [for agent in [each.value.agent] : {
+      } if agent != null], [for code in [local.task_code] : {
+      dependsOn   = [{ containerName = code.container, condition = "SUCCESS" }]
+      mountPoints = [{ sourceVolume = code.container, containerPath = code.directory, readOnly = true }]
+    } if each.value.whole_run])...)], [for code in [local.task_code] : {
+    name                   = code.container
+    image                  = var.dagster_image
+    essential              = false
+    user                   = "0"
+    command                = code.command
+    readonlyRootFilesystem = true
+    mountPoints            = [{ sourceVolume = code.container, containerPath = code.handed, readOnly = false }]
+    logConfiguration       = local.task_lane_logs[each.key]
+    } if each.value.whole_run], [for agent in [each.value.agent] : {
     # No environment of its own and no health check: ECS gives every container the task role's credential URI, so the
     # agent starts under env -i (entry_point) and nothing ECS runs with that environment stays beside it. Not essential:
     # the task ends with the task's container, and the agent ends with status 0 on the stop signal.

@@ -99,6 +99,13 @@ assert duckdb.connect().execute("SELECT 42").fetchall() == [(42,)]
 print("images: the matching task holds Splink", splink.__version__, "and DuckDB", duckdb.__version__)
 """
 
+# A lane's own task gets our programs from the code location's image (the contract's collect.task_code). A tools' image is
+# checked on the checkout's own, and `handed_over` then checks the two images together.
+TASK_CODE = CONTRACT["collect"]["task_code"]
+TOOLS = {lane["task"]["image"]: lane["task"]["python"] for lane in CONTRACT["collect"]["lanes"].values() if "task" in lane}
+CHECKOUT = ("--volume", f"{inputs.ROOT / 'platforms'}:{TASK_CODE['directory']}/platforms:ro",
+            "--volume", f"{inputs.ROOT / 'platforms/foundation-platform'}:{TASK_CODE['directory']}/current:ro")
+
 # Both tools answer with the banners the tile-bake contract pins; the bake checks them again before each run.
 TILES_CHECK = """
 import json, subprocess, sys
@@ -112,8 +119,7 @@ images = json.load(open("/opt/foundation-platform/current/config/tile-bake-conta
 for program, image in (("ogr2ogr", "gdal"), ("tippecanoe", "tippecanoe")):
     said = subprocess.run([program, "--version"], capture_output=True, text=True, check=True)
     assert images[image]["version_banner"] in said.stdout + said.stderr, (program, said.stdout + said.stderr)
-subprocess.run(["foundation-outbox-publisher", "--help"], capture_output=True, check=True)
-print("images: the tiles task holds GDAL, tippecanoe, the publisher and the lane runner", boto3.__version__)
+print("images: the tiles task holds GDAL, tippecanoe and what the lane runner needs", boto3.__version__)
 """
 
 DOCUMENTS_CHECK = """
@@ -128,8 +134,7 @@ for name, reader in (("complex_document_facts", "area_run"), ("media_paper_check
     subprocess.run([sys.executable, "-m", f"document_text.{reader}", "--help"], capture_output=True, check=True,
                    env={"PATH": "/usr/bin", "PYTHONPATH": lane["environment"]["READER_DIR"]})
 assert "H2Orestart" in subprocess.run(["unopkg", "list", "--shared"], capture_output=True, text=True, check=True).stdout
-subprocess.run(["foundation-outbox-publisher", "--help"], capture_output=True, check=True)
-print("images: the documents task holds the reader, the publisher and the lane runner", boto3.__version__)
+print("images: the documents task holds what the reader and the lane runner need", boto3.__version__)
 """
 
 RAON_CHECK = """
@@ -167,13 +172,30 @@ def raon(image: str) -> None:
         raise SystemExit(f"FAIL images: the RAON agent {'ended ' + status if ready else 'never said that it listens'}: {redact(said.stdout + said.stderr).strip()[-600:]}")
 
 
+def handed_over(images: dict[str, str]) -> None:
+    """Our programs, as a task takes them from the code location's image, run on each tools' image: the same command, user
+    and volume as the task definition's (infra/aws/task-lanes.tf)."""
+    volume = f"images-task-code-{os.getpid()}"
+    runner = f"{TASK_CODE['directory']}/current/orchestration/foundation_dagster/task_lane.py"
+    try:
+        hand, *arguments = TASK_CODE["command"]
+        runs(images["code-location"], hand, *arguments, options=("--read-only", "--user", "0", "--volume", f"{volume}:{TASK_CODE['handed']}"))
+        for name, python in TOOLS.items():
+            given = ("--volume", f"{volume}:{TASK_CODE['directory']}:ro")
+            runs(images[name], "foundation-outbox-publisher", "verify-lakehouse-engine-extensions", options=given)
+            runs(images[name], python, "-c", f"import runpy; runpy.run_path({runner!r})", options=given)
+            print(f"images: our programs run on the {name} task's tools", flush=True)
+    finally:
+        subprocess.run(["docker", "volume", "rm", "--force", volume], stdout=subprocess.DEVNULL, check=False)
+
+
 CHECKS = {
     "code-location": code_location,
     "dagster": instance_loads,
     "maintenance": lambda image: runs(image, "python3", "-c", MAINTENANCE_CHECK),
     "matching": lambda image: runs(image, "python", "-c", MATCHING_CHECK),
-    "tiles": lambda image: runs(image, "/usr/bin/python3", "-c", TILES_CHECK),
-    "documents": lambda image: runs(image, "/usr/local/bin/python", "-c", DOCUMENTS_CHECK),
+    "tiles": lambda image: runs(image, "/usr/bin/python3", "-c", TILES_CHECK, options=CHECKOUT),
+    "documents": lambda image: runs(image, "/usr/local/bin/python", "-c", DOCUMENTS_CHECK, options=CHECKOUT),
     "raon": raon,
     "data-api": lambda image: refuses(image, "/usr/local/bin/foundation-data-api", "<SEARCH_URL>"),
     "listing-api": lambda image: refuses(image, "/usr/local/bin/foundation-listing-api", "<FOUNDATION_PLATFORM_LISTING_API_DATABASE_URL>"),

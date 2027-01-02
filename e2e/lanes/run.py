@@ -238,7 +238,7 @@ def through(lane: str, runs: list[dict], images: dict, platform: dict, work: pat
             place, fill) -> bool:
     """Whether every run of the lane did as `runs` says, each in a code location of its own (job.py) over one Dagster
     storage, after `place` put its `bronze` and `fill` the rows that arrived. Each task its job starts is run here, as ECS
-    would."""
+    would: our programs from the code location's image, on the tools of its own (infra/aws/task-lanes.tf)."""
     shared = work / lane
     shared.mkdir()
     shared.chmod(0o777)
@@ -249,6 +249,11 @@ def through(lane: str, runs: list[dict], images: dict, platform: dict, work: pat
     for number, run in enumerate(runs, 1):
         named, host = run.get("lane", lane), f"e2e-lane-{lane}"
         task = platform["collect"]["lanes"][named].get("task")
+        code = platform["collect"]["task_code"]
+        handed = f"{host}-{code['container']}"
+        if task:
+            canary.docker("volume", "rm", "--force", handed)
+            canary.docker("run", "--rm", "--user", "0", "--volume", f"{handed}:{code['handed']}", images["code-location"], *code["command"])
         if "bronze" in run:
             place(run["bronze"])
         if "arrived" in run:
@@ -265,7 +270,7 @@ def through(lane: str, runs: list[dict], images: dict, platform: dict, work: pat
                 container = json.loads(asked.read_text(encoding="utf-8"))
                 values = {**environment, **container["environment"]}
                 ended = subprocess.run(
-                    ["docker", "run", "--rm", *given, "--cpus", str(task["cpu"] / 1024), "--memory", f"{task['memory']}m",
+                    ["docker", "run", "--rm", "--volume", f"{handed}:{code['directory']}:ro", *given, "--cpus", str(task["cpu"] / 1024), "--memory", f"{task['memory']}m",
                      *canary.env_args(values), images[task["image"]], *container["command"]],
                     env=canary.with_env(values), check=False).returncode
                 asked.rename(asked.with_suffix(".done"))
