@@ -347,21 +347,9 @@ SELECT 'unfilled rows: ' || string_agg(format('%s=%s', c.oid::regclass, (xpath('
            ' ' ORDER BY c.oid::regclass::text) AS counted
 FROM pg_class c
 WHERE c.relkind = 'r' AND c.relnamespace::regnamespace::text = 'catalog'
-    AND c.relname IN ('industrial_complex_retired_id', 'schema_profile', 'vector_tile_patch');
+    AND c.relname IN ('industrial_complex_retired_id', 'vector_tile_patch');
 SELECT format('unfilled rows: releases=%s revisions=%s naming_a_boundary=%s units_naming_a_patch=%s',
     (SELECT count(*) FROM catalog.vector_tile_release),
     (SELECT count(*) FROM catalog.publication_revision),
     (SELECT count(*) FROM catalog.publication_revision WHERE derived_from_administrative_revision IS NOT NULL),
     (SELECT count(*) FROM catalog.vector_tile_runtime_manifest_unit WHERE patch_publication_generation IS NOT NULL)) AS counted;
--- What one of them holds, by name and never by value: one file's column list with the file it was read from, to see that
--- the file gives the same list again.
-SELECT format('unfilled rows: profiles=%s sources=%s runs=%s from=%s to=%s', count(*), count(DISTINCT source_catalog_id),
-    count(DISTINCT ingestion_run_id), min(profiled_at)::date, max(profiled_at)::date) AS counted
-FROM catalog.schema_profile;
-SELECT format('unfilled rows: profile source=%s run=%s object=%s columns=%s', s.slug, p.ingestion_run_id,
-    (SELECT min(b.object_key) FROM catalog.bronze_object b WHERE b.ingestion_run_id = p.ingestion_run_id), p.columns) AS counted
-FROM (SELECT source_catalog_id, ingestion_run_id,
-             string_agg(field_path || ':' || observed_type, ' ' ORDER BY field_path, observed_type) AS columns
-        FROM catalog.schema_profile GROUP BY source_catalog_id, ingestion_run_id
-       HAVING count(*) BETWEEN 5 AND 60 ORDER BY max(profiled_at) DESC LIMIT 3) p
-JOIN catalog.source_catalog s ON s.id = p.source_catalog_id;
