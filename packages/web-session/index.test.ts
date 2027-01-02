@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { type AddressInfo, connect, createServer } from "node:net";
 import { Pool } from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { CLIENT, fakeIssuer, type IdToken, ORG, PERSON, PROJECT, SECRET } from "./fake-issuer";
@@ -317,6 +318,21 @@ describe("a session", () => {
     expect(issuer.asked).toEqual([host]);
     const nobody = web({ confirm: { address: "http://localhost:9" } });
     expect((await nobody.open(cookie)).state).toBe("unavailable");
+  });
+
+  it("keeps no connection to the issuer's private name between two questions", async () => {
+    let connections = 0;
+    const between = createServer((asking) => {
+      connections += 1;
+      asking.pipe(connect(Number(new URL(issuer.base).port), "127.0.0.1")).pipe(asking);
+    });
+    await new Promise<void>((done) => between.listen(0, "127.0.0.1", done));
+    const { port } = between.address() as AddressInfo;
+    const staff = web({ confirm: { address: `http://127.0.0.1:${port}` } });
+    const { cookie } = await signIn(staff);
+    for (let asked = 0; asked < 3; asked++) expect((await staff.open(cookie)).state).toBe("open");
+    between.close();
+    expect(connections).toBe(3);
   });
 
   it("does not ask the issuer when the web did not say to", async () => {
