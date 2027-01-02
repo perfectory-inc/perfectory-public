@@ -3,7 +3,7 @@
     python3 code_versions.py --write <path>     every lane's version and parts as JSON (the release image bakes it)
     python3 code_versions.py --explain <lane>   one lane's parts: the files and declared versions its version digests
                                                 (<lane>/<section>: one section's, of a lane that makes a document's;
-                                                <lane>/<table>: one table's, of the lane of the HUB families)
+                                                <lane>/<table>: one table's, of a run of several)
 
 Dagster's code_version is the version of the logic that makes an asset, not a hash of every source byte
 (https://docs.dagster.io/guides/build/assets/asset-versioning-and-caching). Every lane command is a subcommand of one
@@ -21,7 +21,7 @@ binary whose crate graph is the whole workspace, so a digest of that graph chang
   source's releases (run-silver-refresh) has the export its source contract names;
 - its SOURCE, of such a lane: what its source contract says of the rows, in one form wherever it is written (_refreshes):
   the sources, the file within, the place of each column and its type, the key. Written another way, or in another
-  file, it is the same version. Each table of the HUB families' one lane has its own (specs);
+  file, it is the same version. Each table of a run of several has its own (specs);
 - the declared CODE_VERSION of every module its entry reaches (`pub const CODE_VERSION: &str = "<n>";`): a shared
   module that can change rows (the legal-dong code change views, place-id rules, shared SQL) declares one and its
   author raises it, as a Gold's author declares its version; the SQL and data files such a module
@@ -79,12 +79,11 @@ DATASET_LIST = ("crates/publisher/foundation-publisher-silver", ("dataset_folder
 # Where the release image bakes every lane's version (the image carries no Rust sources to compute it from).
 BAKED = HERE / "code-versions.json"
 SELECTOR = "BUILD"
-# The command that keeps a table current from its source's releases, the setting that names its source contract, and the
-# files whose every entry is such a contract, with the lane that runs them all (silver_refresh.rs FAMILY_INSTANCE). What
-# of a source contract is no row is said under REFRESH_SOURCE (job_code_version.REBUILD_CONTRACT).
+# The command that keeps a table current from its source's releases, and the setting that names its source contract, or the
+# run of several tables (a folder with `run.tables`). What of a source contract is no row is said under REFRESH_SOURCE
+# (job_code_version.REBUILD_CONTRACT).
 REFRESH, REFRESHED = "run-silver-refresh", "LANE"
 SOURCE_CONTRACTS = "datasets/silver/*/*-source-objects.json"
-FAMILY, FAMILY_FILES = "hub-lane-family", "contracts/lakehouse/hub-lane-family-*.json"
 REFRESH_SOURCE = "silver-refresh-source"
 TABLES = "contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
 # The export of the HUB's files, and the module that only names its lanes: a lane of it is its contract and the export.
@@ -441,34 +440,15 @@ def _folder_files(platform: pathlib.Path, lane: dict) -> set[str]:
     return files
 
 
-def _families(platform: pathlib.Path) -> dict[str, dict]:
-    """{table: its source contract} of every lane of the HUB families' files, as hub_lane_family.rs derives one."""
-    found = {}
-    for path in sorted(platform.glob(FAMILY_FILES)):
-        for name, said in json.loads(path.read_text(encoding="utf-8"))["lanes"].items():
-            snake = name.replace("-", "_")
-            table = said.get("table", f"silver.{snake}")
-            found[table] = {
-                "schema_version": 1, "inner_file": said["inner_file"], "csv_delimiter": "|", "encoding": "utf-8",
-                "has_header": False, "column_count": said["column_count"],
-                "columns": {column: {"index": index} for column, (index, _) in said["columns"].items()},
-                "silver_refresh": {"table": table, "roles": {"source": f"hubgokr__{snake}"},
-                                   "export": f"export-{name}-silver-handoff",
-                                   "compare": {"bucket_prefix_length": said["bucket_prefix_length"]}},
-                **({"joins_broken_lines": True} if "broken_lines" in said else {})}
-    return found
-
-
 @functools.cache
 def _refreshes(platform: pathlib.Path) -> dict[str, tuple[dict, set]]:
-    """{the LANE of a refresh, or the table of one of the HUB families: (what its source contract says of its rows, the
-    (crate, module) pairs that export them)}. What it says is in one form, whichever file says it: without what is no row
+    """{the LANE of a refresh, or the table of one that a run of several loads: (what its source contract says of its
+    rows, the (crate, module) pairs that export them)}. What it says is in one form, whichever file says it: without what is no row
     (REFRESH_SOURCE), and with the types of the table's columns, its key and how its export reads the land files."""
     rule = (json.loads(_read(platform, job_code_version.REBUILD_CONTRACT)).get("code_version") or {}).get("row_neutral") or {}
     tables = json.loads(_read(platform, TABLES))["contracts"]
     said = {(refresh["lane"], None): document for path in sorted(platform.glob(SOURCE_CONTRACTS))
             if (refresh := (document := json.loads(path.read_text(encoding="utf-8"))).get("silver_refresh"))}
-    said |= {(table, HUB_EXPORT): document for table, document in _families(platform).items()}
     files = {}
     for folder in _said(platform)["folders"].values():
         if source := folder.get("source"):
@@ -477,7 +457,7 @@ def _refreshes(platform: pathlib.Path) -> dict[str, tuple[dict, set]]:
                 files[refresh["export"]] = {part: source[part] for part in ("header", "changes") if part in source}
             # A folder that says each cell has no command of its own: the export of its source's files reads it.
             own = None if "command" in folder["definition"] else LAND_MODULE if "header" in source else HUB_EXPORT
-            said[refresh["lane"], own] = source["document"]
+            said[folder["table"] if "run_by" in folder else refresh["lane"], own] = source["document"]
     found = {}
     for (name, export), document in said.items():
         refresh = document["silver_refresh"]
@@ -492,18 +472,25 @@ def _refreshes(platform: pathlib.Path) -> dict[str, tuple[dict, set]]:
 
 
 def by_table(lane: dict) -> bool:
-    """Whether each table of `lane` has a version of its own: the HUB families' one lane, a source contract a table."""
-    return lane.get("command") == REFRESH and lane["environment"][REFRESHED] == FAMILY
+    """Whether each table of `lane` has a version of its own: a run of several tables, a source contract each."""
+    return lane.get("command") == REFRESH and lane.get("selects_tables", False)
+
+
+def _run_by(platform: pathlib.Path, lane: dict) -> list[str]:
+    """The tables `lane` runs, of a lane that runs several (by_table)."""
+    runs = {job: each["environment"][REFRESHED] for job, each in _said(platform)["lanes"].items() if by_table(each)}
+    return sorted(folder["table"] for folder in _said(platform)["folders"].values()
+                  if "run_by" in folder and runs[folder["run_by"]["job"]] == lane["environment"][REFRESHED])
 
 
 def _refreshed(platform: pathlib.Path, lane: dict) -> dict[str, tuple[dict, set]]:
-    """What `lane` refreshes its tables from (_refreshes): every table's of the HUB families' lane, or the one its entry
-    names (specs); nothing of another command."""
+    """What `lane` refreshes its tables from (_refreshes): every table's of a run of several, or the one its entry names
+    (specs); nothing of another command."""
     if lane.get("command") != REFRESH:
         return {}
     every = _refreshes(platform)
     names = [lane["environment"][REFRESHED]] if not by_table(lane) else (
-        [lane["table"]] if "table" in lane else sorted(_families(platform)))
+        [lane["table"]] if "table" in lane else _run_by(platform, lane))
     return {name: every[name] for name in names}
 
 
@@ -731,13 +718,13 @@ def lanes(platform: pathlib.Path) -> dict:
 def specs(platform: pathlib.Path) -> dict:
     """{name: its entry} of all that has a version: every contract lane and, as `<lane>/<section>`, each section of a
     document a lane makes, an asset of its own (collect_lane.asset_code_version): the lane's entry naming it `section`.
-    Each table of the HUB families' lane likewise, as `table`."""
+    Each table of a run of several likewise, as `table`."""
     found = dict(lanes(platform))
     for name, lane in lanes(platform).items():
         for folder in _folders(platform, lane) if "sections" in lane else ():
             section = pathlib.PurePosixPath(folder).name
             found[f"{name}/{section}"] = {**lane, "section": section}
-        for table in _families(platform) if by_table(lane) else ():
+        for table in _run_by(platform, lane) if by_table(lane) else ():
             found[f"{name}/{table}"] = {**lane, "table": table}
     return found
 

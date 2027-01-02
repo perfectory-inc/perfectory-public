@@ -121,9 +121,6 @@ def without_row_neutral(document, rule: dict, name: str):
 
     def strip(node, path: str):
         if isinstance(node, list):
-            # A column's line may be a pair, its place in the source's row and what it means (hub_lane_family.rs).
-            if words["columns"] and path.split(".")[-2:-1] == ["columns"] and list(map(type, node)) == [int, str]:
-                node = node[:1]
             return [strip(item, f"{path}[]") for item in node]
         if not isinstance(node, dict):
             return node

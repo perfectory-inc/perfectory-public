@@ -1,0 +1,57 @@
+# 번호 하나에 줄이 여럿이라, 그 번호와 지번의 줄을 한 묶음으로 센다.
+title: 주택인허가 행위개요
+row: "승인받은 행위 하나. 단지의 이름과 시설의 종류, 용도와 면적과 세대수, 바꾸기 전과 뒤를 말한다"
+absent:
+  - {what: 승인의 날짜와 용도와 세대수, table: silver.housing_permit_basis_outline}
+covers: {since: 가장 이른 승인은 재지 않았다, file: whole, every: 달마다}
+key: [mgm_hsrgst_pk, sigungu_cd, bjdong_cd, san_gubun, bonbeon, bubeon]
+stamps: hub_release
+reads:
+  file:
+    bronze: hubgokr__housing_permit_act_outline
+    delimited: "|"
+    member: mart_jty_12.txt
+columns:
+  mgm_hsrgst_pk: {from: 0, meaning: 관리주택대장PK}
+  sigungu_cd: {from: 2, meaning: 시군구코드}
+  bjdong_cd: {from: 3, meaning: 법정동코드}
+  san_gubun: {from: 4, meaning: "HUB 대지구분코드(0 대지, 1 산). PNU 의 대지구분이 아니다"}
+  bonbeon: {from: 5, meaning: 번}
+  bubeon: {from: 6, meaning: 지}
+  act_gb: {from: 10, meaning: 행위구분}
+  act_gb_cd: {from: 11, meaning: 행위구분코드, codes: act_gb_cd_nm}
+  act_gb_cd_nm: {from: 12, meaning: 행위구분코드명}
+  cmplx_nm: {from: 13, meaning: 단지명}
+  bld_yn: {from: 14, meaning: 건축물여부}
+  fc_kind: {from: 15, meaning: 시설종류}
+  arch_area: {from: 16, meaning: 건축면적, unit: ㎡}
+  tot_area: {from: 17, meaning: 연면적, unit: ㎡}
+  btm_area: {from: 18, meaning: 바닥면적, unit: ㎡}
+  main_purps_cd: {from: 19, meaning: 주용도코드, codes: main_purps_cd_nm}
+  main_purps_cd_nm: {from: 20, meaning: 주용도코드명}
+  etc_purps: {from: 21, meaning: 기타용도}
+  const_area: {from: 22, meaning: 공사면적, unit: ㎡}
+  ugrnd_flr_cnt: {from: 23, meaning: 지하층수, unit: 층}
+  grnd_flr_cnt: {from: 24, meaning: 지상층수, unit: 층}
+  tot_wkp: {from: 25, meaning: 총사업비}
+  stcns_sched_day: {from: 26, meaning: 착공예정일}
+  use_inspt_sched_day: {from: 27, meaning: 사용검사예정일}
+  hhld_cnt: {from: 28, meaning: 세대수, unit: 세대}
+  cmplx_flr_cnt_dong_cnt: {from: 29, meaning: 단지층수동수}
+  regstr_gb_cd: {from: 30, meaning: 대장구분코드, codes: regstr_gb_cd_nm}
+  regstr_gb_cd_nm: {from: 31, meaning: 대장구분코드명}
+  act_bef_purps_cd: {from: 32, meaning: 행위전용도코드, codes: act_bef_purps_cd_nm}
+  act_bef_purps_cd_nm: {from: 33, meaning: 행위전용도코드명}
+  act_bef_area: {from: 34, meaning: 행위전면적, unit: ㎡}
+  act_aft_purps_cd: {from: 35, meaning: 행위후용도코드, codes: act_aft_purps_cd_nm}
+  act_aft_purps_cd_nm: {from: 36, meaning: 행위후용도코드명}
+  act_aft_area: {from: 37, meaning: 행위후면적, unit: ㎡}
+  fc_nm: {from: 38, meaning: 시설명}
+  act_bef_etc_purps: {from: 39, meaning: 행위이전기타용도}
+  act_aft_etc_purps: {from: 40, meaning: 행위이후기타용도}
+unused:
+  1: 대지위치
+  7: 특수지명
+  8: 블록
+  9: 로트
+  41: 생성일자

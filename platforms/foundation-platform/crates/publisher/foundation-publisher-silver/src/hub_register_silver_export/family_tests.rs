@@ -31,11 +31,7 @@ fn convert_text(layout: &Layout, text: &str) -> anyhow::Result<Value> {
 
 #[test]
 fn every_lane_converts_its_own_rows() -> anyhow::Result<()> {
-    assert_eq!(lakehouse_domain::hub_family_lane_error(), None);
     let mut lanes = Vec::new();
-    for lane in lakehouse_domain::hub_family_lanes() {
-        lanes.push((crate::hub_family_silver_export::layout(lane)?, &lane.table));
-    }
     let folders = lakehouse_domain::FOLDER_LANES.iter();
     for lane in folders.filter(|lane| lane.header.is_empty()) {
         lanes.push((
@@ -79,8 +75,9 @@ fn a_row_with_neither_its_key_nor_a_lot_is_counted_and_left_out() -> anyhow::Res
     let mut layouts = vec![crate::hub_family_silver_export::folder_layout_of(
         "building-permit-demolition-loss",
     )?];
-    for lane in lakehouse_domain::hub_family_lanes() {
-        layouts.push(crate::hub_family_silver_export::layout(lane)?);
+    let lanes = lakehouse_domain::FOLDER_LANES.iter();
+    for lane in lanes.filter(|lane| lane.run_by.is_some()) {
+        layouts.push(crate::hub_family_silver_export::folder_layout(lane)?);
     }
     for layout in layouts {
         let line = row(&layout, "0");
@@ -118,11 +115,11 @@ fn a_row_with_neither_its_key_nor_a_lot_is_counted_and_left_out() -> anyhow::Res
 /// 건축인허가 전유공용면적 2026-10: a value's line break cut 10 rows in two.
 #[test]
 fn a_row_a_line_break_cut_is_joined_and_an_overfull_join_is_refused() -> anyhow::Result<()> {
-    let lane = lakehouse_domain::hub_family_lanes()
+    let lane = lakehouse_domain::FOLDER_LANES
         .iter()
         .find(|lane| lane.source_document.contains("\"joins_broken_lines\":true"))
-        .context("a family lane joins broken lines")?;
-    let layout = crate::hub_family_silver_export::layout(lane)?;
+        .context("a lane joins broken lines")?;
+    let layout = crate::hub_family_silver_export::folder_layout(lane)?;
     assert!(layout.joins_broken_lines);
     let whole = row(&layout, "0");
     // Cut inside the second-to-last column: the first line is one column short.

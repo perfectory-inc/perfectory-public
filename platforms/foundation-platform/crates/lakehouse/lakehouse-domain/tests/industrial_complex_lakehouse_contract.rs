@@ -302,14 +302,14 @@ const HUB_APPENDING_LANES: &[lakehouse_domain::LakehouseTableContract] = &[
     lakehouse_domain::SILVER_BUILDING_PERMIT_SITE_LOCATION,
     lakehouse_domain::SILVER_BUILDING_REGULAR_INSPECTION,
 ];
-/// A table of a family whose tables are declared together: data.go.kr files and HUB family lanes.
+/// A table of several declared or loaded together: data.go.kr files, and those one run of a dataset folder loads.
 fn appends_as_a_declared_family(table_name: &str) -> bool {
     lakehouse_domain::DATA_GO_KR_FILE_DATA_TABLES
         .iter()
         .any(|table| table.table_name == table_name)
-        || lakehouse_domain::hub_family_lanes()
+        || lakehouse_domain::FOLDER_LANES
             .iter()
-            .any(|lane| lane.table.table_name == table_name)
+            .any(|lane| lane.run_by.is_some() && lane.table.table_name == table_name)
 }
 
 /// The versioned tables, and only they, say which row is current. The 법원경매

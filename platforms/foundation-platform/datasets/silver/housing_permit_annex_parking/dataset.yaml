@@ -1,0 +1,31 @@
+# 번호 하나에 줄이 여럿이라, 그 번호와 지번의 줄을 한 묶음으로 센다.
+title: 주택인허가 부설주차장
+row: 승인이 부설주차장으로 확보한 지번 하나와 그 지목
+absent:
+  - {what: 승인의 날짜와 용도와 세대수, table: silver.housing_permit_basis_outline}
+  - {what: 주차 대수와 면적, table: silver.housing_permit_parking}
+covers: {since: 가장 이른 승인은 재지 않았다, file: whole, every: 달마다}
+key: [mgm_hsrgst_pk, sigungu_cd, bjdong_cd, san_gubun, bonbeon, bubeon]
+stamps: hub_release
+reads:
+  file:
+    bronze: hubgokr__housing_permit_annex_parking
+    delimited: "|"
+    member: mart_jty_09.txt
+columns:
+  mgm_hsrgst_pk: {from: 0, meaning: 관리주택대장PK}
+  hjdong_cd: {from: 2, meaning: 행정동코드}
+  sigungu_cd: {from: 3, meaning: 시군구코드}
+  bjdong_cd: {from: 4, meaning: 법정동코드}
+  san_gubun: {from: 5, meaning: "HUB 대지구분코드(0 대지, 1 산). PNU 의 대지구분이 아니다"}
+  bonbeon: {from: 6, meaning: 번}
+  bubeon: {from: 7, meaning: 지}
+  jimok_cd: {from: 11, meaning: 지목코드, codes: jimok_cd_nm}
+  jimok_cd_nm: {from: 12, meaning: 지목코드명}
+  rel_jibun_nm: {from: 13, meaning: 관련지번명}
+unused:
+  1: 대지위치
+  8: 특수지명
+  9: 블록
+  10: 로트
+  14: 생성일자

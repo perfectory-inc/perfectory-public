@@ -1,0 +1,45 @@
+# 번호 하나에 줄이 여럿이라, 그 번호와 지번의 줄을 한 묶음으로 센다.
+title: 주택인허가 복리분양시설
+row: "주택단지의 복리시설이나 분양시설 하나. 종류와 용도, 면적과 수, 바꾸기 전의 것을 말한다"
+absent:
+  - {what: 승인의 날짜와 용도와 세대수, table: silver.housing_permit_basis_outline}
+  - {what: 부대시설, table: silver.housing_permit_ancillary_facility}
+covers: {since: 가장 이른 승인은 재지 않았다, file: whole, every: 달마다}
+key: [mgm_hsrgst_pk, sigungu_cd, bjdong_cd, san_gubun, bonbeon, bubeon]
+stamps: hub_release
+reads:
+  file:
+    bronze: hubgokr__housing_permit_welfare_sale_facility
+    delimited: "|"
+    member: mart_jty_16.txt
+columns:
+  mgm_hsrgst_pk: {from: 0, meaning: 관리주택대장PK}
+  sigungu_cd: {from: 3, meaning: 시군구코드}
+  bjdong_cd: {from: 4, meaning: 법정동코드}
+  san_gubun: {from: 5, meaning: "HUB 대지구분코드(0 대지, 1 산). PNU 의 대지구분이 아니다"}
+  bonbeon: {from: 6, meaning: 번}
+  bubeon: {from: 7, meaning: 지}
+  wlfar_lotou_fc_kind_cd: {from: 11, meaning: 복리분양시설종류코드, codes: wlfar_lotou_fc_kind_cd_nm}
+  wlfar_lotou_fc_kind_cd_nm: {from: 12, meaning: 복리분양시설종류코드명}
+  etc_fc: {from: 13, meaning: 기타시설}
+  purps_cd: {from: 14, meaning: 용도코드, codes: purps_cd_nm}
+  purps_cd_nm: {from: 15, meaning: 용도코드명}
+  etc_purps: {from: 16, meaning: 기타용도}
+  area: {from: 17, meaning: 면적, unit: ㎡}
+  open_cnt: {from: 18, meaning: 개소}
+  changbef_purps_cd: {from: 19, meaning: 변경전용도코드, codes: changbef_purps_cd_nm}
+  changbef_purps_cd_nm: {from: 20, meaning: 변경전용도코드명}
+  changbef_etc_purps: {from: 21, meaning: 변경전기타용도}
+  changbef_area: {from: 22, meaning: 변경전면적, unit: ㎡}
+  changbef_cnt: {from: 23, meaning: 변경전개소}
+  changbef_etc_curst: {from: 24, meaning: 변경전기타현황}
+  bef_wlfar_fc_kind_cd: {from: 25, meaning: 전복리시설종류코드, codes: bef_wlfar_fc_kind_cd_nm}
+  bef_wlfar_fc_kind_cd_nm: {from: 26, meaning: 전복리시설종류코드명}
+  bef_etc_fc: {from: 27, meaning: 전기타시설}
+unused:
+  1: 대지위치
+  2: 건물명(개인 이름이 들어 있을 수 있다)
+  8: 특수지명
+  9: 블록
+  10: 로트
+  28: 생성일자

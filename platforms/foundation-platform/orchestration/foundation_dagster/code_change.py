@@ -49,7 +49,7 @@ def awaited(versions):
 
 
 def together(lane, versions):
-    """`versions` of a document's sections (collect_lane.sections), or of the HUB families' tables, as of one thing: what the owner approves, and the
+    """`versions` of a document's sections (collect_lane.sections), or of the tables of a run of several, as of one thing: what the owner approves, and the
     command is told, is the lane's version of them all, however many moved. One that settled under its own stands at it."""
     if "sections" not in lane and not code_versions.by_table(lane):
         return versions

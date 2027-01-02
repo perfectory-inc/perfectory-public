@@ -1,0 +1,36 @@
+# 번호 하나에 줄이 여럿이라, 그 번호와 지번의 줄을 한 묶음으로 센다.
+title: 주택인허가 대지위치
+row: "승인이나 그 동이 선 필지 하나. 지목과 대지면적, 대표 필지인지를 말한다"
+absent:
+  - {what: 승인의 날짜와 용도와 세대수, table: silver.housing_permit_basis_outline}
+covers: {since: 가장 이른 승인은 재지 않았다, file: whole, every: 달마다}
+key: [mgm_hsrgst_pk, sigungu_cd, bjdong_cd, san_gubun, bonbeon, bubeon]
+stamps: hub_release
+reads:
+  file:
+    bronze: hubgokr__housing_permit_site_location
+    delimited: "|"
+    member: mart_jty_15.txt
+columns:
+  mgm_hsrgst_pk: {from: 0, meaning: 관리주택대장PK}
+  repr_yn: {from: 1, meaning: 대표여부}
+  hjdong_cd: {from: 3, meaning: 행정동코드}
+  sigungu_cd: {from: 4, meaning: 시군구코드}
+  bjdong_cd: {from: 5, meaning: 법정동코드}
+  san_gubun: {from: 6, meaning: "HUB 대지구분코드(0 대지, 1 산). PNU 의 대지구분이 아니다"}
+  bonbeon: {from: 7, meaning: 번}
+  bubeon: {from: 8, meaning: 지}
+  jimok_cd: {from: 12, meaning: 지목코드, codes: jimok_cd_nm}
+  jimok_cd_nm: {from: 13, meaning: 지목코드명}
+  rel_jibun_nm: {from: 14, meaning: 관련지번명}
+  plat_area: {from: 15, meaning: 대지면적, unit: ㎡}
+  min_plat_width: {from: 16, meaning: 최저대지폭}
+  max_plat_width: {from: 17, meaning: 최고대지폭}
+  dong_rel_gb: {from: 18, meaning: 동별관계구분, codes: dong_rel_gb_nm}
+  dong_rel_gb_nm: {from: 19, meaning: 동별관계구분명}
+unused:
+  2: 대지위치
+  9: 특수지명
+  10: 블록
+  11: 로트
+  20: 생성일자

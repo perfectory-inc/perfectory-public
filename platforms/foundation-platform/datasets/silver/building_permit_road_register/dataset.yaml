@@ -1,0 +1,39 @@
+# 번호 하나에 줄이 여럿이라, 그 번호와 지번의 줄을 한 묶음으로 센다.
+title: 건축인허가 도로명대장
+row: 허가하며 지정한 도로 하나. 지정하고 바꾸고 폐지한 날과 길이·너비·면적의 합계를 말한다
+absent:
+  - {what: 허가의 날짜와 용도와 면적, table: silver.building_permit_basis_outline}
+covers: {since: "2000년부터 온전하고, 가장 이른 허가는 1984년", file: whole, every: 달마다}
+key: [mgm_pmsrgst_pk, sigungu_cd, bjdong_cd, san_gubun, bonbeon, bubeon]
+stamps: hub_release
+reads:
+  file:
+    bronze: hubgokr__building_permit_road_ledger
+    delimited: "|"
+    member: mart_kcy_15.txt
+columns:
+  mgm_pmsrgst_pk: {from: 0, meaning: 관리허가대장PK}
+  sigungu_cd: {from: 2, meaning: 시군구코드}
+  bjdong_cd: {from: 3, meaning: 법정동코드}
+  san_gubun: {from: 4, meaning: "HUB 대지구분코드(0 대지, 1 산). PNU 의 대지구분이 아니다"}
+  bonbeon: {from: 5, meaning: 번}
+  bubeon: {from: 6, meaning: 지}
+  rano_year: {from: 10, meaning: 도로지정번호년}
+  rano_seqno: {from: 11, meaning: 도로지정번호일련번호}
+  rdasn_gb_cd: {from: 12, meaning: 도로지정구분코드, codes: rdasn_gb_cd_nm}
+  rdasn_gb_cd_nm: {from: 13, meaning: 도로지정구분코드명}
+  rdasn_day: {from: 14, meaning: 도로지정일}
+  road_chang_day: {from: 15, meaning: 도로변경일}
+  road_chang_odr: {from: 16, meaning: 도로변경차수}
+  road_close_day: {from: 17, meaning: 도로폐지일}
+  mgm_sigungu_cd: {from: 18, meaning: 관리시군구코드}
+  rdasn_chang_day: {from: 19, meaning: 도시지정변경일}
+  road_len_total: {from: 20, meaning: 도로길이합계}
+  road_width_total: {from: 21, meaning: 도로너비합계}
+  road_area_total: {from: 22, meaning: 도로면적합계}
+unused:
+  1: 대지위치
+  7: 특수지명
+  8: 블록
+  9: 로트
+  23: 생성일자

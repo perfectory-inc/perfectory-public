@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "draft"
 domain: "foundation-platform"
 description:
-  purpose: "주택인허가 관리공동형별개요: 원문 44칸을 제공자 번호와 지번마다 바뀐 묶음만 쌓는다. 이름 붙인 칸 11개는 OpenAPI 항목명 그대로다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다."
+  purpose: "관리하는 공동주택 단지의 형 하나. 전용면적과 사업승인일과 사용검사일을 말한다"
 team:
   name: "foundation-platform"
 servers:

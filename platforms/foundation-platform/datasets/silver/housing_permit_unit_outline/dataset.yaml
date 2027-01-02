@@ -1,0 +1,41 @@
+title: 주택인허가 호별개요
+row: "승인받은 주택의 호 하나. 호의 번호와 이름, 층과 평형을 말한다"
+absent:
+  - {what: 승인의 날짜와 용도와 세대수, table: silver.housing_permit_basis_outline}
+  - {what: 호가 든 동, table: silver.housing_permit_building_outline}
+  - {what: 다 지은 건물의 지금 호, table: silver.building_register_unit}
+  - {what: "호의 면적: 전유공용면적 파일은 형마다 적는다", table: silver.housing_permit_exclusive_common_area}
+covers: {since: 가장 이른 승인은 재지 않았다, file: whole, every: 달마다}
+key: [mgmt_key]
+stamps: hub_release
+reads:
+  file:
+    bronze: hubgokr__housing_permit_unit_outline
+    delimited: "|"
+    member: mart_jty_04.txt
+    # 2026년 10월 판은 값 안의 줄바꿈이 4줄을 잘랐고, 앞뒤를 이으면 칸 수가 꼭 맞는다.
+    joins_broken_lines: true
+columns:
+  mgmt_key: {from: 0, meaning: 관리호별명세PK}
+  mgm_dong_ouln_pk: {from: 1, meaning: 관리동별개요PK}
+  sigungu_cd: {from: 4, meaning: 시군구코드}
+  bjdong_cd: {from: 5, meaning: 법정동코드}
+  san_gubun: {from: 6, meaning: "HUB 대지구분코드(0 대지, 1 산). PNU 의 대지구분이 아니다"}
+  bonbeon: {from: 7, meaning: 번}
+  bubeon: {from: 8, meaning: 지}
+  dong_nm: {from: 12, meaning: 동명칭}
+  flr_no: {from: 13, meaning: 층번호}
+  flr_gb_cd: {from: 14, meaning: 층구분코드, codes: flr_gb_cd_nm}
+  flr_gb_cd_nm: {from: 15, meaning: 층구분코드명}
+  ho_no: {from: 16, meaning: 호번호}
+  ho_nm: {from: 17, meaning: 호명칭}
+  pngtyp_gb_nm: {from: 18, meaning: 평형구분명}
+  chang_gb_cd: {from: 19, meaning: 변경구분코드, codes: chang_gb_cd_nm}
+  chang_gb_cd_nm: {from: 20, meaning: 변경구분코드명}
+unused:
+  2: 대지위치
+  3: 건물명(개인 이름이 들어 있을 수 있다)
+  9: 특수지명
+  10: 블록
+  11: 로트
+  21: 생성일자

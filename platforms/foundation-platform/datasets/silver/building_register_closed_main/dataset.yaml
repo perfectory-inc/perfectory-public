@@ -1,0 +1,92 @@
+title: 폐쇄말소대장 표제부
+row: "닫히거나 지워진 대장 하나. 말소인지 폐쇄인지와 그날, 그때의 용도·구조·층수·면적을 말한다"
+absent:
+  - {what: 지금 서 있는 건물의 대장, table: silver.building_register_title}
+covers: {since: 가장 이른 폐쇄는 재지 않았다, file: whole, every: 달마다}
+key: [mgmt_key]
+stamps: hub_release
+reads:
+  file:
+    bronze: hubgokr__building_register_closed_main
+    delimited: "|"
+    member: mart_shtreg_03.txt
+columns:
+  mgmt_key: {from: 0, meaning: 관리건축물대장PK}
+  closure_kind_code: {from: 1, meaning: 폐쇄말소구분코드(1 폐쇄·2 말소·6 일부말소·7 일부폐쇄). OpenAPI 에 없는 칸, codes: closure_kind_name}
+  closure_kind_name: {from: 2, meaning: "폐쇄말소구분명. 말소는 헐리거나 없어져 대장을 지운 것, 폐쇄는 대장을 새로 만들어 옛 대장을 닫은 것이라 건물이 서 있을 수 있다"}
+  closure_date: {from: 3, meaning: 폐쇄말소일 YYYYMMDD. OpenAPI 에 없는 칸; 자릿수가 어긋난 값이 섞여 있다}
+  regstr_gb_cd_nm: {from: 5, meaning: 대장구분코드명}
+  regstr_kind_cd_nm: {from: 7, meaning: 대장종류코드명}
+  sigungu_cd: {from: 11, meaning: 시군구코드}
+  bjdong_cd: {from: 12, meaning: 법정동코드}
+  san_gubun: {from: 13, meaning: "HUB 대지구분코드(0 대지, 1 산). PNU 의 대지구분이 아니다"}
+  bonbeon: {from: 14, meaning: 번}
+  bubeon: {from: 15, meaning: 지}
+  main_atch_gb_cd_nm: {from: 27, meaning: 주부속구분코드명}
+  arch_area: {from: 29, meaning: 건축면적, unit: ㎡}
+  tot_area: {from: 31, meaning: 연면적, unit: ㎡}
+  strct_cd: {from: 34, meaning: 구조코드, codes: strct_cd_nm}
+  strct_cd_nm: {from: 35, meaning: 구조코드명}
+  main_purps_cd: {from: 37, meaning: 주용도코드, codes: main_purps_cd_nm}
+  main_purps_cd_nm: {from: 38, meaning: 주용도코드명}
+  etc_purps: {from: 39, meaning: 기타용도}
+  grnd_flr_cnt: {from: 46, meaning: 지상층수, unit: 층}
+  ugrnd_flr_cnt: {from: 47, meaning: 지하층수, unit: 층}
+  use_apr_day: {from: 63, meaning: 사용승인일 YYYYMMDD}
+unused:
+  4: 대장구분코드
+  6: 대장종류코드
+  8: 대지위치
+  9: 도로명대지위치
+  10: 건물명(개인 이름이 들어 있을 수 있다)
+  16: 특수지명
+  17: 블록
+  18: 로트
+  19: 외필지수
+  20: 새주소도로코드
+  21: 새주소법정동코드
+  22: 새주소지상지하코드
+  23: 새주소본번
+  24: 새주소부번
+  25: 동명
+  26: 주부속구분코드
+  28: 대지면적
+  30: 건폐율
+  32: 용적률산정연면적
+  33: 용적률
+  36: 기타구조
+  40: 지붕코드
+  41: 지붕코드명
+  42: 기타지붕
+  43: 세대수
+  44: 가구수
+  45: 높이
+  48: 승용승강기수
+  49: 비상용승강기수
+  50: 부속건축물수
+  51: 부속건축물면적
+  52: 총동연면적
+  53: 옥내기계식대수
+  54: 옥내기계식면적
+  55: 옥외기계식대수
+  56: 옥외기계식면적
+  57: 옥내자주식대수
+  58: 옥내자주식면적
+  59: 옥외자주식대수
+  60: 옥외자주식면적
+  61: 허가일
+  62: 착공일
+  64: 허가번호년
+  65: 허가번호기관코드
+  66: 허가번호기관코드명
+  67: 허가번호구분코드
+  68: 허가번호구분코드명
+  69: 호수
+  70: 에너지효율등급
+  71: 에너지절감율
+  72: 에너지EPI점수
+  73: 친환경건축물등급
+  74: 친환경건축물인증점수
+  75: 지능형건축물등급
+  76: 지능형건축물인증점수
+  77: 생성일자

@@ -90,7 +90,7 @@ aws-sdk-sts = { version = "1", default-features = false, features = ["rt-tokio",
 axum = "0.8"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time", "signal"] }
 # Every program's command line: derive, and `string` for the names a contract
-# spells (the publisher's section pack and HUB family commands, command_line.rs).
+# spells (the publisher's section pack and dataset folder commands, command_line.rs).
 clap = { version = "4.6", features = ["derive", "env", "string"] }
 tower = { version = "0.5", features = ["limit", "timeout", "util"] }
 tower-http = { version = "0.6", features = ["catch-panic", "trace", "cors", "timeout", "request-id"] }

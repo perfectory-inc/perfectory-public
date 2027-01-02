@@ -142,6 +142,17 @@ fn a_building_file_says_its_order_its_name_and_its_parts_as_a_land_file_does() -
 }
 
 #[test]
+fn a_building_file_says_that_its_values_hold_line_breaks() -> anyhow::Result<()> {
+    let (document, _, _, _) = made(BUILDING)?;
+    assert!(document.get("joins_broken_lines").is_none());
+    let (document, source, _, _) =
+        made(&BUILDING.replace("member: a.txt", "member: a.txt, joins_broken_lines: true"))?;
+    assert_eq!(document["joins_broken_lines"], true);
+    assert_eq!(source["document"], document);
+    Ok(())
+}
+
+#[test]
 fn a_building_file_says_the_other_lot_of_a_line() -> anyhow::Result<()> {
     let (document, _, constant, _) = made(&another_lot())?;
     assert_eq!(
@@ -261,6 +272,11 @@ fn a_folder_that_says_what_no_such_file_has_is_refused() {
             CODES,
             "member: CODES.csv",
             "member: CODES.csv, regions: ['00']",
+        ),
+        (
+            CODES,
+            "member: CODES.csv",
+            "member: CODES.csv, joins_broken_lines: true",
         ),
         (
             CODES,

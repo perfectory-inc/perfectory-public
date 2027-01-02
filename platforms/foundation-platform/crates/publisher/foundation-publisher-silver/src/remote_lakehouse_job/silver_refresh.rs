@@ -102,17 +102,14 @@ pub(super) enum Decision {
     LoadOnly,
 }
 
-/// The instance that runs every HUB family lane in one run: one job holds its
-/// pool slot once for the family, not once per lane.
-pub(super) const FAMILY_INSTANCE: &str = "hub-lane-family";
-
 pub(super) async fn run() -> anyhow::Result<()> {
     let mut lookup = |name: &str| settings::one(name).ok().flatten();
     let instance = super::required_lookup(&mut lookup, LANE_ENV)?;
     let plan = super::optional_bool_lookup(&mut lookup, PLAN_ENV)?.unwrap_or(false);
     let started = chrono::Utc::now();
-    if instance == FAMILY_INSTANCE {
-        return run_family(&mut lookup, plan, started).await;
+    let members = run_by(&instance);
+    if !members.is_empty() {
+        return run_family(&instance, members, &mut lookup, plan, started).await;
     }
     let lane = Lane::parse(&instance)?;
     if lane.contract()?.land.is_some() {
@@ -153,6 +150,15 @@ fn finish(line: &str, plan: bool, mut summary: serde_json::Value) -> anyhow::Res
     Ok(())
 }
 
+/// The lanes the one run of `LANE` `instance` loads (a dataset folder whose `run` names their tables): one job holds its
+/// pool slot once for them all, not once per lane. None for a lane of its own.
+fn run_by(instance: &str) -> Vec<Lane> {
+    let lanes = Lane::all().into_iter();
+    lanes
+        .filter(|lane| lane.run_by() == Some(instance))
+        .collect()
+}
+
 /// The family lanes of `selected` (comma-separated tables), all of them when nothing is selected.
 fn selected_members(lanes: Vec<Lane>, selected: Option<&str>) -> Vec<Lane> {
     let Some(selected) = selected.filter(|text| !text.trim().is_empty()) else {
@@ -169,18 +175,17 @@ fn selected_members(lanes: Vec<Lane>, selected: Option<&str>) -> Vec<Lane> {
 /// release the table holds ends in seconds; the first that would start too late into the run ends
 /// it, and the next run starts there. The run's line is `changed` when any lane changed.
 async fn run_family(
+    instance: &str,
+    members: Vec<Lane>,
     lookup: &mut impl FnMut(&str) -> Option<String>,
     plan: bool,
     started: chrono::DateTime<chrono::Utc>,
 ) -> anyhow::Result<()> {
-    let lanes = selected_members(
-        Lane::all()
-            .into_iter()
-            .filter(|lane| matches!(lane, Lane::Family(_)))
-            .collect::<Vec<_>>(),
-        lookup(SELECTED_TABLES_ENV).as_deref(),
+    let lanes = selected_members(members, lookup(SELECTED_TABLES_ENV).as_deref());
+    ensure!(
+        !lanes.is_empty(),
+        "{instance} loads none of the tables it is asked for"
     );
-    ensure!(!lanes.is_empty(), "the HUB lane family has no lanes");
     let mut changed = Vec::new();
     let mut finished = Vec::new();
     let mut left_out = std::collections::BTreeMap::new();
@@ -216,7 +221,7 @@ async fn run_family(
         "changed"
     };
     let line = format!(
-        "silver-refresh-outcome lane={FAMILY_INSTANCE} outcome={outcome} reason=family changed_lanes={} resumes={}",
+        "silver-refresh-outcome lane={instance} outcome={outcome} reason=family changed_lanes={} resumes={}",
         if changed.is_empty() { "-".to_owned() } else { changed.join(",") },
         resumes.unwrap_or("-")
     );

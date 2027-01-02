@@ -1,0 +1,34 @@
+# 번호 하나에 줄이 여럿이라, 그 번호와 지번의 줄을 한 묶음으로 센다.
+title: 건축인허가 오수정화시설
+row: 허가된 오수정화시설 하나. 형식과 용량을 인용과 루베로 말한다
+absent:
+  - {what: 허가의 날짜와 용도와 면적, table: silver.building_permit_basis_outline}
+  - {what: 다 지은 건물의 시설, table: silver.building_register_sewage_facility}
+covers: {since: "2000년부터 온전하고, 가장 이른 허가는 1984년", file: whole, every: 달마다}
+key: [mgm_pmsrgst_pk, sigungu_cd, bjdong_cd, san_gubun, bonbeon, bubeon]
+stamps: hub_release
+reads:
+  file:
+    bronze: hubgokr__building_permit_sewage_facility
+    delimited: "|"
+    member: mart_kcy_09.txt
+columns:
+  mgm_pmsrgst_pk: {from: 0, meaning: 관리허가대장PK}
+  sigungu_cd: {from: 2, meaning: 시군구코드}
+  bjdong_cd: {from: 3, meaning: 법정동코드}
+  san_gubun: {from: 4, meaning: "HUB 대지구분코드(0 대지, 1 산). PNU 의 대지구분이 아니다"}
+  bonbeon: {from: 5, meaning: 번}
+  bubeon: {from: 6, meaning: 지}
+  repr_yn: {from: 10, meaning: 대표여부}
+  wclf_mode_cd: {from: 11, meaning: 오수정화시설형식코드, codes: wclf_mode_cd_nm}
+  wclf_mode_cd_nm: {from: 12, meaning: 오수정화시설형식코드명}
+  main_dong_gb_cd: {from: 13, meaning: 주동구분코드, codes: main_dong_gb_cd_nm}
+  main_dong_gb_cd_nm: {from: 14, meaning: 주동구분코드명}
+  capa_psper: {from: 15, meaning: 용량(인용), unit: 인용}
+  capa_lube: {from: 16, meaning: 용량(루베), unit: ㎥}
+unused:
+  1: 대지위치
+  7: 특수지명
+  8: 블록
+  9: 로트
+  17: 생성일자

@@ -34,12 +34,6 @@
         "*-source-objects.json": {
           "unused": "What a source's file holds at the indexes its table does not have: read by the check that every index is said (every_column_is_said)."
         },
-        "hub-lane-family-*.json": {
-          "defaults.job": "What the lane's job is given (its time, its memory), for the declared definitions.",
-          "lanes.*.first_run": "How long the first load was expected to take, for the declared definitions.",
-          "lanes.*.title": "What the source calls the file.",
-          "lanes.*.unused": "As a source contract's `unused`."
-        },
         "silver-refresh-source": {
           "source": "Where the source's files lie in Bronze: `silver_refresh` names the same source.",
           "dataset_series": "What the provider calls the files, for readers.",

@@ -115,17 +115,11 @@ def collection_classes(graph: dict, endpoints: list[dict]) -> dict[str, str]:
     return classes
 
 
-def family_files(root: Path) -> list[Path]:
-    """The HUB family files: each entry is a lane whose export the publisher resolves."""
-    return sorted((root / FOUNDATION / "contracts/lakehouse").glob("hub-lane-family-*.v1.json"))
-
-
 def reconcile_inputs(root: Path) -> set[Path]:
     """Every file reconcile reads, relative to root: a self-test copies exactly these into its tree."""
     graph = load_json(root / GRAPH)
     paths = {GRAPH, ENDPOINTS, CONTRACTS, FOLDERS, FOUNDATION / "services/foundation-outbox-publisher/src/main.rs"}
     paths.update(p.relative_to(root) for p in (root / FOUNDATION / "migrations").glob("*.sql"))
-    paths.update(p.relative_to(root) for p in family_files(root))
     paths.update(Path(step) for e in graph["edges"] for step in e.get("via", []) if (root / step).is_file())
     return paths
 
@@ -257,14 +251,11 @@ def reconcile(root: Path, graph: dict | None = None) -> dict[str, int]:
     main = (root / FOUNDATION / "services/foundation-outbox-publisher/src/main.rs").read_text(encoding="utf-8")
     # The publisher's commands are named once, on its clap `Command` variants.
     commands = set(re.findall(r'#\[command\(name = "([^"\n]+)"\)\]', main))
-    # A HUB family lane's export is no literal there: the publisher's command line takes the names from
-    # the family file entries (command_line::HubFamilyExport).
-    for family in family_files(root):
-        lanes = json.loads(family.read_text(encoding="utf-8"))["lanes"]
-        commands |= {f"export-{lane}-silver-handoff" for lane in lanes}
-    # Nor is the export of a lane its dataset's folder declares: the folders say it (command_line::FolderExport).
+    # The export of a table its dataset's folder declares is no literal there: the folders say it
+    # (command_line::FolderExport).
     folders = load_json(root / FOLDERS)["folders"]
-    commands |= {folder["lane"]["export"] for folder in folders.values() if "export" in folder.get("lane", {})}
+    runs = [folder.get("run_by") or folder.get("lane", {}) for folder in folders.values()]
+    commands |= {each["export"] for each in runs if "export" in each}
     bindings = []
     for node in nodes:
         kind = node["type"]

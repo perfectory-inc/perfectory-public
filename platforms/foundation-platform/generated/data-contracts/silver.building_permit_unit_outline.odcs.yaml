@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "draft"
 domain: "foundation-platform"
 description:
-  purpose: "건축인허가 호별개요: 원문 21칸을 제공자 키(mgmt_key)마다 바뀐 행만 쌓는다. 이름 붙인 칸 16개는 OpenAPI 항목명 그대로다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다."
+  purpose: "허가된 건물의 호 하나. 호의 번호와 이름, 층과 평형을 말한다"
 team:
   name: "foundation-platform"
 servers:

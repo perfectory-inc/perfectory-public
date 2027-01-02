@@ -1,10 +1,9 @@
 //! The lanes a Silver refresh knows, and what each lane's contract says about running it.
 //!
-//! The list of lanes is the hand lanes' contract files, the dataset folders and the HUB family files: a hand lane is a
-//! contract named in `HAND_FILES` (its export's environment is code) or the one a folder makes; a family lane is an entry of
-//! a family file, with nothing in code. Everything else a lane runs with (its Silver table, the Bronze sources that make one release, the export
-//! command, the columns its compare reads) is the `silver_refresh` block of the lane's source
-//! contract, compiled in from the same release. A VWorld land lane's block
+//! The list of lanes is the hand lanes' contract files (`HAND_FILES`) and the dataset folders, which also say which of them
+//! one run loads together. Everything else a lane runs with (its Silver table, the Bronze sources that make one release, the
+//! export command, the columns its compare reads) is the `silver_refresh` block of the lane's source contract, compiled in
+//! from the same release. A VWorld land lane's block
 //! also holds the rule that reads its region and vintage from a ZIP member name and how many
 //! regions make a release (step 3, `land.rs`).
 use std::collections::BTreeMap;
@@ -36,41 +35,44 @@ const HAND_FILES: &[(&str, &str)] = &[
     ),
 ];
 
-/// One Silver table the refresh keeps current from its Bronze sources: hub.go.kr registers and
-/// VWorld land datasets.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(in crate::remote_lakehouse_job) enum Lane {
-    /// A HUB family lane: one entry of a family file.
-    Family(FamilyLane),
-    /// A hand lane: one of `HAND_FILES`, or a folder's.
-    Hand(HandLane),
+/// A lane of the refresh: a hand lane's contract, or a dataset folder's.
+#[derive(Clone, Copy, Debug)]
+pub(in crate::remote_lakehouse_job) struct Lane {
+    id: &'static str,
+    table: &'static str,
+    /// The `LANE` whose run loads it with others; none where it is one itself.
+    run_by: Option<&'static str>,
+    file: &'static str,
+    text: &'static str,
 }
 
+impl PartialEq for Lane {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id
+    }
+}
+
+impl Eq for Lane {}
+
 impl Lane {
-    /// Every lane: the hand lanes, then the family's.
+    /// Every lane, in the order of `HAND_FILES` and then of the folders' places.
     pub(in crate::remote_lakehouse_job) fn all() -> Vec<Self> {
-        hand_lanes()
-            .iter()
-            .map(|lane| Self::Hand(*lane))
-            .chain(
-                lakehouse_domain::hub_family_lanes()
-                    .iter()
-                    .map(|lane| Self::Family(FamilyLane(lane))),
-            )
-            .collect()
+        lanes().to_vec()
     }
 
     /// The lane's name in `LANE` (the AWS lane passes it): hyphens, the spelling its contract and
     /// evidence use.
     pub(in crate::remote_lakehouse_job) const fn id(self) -> &'static str {
-        match self {
-            Self::Family(lane) => lane.0.id,
-            Self::Hand(lane) => lane.id,
-        }
+        self.id
+    }
+
+    /// The `LANE` whose run loads it with others, if it is no lane of the platform itself.
+    pub(in crate::remote_lakehouse_job) const fn run_by(self) -> Option<&'static str> {
+        self.run_by
     }
 
     pub(in crate::remote_lakehouse_job) fn parse(raw: &str) -> anyhow::Result<Self> {
-        if let Some(error) = hand_lane_error() {
+        if let Some(error) = lane_error() {
             bail!("{error}");
         }
         let all = Self::all();
@@ -88,22 +90,15 @@ impl Lane {
             })
     }
 
-    /// The Silver table this lane writes, the one its contract must name: a family lane's is its
-    /// entry's, a hand lane's is its contract's.
+    /// The Silver table this lane writes, the one its contract names.
     pub(in crate::remote_lakehouse_job) fn table(self) -> String {
-        match self {
-            Self::Family(lane) => lane.0.table.table_name.to_string(),
-            Self::Hand(lane) => lane.table.to_owned(),
-        }
+        self.table.to_owned()
     }
 
     pub(in crate::remote_lakehouse_job) const fn contract_source(
         self,
     ) -> (&'static str, &'static str) {
-        match self {
-            Self::Family(lane) => (lane.0.family_file, lane.0.source_document),
-            Self::Hand(lane) => (lane.file, lane.text),
-        }
+        (self.file, self.text)
     }
 
     /// The lane `id` names, for tests that pick one.
@@ -120,47 +115,18 @@ impl Lane {
     }
 }
 
-/// A family lane, compared by its id: the family is derived once, so one id is one lane.
-#[derive(Clone, Copy, Debug)]
-pub(in crate::remote_lakehouse_job) struct FamilyLane(&'static lakehouse_domain::HubFamilyLane);
-
-impl PartialEq for FamilyLane {
-    fn eq(&self, other: &Self) -> bool {
-        self.0.id == other.0.id
-    }
+/// The lanes, read once from their compiled-in contracts; empty when a contract names no
+/// lane (`lane_error` says why, `Lane::parse` reports it and the contract tests refuse it).
+fn lanes() -> &'static [Lane] {
+    derived_lanes().as_ref().map_or(&[], Vec::as_slice)
 }
 
-impl Eq for FamilyLane {}
-
-/// A hand lane: its contract and the two values the lane list reads from it.
-#[derive(Clone, Copy, Debug)]
-pub(in crate::remote_lakehouse_job) struct HandLane {
-    id: &'static str,
-    table: &'static str,
-    file: &'static str,
-    text: &'static str,
+/// Why the lanes could not be read from their contracts, or `None`.
+pub(in crate::remote_lakehouse_job) fn lane_error() -> Option<&'static str> {
+    derived_lanes().as_ref().err().map(String::as_str)
 }
 
-impl PartialEq for HandLane {
-    fn eq(&self, other: &Self) -> bool {
-        self.id == other.id
-    }
-}
-
-impl Eq for HandLane {}
-
-/// The hand lanes, read once from their compiled-in contracts; empty when a contract names no
-/// lane (`hand_lane_error` says why, `Lane::parse` reports it and the contract tests refuse it).
-fn hand_lanes() -> &'static [HandLane] {
-    derived_hand_lanes().as_ref().map_or(&[], Vec::as_slice)
-}
-
-/// Why the hand lanes could not be read from their contracts, or `None`.
-pub(in crate::remote_lakehouse_job) fn hand_lane_error() -> Option<&'static str> {
-    derived_hand_lanes().as_ref().err().map(String::as_str)
-}
-
-fn derived_hand_lanes() -> &'static Result<Vec<HandLane>, String> {
+fn derived_lanes() -> &'static Result<Vec<Lane>, String> {
     #[derive(Deserialize)]
     struct Named<'a> {
         #[serde(borrow)]
@@ -171,26 +137,31 @@ fn derived_hand_lanes() -> &'static Result<Vec<HandLane>, String> {
         lane: &'a str,
         table: &'a str,
     }
-    static LANES: std::sync::OnceLock<Result<Vec<HandLane>, String>> = std::sync::OnceLock::new();
+    static LANES: std::sync::OnceLock<Result<Vec<Lane>, String>> = std::sync::OnceLock::new();
     LANES.get_or_init(|| {
-        let of_folders = lakehouse_domain::FOLDER_LANES
-            .iter()
-            .map(|lane| (lane.table.table_name.as_str(), lane.source_document));
+        let of_folders = lakehouse_domain::FOLDER_LANES.iter().map(|lane| {
+            (
+                lane.table.table_name.as_str(),
+                lane.source_document,
+                lane.run_by,
+            )
+        });
         let of_exports = lakehouse_domain::FOLDER_REFRESHES
             .iter()
-            .map(|lane| (lane.table, lane.source_document));
+            .map(|lane| (lane.table, lane.source_document, None));
         HAND_FILES
             .iter()
-            .copied()
+            .map(|(file, text)| (*file, *text, None))
             .chain(of_folders)
             .chain(of_exports)
-            .map(|(file, text)| {
+            .map(|(file, text, run_by)| {
                 let named: Named<'static> = serde_json::from_str(text).map_err(|error| {
                     format!("{file} names no silver_refresh lane and table: {error}")
                 })?;
-                Ok(HandLane {
+                Ok(Lane {
                     id: named.silver_refresh.lane,
                     table: named.silver_refresh.table,
+                    run_by,
                     file,
                     text,
                 })
@@ -222,11 +193,6 @@ pub(in crate::remote_lakehouse_job) enum ExportKind {
 
 impl ExportKind {
     fn parse(command: &str) -> anyhow::Result<Self> {
-        if let Some(lane) = lakehouse_domain::hub_family_lane_by_export(command) {
-            return Ok(Self::HubParts {
-                env_prefix: lane.env_prefix,
-            });
-        }
         // A file with a header is a land file, and its export is found below.
         let folder = lakehouse_domain::folder_lane_by_export(command);
         if let Some(lane) = folder.filter(|lane| lane.header.is_empty()) {
@@ -290,7 +256,7 @@ struct Document {
 struct Block {
     #[serde(rename = "$comment", default)]
     _comment: Option<String>,
-    /// A hand lane's id (`hand_lanes` reads it); a family lane's document has none.
+    /// The lane's id (`lanes` reads it).
     #[serde(default)]
     lane: Option<String>,
     table: String,

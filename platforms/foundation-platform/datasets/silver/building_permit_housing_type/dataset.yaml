@@ -1,0 +1,31 @@
+# 번호 하나에 줄이 여럿이라, 그 번호와 지번의 줄을 한 묶음으로 센다.
+title: 건축인허가 주택유형
+row: 허가가 지을 주택의 유형 하나와 그 세대수와 면적
+absent:
+  - {what: 허가의 날짜와 용도와 면적, table: silver.building_permit_basis_outline}
+covers: {since: "2000년부터 온전하고, 가장 이른 허가는 1984년", file: whole, every: 달마다}
+key: [mgm_pmsrgst_pk, sigungu_cd, bjdong_cd, san_gubun, bonbeon, bubeon]
+stamps: hub_release
+reads:
+  file:
+    bronze: hubgokr__building_permit_housing_type
+    delimited: "|"
+    member: mart_kcy_17.txt
+columns:
+  mgm_pmsrgst_pk: {from: 0, meaning: 관리허가대장PK}
+  sigungu_cd: {from: 3, meaning: 시군구코드}
+  bjdong_cd: {from: 4, meaning: 법정동코드}
+  san_gubun: {from: 5, meaning: "HUB 대지구분코드(0 대지, 1 산). PNU 의 대지구분이 아니다"}
+  bonbeon: {from: 6, meaning: 번}
+  bubeon: {from: 7, meaning: 지}
+  hstp_gb_cd: {from: 11, meaning: 주택유형구분코드, codes: hstp_gb_cd_nm}
+  hstp_gb_cd_nm: {from: 12, meaning: 주택유형구분코드명}
+  sil_ho_hhld_area: {from: 13, meaning: 실호세대수면적, unit: ㎡}
+  sil_ho_hhld_cnt: {from: 14, meaning: 실호세대수, unit: 세대}
+unused:
+  1: 대지위치
+  2: 건물명(개인 이름이 들어 있을 수 있다)
+  8: 특수지명
+  9: 블록
+  10: 로트
+  15: 생성일자

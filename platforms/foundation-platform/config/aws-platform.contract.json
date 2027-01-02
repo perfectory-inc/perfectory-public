@@ -1917,21 +1917,6 @@
           "DUCKDB_ROOT"
         ]
       },
-      "silver_refresh_hub_lane_family": {
-        "selects_tables": true,
-        "role": "silver-hub-lane-family",
-        "command": "run-silver-refresh",
-        "size": "xlarge",
-        "handover": "none",
-        "state": "table",
-        "secrets": [],
-        "environment": {
-          "LANE": "hub-lane-family"
-        },
-        "work_dirs": [
-          "DUCKDB_ROOT"
-        ]
-      },
       "silver_refresh_land_use_zone_area": {
         "role": "silver-land-use-zone-area",
         "command": "run-silver-refresh",

@@ -1,0 +1,35 @@
+# 번호 하나에 줄이 여럿이라, 그 번호와 지번의 줄을 한 묶음으로 센다.
+title: 건축인허가 지역지구구역
+row: 허가의 필지가 든 지역·지구·구역 하나. 대표인지와 그 이름을 말한다
+absent:
+  - {what: 허가의 날짜와 용도와 면적, table: silver.building_permit_basis_outline}
+  - {what: 필지가 지금 든 용도지역, table: silver.land_use_plan}
+covers: {since: "2000년부터 온전하고, 가장 이른 허가는 1984년", file: whole, every: 달마다}
+key: [mgm_pmsrgst_pk, sigungu_cd, bjdong_cd, san_gubun, bonbeon, bubeon]
+stamps: hub_release
+reads:
+  file:
+    bronze: hubgokr__building_permit_district_zone
+    delimited: "|"
+    member: mart_kcy_14.txt
+columns:
+  mgm_pmsrgst_pk: {from: 0, meaning: 관리허가대장PK}
+  sigungu_cd: {from: 2, meaning: 시군구코드}
+  bjdong_cd: {from: 3, meaning: 법정동코드}
+  san_gubun: {from: 4, meaning: "HUB 대지구분코드(0 대지, 1 산). PNU 의 대지구분이 아니다"}
+  bonbeon: {from: 5, meaning: 번}
+  bubeon: {from: 6, meaning: 지}
+  jijigu_gb_cd: {from: 10, meaning: 지역지구구역구분코드, codes: jijigu_gb_cd_nm}
+  jijigu_gb_cd_nm: {from: 11, meaning: 지역지구구역구분코드명}
+  jijigu_cd: {from: 12, meaning: 지역지구구역코드, codes: jijigu_cd_nm}
+  jijigu_cd_nm: {from: 13, meaning: 지역지구구역코드명}
+  repr_yn: {from: 14, meaning: 대표여부}
+  main_dong_gb_cd: {from: 15, meaning: 주동구분코드, codes: main_dong_gb_cd_nm}
+  main_dong_gb_cd_nm: {from: 16, meaning: 주동구분코드명}
+  jijigu_nm: {from: 17, meaning: 지역지구구역명}
+unused:
+  1: 대지위치
+  7: 특수지명
+  8: 블록
+  9: 로트
+  18: 생성일자

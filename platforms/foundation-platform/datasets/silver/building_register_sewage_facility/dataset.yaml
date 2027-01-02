@@ -1,0 +1,46 @@
+# 줄에 시설의 번호가 없어, 글자까지 같은 줄이 한 시설을 거듭 적은 것인지 시설 여럿인지 가를 수 없다: 원천대로 모두 둔다.
+# `range` 는 칸이 뜻으로 가질 수 있는 값이다. 벗어난 값은 읽는 쪽에만 비워 주고, 표에는 적힌 그대로 있다.
+title: 건축물대장 오수정화시설
+row: 대장에 적힌 오수정화시설 하나. 형식과 용량을 인용과 루베로 말한다
+absent:
+  - {what: 바뀌기 전의 값}
+  - {what: 건물의 용도와 면적, table: silver.building_register_title}
+covers: {since: 2026년 3월 치, file: day, every: 달마다}
+key: [mgm_bldrgst_pk, sigungu_cd, bjdong_cd, san_gubun, bonbeon, bubeon]
+stamps: hub_release
+reads:
+  file:
+    bronze: hubgokr__building_register_sewage_facility
+    delimited: "|"
+    member: mart_djy_07.txt
+columns:
+  mgm_bldrgst_pk: {from: 0, meaning: 관리건축물대장PK}
+  regstr_kind_cd: {from: 3, meaning: 대장종류코드, codes: regstr_kind_cd_nm}
+  regstr_kind_cd_nm: {from: 4, meaning: 대장종류코드명}
+  sigungu_cd: {from: 8, meaning: 시군구코드}
+  bjdong_cd: {from: 9, meaning: 법정동코드}
+  san_gubun: {from: 10, meaning: "HUB 대지구분코드(0 대지, 1 산). PNU 의 대지구분이 아니다"}
+  bonbeon: {from: 11, meaning: 번}
+  bubeon: {from: 12, meaning: 지}
+  mode_cd: {from: 21, meaning: 형식코드, codes: mode_cd_nm}
+  mode_cd_nm: {from: 22, meaning: 형식코드명}
+  etc_mode: {from: 23, meaning: 기타형식; 재질(F.R.P·콘크리트)이 적힌 행이 많다}
+  unit_gb_cd: {from: 24, meaning: 단위구분코드, codes: unit_gb_cd_nm}
+  unit_gb_cd_nm: {from: 25, meaning: "단위구분코드명; 루베라고 적힌 6,876 행 가운데 6,511 행은 숫자가 용량(인용) 칸에 있다", unit: 인용}
+  capa_psper: {from: 26, meaning: 용량(인용); 값이 없으면 0, unit: 인용, range: [0, null]}
+  capa_lube: {from: 27, meaning: "용량(루베), 곧 ㎥; 값이 없으면 0. 하루 양이라는 말은 원천에 없다", unit: ㎥, range: [0, null]}
+unused:
+  1: 대장구분코드
+  2: 대장구분코드명
+  5: 대지위치
+  6: 도로명대지위치
+  7: 건물명(개인 이름이 들어 있을 수 있다)
+  13: 특수지명
+  14: 블록
+  15: 로트
+  16: 새주소도로코드
+  17: 새주소법정동코드
+  18: 새주소지상지하코드
+  19: 새주소본번
+  20: 새주소부번
+  28: 생성일자

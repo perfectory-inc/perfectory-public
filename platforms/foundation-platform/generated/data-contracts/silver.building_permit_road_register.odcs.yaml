@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "draft"
 domain: "foundation-platform"
 description:
-  purpose: "건축인허가 도로명대장: 원문 24칸을 제공자 번호와 지번마다 바뀐 묶음만 쌓는다. 이름 붙인 칸 19개는 OpenAPI 항목명 그대로다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다."
+  purpose: "허가하며 지정한 도로 하나. 지정하고 바꾸고 폐지한 날과 길이·너비·면적의 합계를 말한다"
 team:
   name: "foundation-platform"
 servers:

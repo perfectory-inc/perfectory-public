@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "draft"
 domain: "foundation-platform"
 description:
-  purpose: "주택인허가 부설주차장: 원문 15칸을 제공자 번호와 지번마다 바뀐 묶음만 쌓는다. 이름 붙인 칸 10개는 OpenAPI 항목명 그대로다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다."
+  purpose: "승인이 부설주차장으로 확보한 지번 하나와 그 지목"
 team:
   name: "foundation-platform"
 servers:

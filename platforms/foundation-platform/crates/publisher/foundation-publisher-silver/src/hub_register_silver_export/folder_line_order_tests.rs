@@ -1,10 +1,21 @@
+use lakehouse_domain::FolderLane;
+
 use super::*;
 
-/// Every dataset folder's lane of a building HUB file, a new one too: its lines name four rows twice by the same key.
 #[test]
 fn what_a_folder_s_lane_makes_hangs_on_no_order_of_the_lines() -> anyhow::Result<()> {
+    hangs_on_no_order_of_the_lines(|lane| lane.run_by.is_none())
+}
+
+#[test]
+fn what_a_run_of_several_makes_hangs_on_no_order_of_the_lines() -> anyhow::Result<()> {
+    hangs_on_no_order_of_the_lines(|lane| lane.run_by.is_some())
+}
+
+/// Every such dataset folder's lane of a building HUB file, a new one too: its lines name four rows twice by the same key.
+fn hangs_on_no_order_of_the_lines(such: fn(&FolderLane) -> bool) -> anyhow::Result<()> {
     let of_hub = lakehouse_domain::FOLDER_LANES.iter();
-    for lane in of_hub.filter(|lane| lane.header.is_empty()) {
+    for lane in of_hub.filter(|lane| lane.header.is_empty() && such(lane)) {
         let layout = || crate::hub_family_silver_export::folder_layout(lane);
         let read = layout()?;
         let at: BTreeMap<usize, &str> = read

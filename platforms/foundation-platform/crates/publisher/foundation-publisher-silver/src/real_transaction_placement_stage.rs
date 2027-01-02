@@ -48,13 +48,12 @@ pub const LAND_HISTORY_SOURCE: lakehouse_domain::TableName =
 /// The building registers' 부속지번: a register's site is its main parcel and these.
 pub const SUB_PARCEL_SOURCE: lakehouse_domain::TableName =
     lakehouse_domain::SILVER_BUILDING_REGISTER_SUB_PARCEL.table_name;
-/// The HUB family lane whose table is the 주택인허가 행위개요: each housing project's 단지명 and
+/// The dataset folder's lane whose table is the 주택인허가 행위개요: each housing project's 단지명 and
 /// 대표지번, which an apartment deal no parcel takes is linked to (`complex.sql`).
 const PERMIT_LANE: &str = "housing-permit-act-outline";
 
-/// The 주택인허가 행위개요 table, [`PERMIT_LANE`]'s. When the family files cannot be read it is the
-/// lane id, a name nothing pins, so the read fails rather than skips (the contract tests refuse the
-/// files first).
+/// The 주택인허가 행위개요 table, [`PERMIT_LANE`]'s. Were there no such lane it is the lane id, a name nothing
+/// pins, so the read fails rather than skips.
 #[must_use]
 pub fn permit_source() -> &'static str {
     lakehouse_domain::hub_family_lane_by_id(PERMIT_LANE)

@@ -1,0 +1,40 @@
+# 번호 하나에 줄이 여럿이라, 그 번호와 지번의 줄을 한 묶음으로 센다.
+title: 주택인허가 부대시설
+row: "주택단지의 부대시설 하나. 종류와 단지 안팎에 놓인 현황, 바꾸기 전의 것을 말한다"
+absent:
+  - {what: 승인의 날짜와 용도와 세대수, table: silver.housing_permit_basis_outline}
+  - {what: 복리시설과 분양시설, table: silver.housing_permit_welfare_sale_facility}
+covers: {since: 가장 이른 승인은 재지 않았다, file: whole, every: 달마다}
+key: [mgm_hsrgst_pk, sigungu_cd, bjdong_cd, san_gubun, bonbeon, bubeon]
+stamps: hub_release
+reads:
+  file:
+    bronze: hubgokr__housing_permit_ancillary_facility
+    delimited: "|"
+    member: mart_jty_05.txt
+columns:
+  mgm_hsrgst_pk: {from: 0, meaning: 관리주택대장PK}
+  sigungu_cd: {from: 3, meaning: 시군구코드}
+  bjdong_cd: {from: 4, meaning: 법정동코드}
+  san_gubun: {from: 5, meaning: "HUB 대지구분코드(0 대지, 1 산). PNU 의 대지구분이 아니다"}
+  bonbeon: {from: 6, meaning: 번}
+  bubeon: {from: 7, meaning: 지}
+  sbsdfc_kind_cd: {from: 11, meaning: 부대시설종류코드, codes: sbsdfc_kind_cd_nm}
+  sbsdfc_kind_cd_nm: {from: 12, meaning: 부대시설종류코드명}
+  etc_fc_kind: {from: 13, meaning: 기타시설종류}
+  instal_curst: {from: 14, meaning: 설치현황}
+  cmplxin_curst: {from: 15, meaning: 단지내현황}
+  cmplxbynd_curst: {from: 16, meaning: 단지외현황}
+  changbef_instal_curst: {from: 17, meaning: 변경전설치현황}
+  changbef_cmplxin_curst: {from: 18, meaning: 변경전단지내현황}
+  changbef_cmplxbynd_curst: {from: 19, meaning: 변경전단지외현황}
+  bef_sbsd_kind_cd: {from: 20, meaning: 전부대종류코드, codes: bef_sbsd_kind_cd_nm}
+  bef_sbsd_kind_cd_nm: {from: 21, meaning: 전부대종류코드명}
+  bef_etc_fc_kind: {from: 22, meaning: 전기타시설종류}
+unused:
+  1: 대지위치
+  2: 건물명(개인 이름이 들어 있을 수 있다)
+  8: 특수지명
+  9: 블록
+  10: 로트
+  23: 생성일자

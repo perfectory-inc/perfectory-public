@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "draft"
 domain: "foundation-platform"
 description:
-  purpose: "건축인허가 호별전유공용면적: 원문 26칸을 제공자 키(mgmt_key)마다 바뀐 행만 쌓는다. 이름 붙인 칸 21개는 OpenAPI 항목명 그대로다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다."
+  purpose: "허가된 호 하나의 전유부분이나 공용부분 하나. 호나 동이 혼자 쓰는 몫인지 함께 쓰는 몫인지, 어느 층이고 구조와 주용도와 면적이 무엇인지를 말한다"
 team:
   name: "foundation-platform"
 servers:

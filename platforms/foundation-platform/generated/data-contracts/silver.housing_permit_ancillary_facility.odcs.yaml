@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "draft"
 domain: "foundation-platform"
 description:
-  purpose: "주택인허가 부대시설: 원문 24칸을 제공자 번호와 지번마다 바뀐 묶음만 쌓는다. 이름 붙인 칸 18개는 OpenAPI 항목명 그대로다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다."
+  purpose: "주택단지의 부대시설 하나. 종류와 단지 안팎에 놓인 현황, 바꾸기 전의 것을 말한다"
 team:
   name: "foundation-platform"
 servers:

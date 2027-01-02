@@ -29,6 +29,7 @@ import sys
 import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
+GENERATOR = "scripts/catalog/declared_definitions.py"
 SCHEMA = "scripts/catalog/definition.v1.schema.json"
 DEFINITION = "foundation-platform.definition.v1"
 PLATFORM_FILE = "platform.definition.json"
@@ -43,8 +44,6 @@ ENDPOINTS = "platforms/foundation-platform/contracts/public-source-endpoint-cata
 EXAMPLE = "platforms/foundation-platform/docs/catalog/pipeline-graph.v1.example.json"
 # The definitions that are not a dataset (repo overhaul v3): the platform file and every job group, in one flat folder.
 JOB_DEFINITIONS = "platforms/foundation-platform/jobs"
-# Where those were at older commits (`show` reads them): one flat folder, then the platform's own folder beside it.
-OLD_DEFINITIONS = ("platforms/foundation-platform/definitions", "platforms/foundation-platform/platform/definitions")
 # A dataset is a folder (repo overhaul v3): its definition is the folder's dataset.definition.json, its group the
 # file's `group`.
 DATASETS = "platforms/foundation-platform/datasets"
@@ -97,14 +96,12 @@ SIDO_LANES_CONSOLE = "consoles/dawneer/web/src/lib/sido-lanes.json"
 # publisher refuses any other table at its table loads and DuckDB relations (lakehouse-infrastructure AllowedTables).
 JOB_TABLES = "platforms/foundation-platform/orchestration/job-tables.v1.json"
 JOB_TABLES_SCHEMA = "foundation-platform.job_tables.v1"
-# HUB family files: each entry is a Silver refresh lane whose definition is derived
-# here, as its table and source contracts are in Rust (lakehouse-domain `hub_lane_family`).
-FAMILY_CONTRACTS = "platforms/foundation-platform/contracts/lakehouse"
-FAMILY_GLOB = "hub-lane-family-*.v1.json"
+# The contracts of the tables and of the hand lanes' sources.
+LAKEHOUSE_CONTRACTS = "platforms/foundation-platform/contracts/lakehouse"
 # The R2 prefixes of every AWS lane (SSOT item 35), which tofu and the Dagster code location read: a lane states its own,
 # but a Silver refresh lane states none. Its are its source contract's, as the publisher compiles them in: the Bronze
 # sources of its release (`silver_refresh.roles`, else `source`) and the work/ prefix it hands its export through
-# (`handoff_prefix`), in the hand lane's contract whose `silver_refresh.lane` is its LANE, or every family entry's.
+# (`handoff_prefix`), in the hand lane's contract whose `silver_refresh.lane` is its LANE, or as the dataset folders say.
 COLLECT_PREFIXES = "platforms/foundation-platform/config/collect-lane-prefixes.v1.json"
 # The log groups the platform's read-only reader reads (contract reader; infra/aws check.tf, prod-check logs-query):
 # the log group of every service the AWS contract's reader.reads names and the Lakekeeper catalog's; a service that
@@ -125,7 +122,6 @@ SECTION_SURFACES = {"slow": "parcel-document", "daily": "parcel-daily-document",
 SECTION_DOOR = ("gold-place-id-registry", "gold-place-number", "silver-legal-dong-code-current")
 SECTION_DOOR_VIA = "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_door.rs"
 SILVER_REFRESH = "run-silver-refresh"
-FAMILY_LANE = "hub-lane-family"
 
 # Every slot: the artifact, the path of the item collection in it, its shape (a list of objects
 # keyed by `key`, or an object keyed by name) and the definition section that holds its items.
@@ -944,6 +940,7 @@ LAND_LOAD_VIA = ("platforms/foundation-platform/crates/publisher/foundation-publ
                  "silver_refresh/land.rs")
 
 
+CROSSWALK_VIA = "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/sigungu_crosswalk.rs"
 # What a built table's SQL reads the place of a number through (folder["lane"]["reads"]).
 PLACE_DOOR_VIA = "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_door.rs"
 
@@ -1052,29 +1049,24 @@ def loaded_definition(place, folder, nodes):
     return definition
 
 
-def folder_definitions(folders, nodes):
-    """group -> the definition of each table a dataset folder's lane makes: the table, its edges and its job."""
-    definitions = {}
-    for place, folder in folders.items():
-        if "lane" not in folder:  # one another's run makes is below
-            continue
-        said, lane = folder["definition"], folder["lane"]
-        if "build" in lane:
-            definitions[lane["job"].replace("_", "-")] = built_definition(place, folder)
-            continue
-        if "command" in said:
-            definition = loaded_definition(place, folder, nodes)
-            definitions[definition["group"]] = definition
-            continue
-        source, pnu = FOLDER_SOURCES[said["stamps"]]
-        node = kebab(folder["table"].replace(".", "-"))
-        via = CROSSWALK_VIA if said["stamps"] == "hub_release" else LAND_LOAD_VIA
-        # A source that puts up its daily changes too has its full files beside them.
-        file = said["reads"].get("full") or said["reads"]["file"]
-        hours = said["run"].get("changes_within_hours")
-        edges = [{
+def refreshed_definition(place, folder, runs):
+    """The table a dataset folder's release files refresh and its edges; `runs` is what its lane, or the run of several that
+    loads it (`run_by`), exports and reads."""
+    said = folder["definition"]
+    source, pnu = FOLDER_SOURCES[said["stamps"]]
+    node = kebab(folder["table"].replace(".", "-"))
+    via = CROSSWALK_VIA if said["stamps"] == "hub_release" else LAND_LOAD_VIA
+    # A source that puts up its daily changes too has its full files beside them.
+    file = said["reads"].get("full") or said["reads"]["file"]
+    return {
+        "definition": DEFINITION,
+        "group": node,
+        "assets": [{"id": node, "type": "silver_table", "title": said["title"], "description": said["row"],
+                    "status": "implemented", "owner": "foundation-platform",
+                    "evidence_refs": [f"{DATASETS}/{place}/{FOLDER_FILE}"], "catalog": CATALOG_LAKEKEEPER}],
+        "dependencies": [{
             "from": source, "to": node, "relation": "feeds", "status": "implemented",
-            "via": [lane["export"], SILVER_REFRESH], "source_slugs": lane["sources"],
+            "via": [runs["export"], SILVER_REFRESH], "source_slugs": runs["sources"],
             "description": f"{said['title']}({file['member']})에서 바뀐 열쇠의 줄만 덧붙인다.",
             # A building file's folder names no pnu: the load composes one of the lot's number, but of a file that names no
             # whole lot, whose reader joins a register's.
@@ -1083,15 +1075,68 @@ def folder_definitions(folders, nodes):
         }, *({
             "from": kebab(table.replace(".", "-")), "to": node, "relation": "feeds", "status": "implemented", "via": [via],
             "description": f"The load reads {table} at its pinned snapshot, to compose a lot's number or to know a whole release.",
-        } for table in lane["reads"])]
-        job = lane["job"]
+        } for table in runs["reads"])],
+    }
+
+
+def run_of_several(place, folder, loaded):
+    """The definition of the one job that loads several tables (a folder that says `run.tables`): `loaded` is each of them as
+    `refreshed_definition` has it, and what feeds one of them starts the run."""
+    job, run = folder["lane"]["job"], folder["definition"]["run"]
+    return {
+        "definition": DEFINITION,
+        "group": job.replace("_", "-"),
+        "aws_jobs": [{
+            "id": job,
+            "dagster_group": "silver",
+            "started_by": "inputs",
+            # Each table's release is a commit of its own, and the next run starts at the table this one did not finish.
+            "commits": "as_it_goes",
+            "description": (
+                f"Silver refresh of the {len(loaded)} tables {DATASETS}/{place}/{FOLDER_FILE} names, one run for all: for each "
+                "table in name order, takes what its source put up since the newest release the table records, compares it "
+                "with the table's current rows, and appends the rows of the keys that changed and a removal marker for each "
+                "key it no longer holds. The table that runs out of the run's time ends the run, and the next run resumes "
+                "there. `unchanged` when no source has a newer release."),
+            "pipeline_graph_edges": [edge_id(edge) for definition in loaded for edge in definition["dependencies"]],
+            "expected_outcome": {
+                "changes_within_hours": run["changes_within_hours"],
+                "basis": "the longest wait of the sources' lists for a newer file, plus the days to collect and load "
+                         f"({place}/{FOLDER_FILE}).",
+            },
+        }],
+    }
+
+
+def folder_definitions(folders, nodes):
+    """group -> the definition of each table a dataset folder's lane makes: the table, its edges and its job."""
+    definitions = {}
+    for place, folder in folders.items():
+        if "run_by" in folder:
+            definition = refreshed_definition(place, folder, folder["run_by"])
+            definitions[definition["group"]] = definition
+            continue
+        if "lane" not in folder:  # one another's run makes is below
+            continue
+        said, lane = folder["definition"], folder["lane"]
+        if "table" not in folder:
+            several = [refreshed_definition(where, each, each["run_by"]) for where, each in folders.items()
+                       if each.get("run_by", {}).get("job") == lane["job"]]
+            definition = run_of_several(place, folder, several)
+            definitions[definition["group"]] = definition
+            continue
+        if "build" in lane:
+            definitions[lane["job"].replace("_", "-")] = built_definition(place, folder)
+            continue
+        if "command" in said:
+            definition = loaded_definition(place, folder, nodes)
+            definitions[definition["group"]] = definition
+            continue
+        job, hours = lane["job"], said["run"].get("changes_within_hours")
+        definition = refreshed_definition(place, folder, lane)
         definitions[job.replace("_", "-")] = {
-            "definition": DEFINITION,
+            **definition,
             "group": job.replace("_", "-"),
-            "assets": [{"id": node, "type": "silver_table", "title": said["title"], "description": said["row"],
-                        "status": "implemented", "owner": "foundation-platform",
-                        "evidence_refs": [f"{DATASETS}/{place}/{FOLDER_FILE}"], "catalog": CATALOG_LAKEKEEPER}],
-            "dependencies": edges,
             "aws_jobs": [{
                 "id": job,
                 "dagster_group": "silver",
@@ -1103,7 +1148,7 @@ def folder_definitions(folders, nodes):
                     "since the newest release the table records, compares it with the table's current rows, and appends "
                     "the rows of the keys that changed and a removal marker for each key it no longer holds. `unchanged` "
                     "when there is no newer release."),
-                "pipeline_graph_edges": [edge_id(edge) for edge in edges],
+                "pipeline_graph_edges": [edge_id(edge) for edge in definition["dependencies"]],
                 "expected_outcome": {"changes_within_hours": hours, **(
                     {"basis": f"the source puts a file up {said['covers']['every']}: the longest wait of its list, plus the "
                               f"days to collect and load ({place}/{FOLDER_FILE})."} if hours else
@@ -1125,9 +1170,8 @@ def folder_definitions(folders, nodes):
 
 
 def read_definitions(root):
-    """The platform file and every group's definition under `root`: the definition files, then one per HUB family
-    lane (`family_definitions`) from the family files of the same tree, one per lane of a dataset folder
-    (`folder_definitions`) and the land document's sections (`section_definitions`)."""
+    """The platform file and every group's definition under `root`: the definition files, then one per table and per run of
+    the dataset folders (`folder_definitions`) and the land document's sections (`section_definitions`)."""
     platform = read_json(root / JOB_DEFINITIONS / PLATFORM_FILE)
     definitions = {}
     for group, path in definition_files(root).items():
@@ -1143,17 +1187,13 @@ def read_definitions(root):
     definitions["parcel-sections"] = section_definitions(folders)
     read = {edge["from"] for definition in definitions.values() for edge in definition.get("dependencies", ())}
     for folder in folders.values():
-        # What another table's run makes beside it is only a contract while nothing reads it.
-        node = kebab(folder["table"].replace(".", "-")) if "with" in folder else None
+        # What another table's run makes beside it, and one of several that one run loads, is only a contract while nothing
+        # reads it.
+        node = kebab(folder["table"].replace(".", "-")) if "with" in folder or "run_by" in folder else None
         if node and node not in read:
             definitions[node]["assets"][0]["status"] = "contract_only"
             for edge in definitions[node]["dependencies"]:
                 edge["status"] = "partial"
-    for group, definition in family_definitions(root / FAMILY_CONTRACTS, read).items():
-        if group in definitions:
-            raise DefinitionError(f"{group}{SUFFIX}: a HUB family lane's definition is derived from its family "
-                                  "file entry; remove the file")
-        definitions[group] = definition
     made = {asset["id"] for definition in definitions.values() for asset in definition.get("assets", ())}
     for place, folder in folders.items():
         for absent in folder["definition"].get("absent", ()):
@@ -1163,132 +1203,10 @@ def read_definitions(root):
 
 
 
-# The tables the 시군구 crosswalk reads besides the change table (sigungu_crosswalk.rs CrosswalkPins): its
-# declared table, whose newest build it composes through, and the code snapshots, whose newest a current build was made
-# from. Every export that composes PNUs through it reads them, so each is an edge of its job.
-CROSSWALK_INPUTS = ("silver-sigungu-crosswalk", "silver-legal-dong-code")
-CROSSWALK_VIA = "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/sigungu_crosswalk.rs"
-
-
-def crosswalk_reads(target, status):
-    """The crosswalk's reads of `target`'s export, as dependencies of the graph."""
-    return [{
-        "from": "silver-sigungu-crosswalk",
-        "to": target,
-        "relation": "feeds",
-        "status": status,
-        "via": [CROSSWALK_VIA],
-        "description": "The export composes each PNU through the newest build of silver.sigungu_crosswalk, read at "
-                       "its head.",
-    }, {
-        "from": "silver-legal-dong-code",
-        "to": target,
-        "relation": "feeds",
-        "status": status,
-        "via": [CROSSWALK_VIA],
-        "description": "The export reads the newest code.go.kr full table to show the crosswalk build was made from "
-                       "it.",
-    }]
-
-def family_definitions(contracts, read=frozenset()):
-    """group -> the definitions the HUB family files make; `read` are the nodes some other definition reads: a lane's
-    table is only a contract while nothing does.
-
-    Each lane is a group of its own: its Silver table (asset) and the edge from the building HUB source
-    (dependency). The family is one more group, `silver-refresh-hub-lane-family`: the one Silver
-    refresh job that runs every lane in one run (the AWS lane `silver_refresh_hub_lane_family`), so the
-    family holds one run, not one per lane. What the lanes share is each file's
-    `defaults.job`, the same in every file.
-    """
-    definitions = {}
-    edges, estimates, shared, files = [], [], None, []
-    for path in sorted(pathlib.Path(contracts).glob(FAMILY_GLOB)):
-        family = read_json(path)
-        if shared is not None and family["defaults"]["job"] != shared:
-            raise DefinitionError(f"{path.name}: defaults.job differs from the other family files; one job runs them all")
-        shared = family["defaults"]["job"]
-        files.append(f"{FAMILY_CONTRACTS}/{path.name}")
-        for lane, entry in sorted(family["lanes"].items()):
-            snake = lane.replace("-", "_")
-            node = kebab(entry.get("table", f"silver.{snake}").replace(".", "-"))
-            edges.append(f"source-building-hub-bulk-to-{node}")
-            edges.append(f"silver-legal-dong-code-change-to-{node}")
-            edges.extend(f"{crosswalk_input}-to-{node}" for crosswalk_input in CROSSWALK_INPUTS)
-            estimates.append(entry["first_run"]["estimate_seconds"])
-            table, carried = (("implemented", "implemented") if node in read else ("contract_only", "partial"))
-            definitions[node] = {
-                "definition": DEFINITION,
-                "group": node,
-                "assets": [{
-                    "id": node,
-                    "type": "silver_table",
-                    "title": entry["title"],
-                    "description": entry["description"],
-                    "status": table,
-                    "owner": "foundation-platform",
-                    "evidence_refs": [f"{FAMILY_CONTRACTS}/{path.name}", family["decision"]],
-                    # B2 of the Basin move: the family's tables and its run on AWS.
-                    "catalog": CATALOG_LAKEKEEPER,
-                }],
-                "dependencies": [{
-                    "from": "source-building-hub-bulk",
-                    "to": node,
-                    "relation": "feeds",
-                    "status": carried,
-                    "via": [
-                        f"export-{lane}-silver-handoff",
-                        "run-silver-refresh",
-                    ],
-                    "source_slugs": [f"hubgokr__{snake}"],
-                    "description": (f"{entry['title']}({entry['inner_file'].removesuffix('.txt')}) "
-                                    f"{entry['column_count']}칸을 바뀐 행만 append-only Silver 로 쌓는다"
-                                    f"(HUB 가족 레인, {path.name})."),
-                    "pnu_resolution": shared["pnu_resolution"],
-                }, {
-                    # A read only its code named until W109f: the export composes each PNU through
-                    # the 시군구 crosswalk of the code change table (sigungu_crosswalk.rs).
-                    "from": "silver-legal-dong-code-change",
-                    "to": node,
-                    "relation": "feeds",
-                    "status": carried,
-                    "via": ["platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/sigungu_crosswalk.rs"],
-                    "description": ("The export composes each PNU through the 시군구 crosswalk of "
-                                    "silver.legal_dong_code_change, proven against its history since the "
-                                    "build."),
-                }, *crosswalk_reads(node, carried)],
-            }
-    if not edges:
-        return definitions
-    definitions["silver-refresh-hub-lane-family"] = {
-        "definition": DEFINITION,
-        "group": "silver-refresh-hub-lane-family",
-        "aws_jobs": [{
-            "id": "silver_refresh_hub_lane_family",
-            "dagster_group": "silver",
-            "started_by": "inputs",
-            # Each lane's release is its own commit and the next run resumes at the lane it did not finish.
-            "commits": "as_it_goes",
-            "description": (
-                f"Silver refresh of the {len(estimates)} HUB family lanes ("
-                f"{', '.join(files)}), one run for all, as the AWS lane of the same id (config/aws-platform.contract.json "
-                "collect.lanes, handover none): for each lane in name order pick the newest "
-                "complete hub.go.kr release in the Bronze ledger and, unless its table already records it or a newer one "
-                "(seconds, nothing written), export it, compare it, in the publisher's DuckDB, with the table's current "
-                "rows and append to main only the changed rows and a removal marker per row it no longer holds. "
-                "The first lane that runs out of the run's time ends the run and the next run resumes it. "
-                "`changed` when any lane changed."),
-            "pipeline_graph_edges": edges,
-            "expected_outcome": dict(shared["expected_outcome"]),
-        }],
-    }
-    return definitions
-
-
 def silver_refresh_sources(root):
     """{Silver refresh LANE: (its Bronze source slugs, its work/ handoff prefixes)}, from the contracts the publisher
-    compiles in (lane.rs: a hand lane's file; lakehouse-domain hub_lane_family: a family entry's source is
-    hubgokr__<id with _> and its handoff work/<that source>)."""
-    contracts = root / FAMILY_CONTRACTS
+    compiles in (lane.rs): a hand lane's file, and what the dataset folders say of each of their tables."""
+    contracts = root / LAKEHOUSE_CONTRACTS
     lanes = {}
     # A moved lane's contract sits in its dataset folder beside the definition.
     owned = [path for path in sorted((root / DATASETS).rglob("*.json")) if path.name != DATASET_FILE]
@@ -1303,16 +1221,20 @@ def silver_refresh_sources(root):
         # A lane that lays the days' changes over a whole edition reads them from a source of their own.
         slugs += [block["changes_source"]] if block.get("changes_source") else []
         lanes[block["lane"]] = (slugs, [document["handoff_prefix"]] if document.get("handoff_prefix") else [])
-    family = [f"hubgokr__{lane.replace('-', '_')}" for path in sorted(contracts.glob(FAMILY_GLOB)) for lane in read_json(path)["lanes"]]
-    lanes[FAMILY_LANE] = (family, [f"work/{slug}" for slug in family])
     document = dataset_folders(root)
     for place, folder in document["folders"].items():
-        if not folder.get("lane", {}).get("refreshes", "export" in folder.get("lane", {})):
+        runs = folder.get("run_by") or folder.get("lane", {})
+        if not runs.get("refreshes", "export" in runs):
             continue
-        lane = document["lanes"][folder["lane"]["job"]]["environment"]["LANE"]
+        lane = document["lanes"][runs["job"]]["environment"]["LANE"]
+        if "run_by" in folder:
+            slugs, handoffs = lanes.setdefault(lane, ([], []))
+            slugs += runs["sources"]
+            handoffs.append(runs["handoff"])
+            continue
         if lane in lanes:
             raise DefinitionError(f"{DATASETS}/{place}: the lane {lane} is a contract's too")
-        lanes[lane] = (folder["lane"]["sources"], [each for each in [folder["lane"]["handoff"]] if each])
+        lanes[lane] = (runs["sources"], [each for each in [runs["handoff"]] if each])
     return lanes
 
 
@@ -1337,7 +1259,7 @@ def aws_contract(root):
         sources = sources if sources is not None else silver_refresh_sources(root)
         name = lane.get("environment", {}).get("LANE")
         if name not in sources:
-            raise DefinitionError(f"{AWS} collect.lanes.{lane_id}: LANE {name} is no Silver refresh lane of {FAMILY_CONTRACTS} "
+            raise DefinitionError(f"{AWS} collect.lanes.{lane_id}: LANE {name} is no Silver refresh lane of {LAKEHOUSE_CONTRACTS} "
                                   f"or {DATASETS}")
         slugs, handoffs = sources[name]
         lane["write_prefixes"] = sorted(f"{prefix}/" for prefix in handoffs)
@@ -1395,11 +1317,11 @@ def write_artifacts(out, files):
 def with_generated(paths):
     """`paths` (a change's files) and, when it changes a definition or the generator, every generated
     artifact: a reader of an artifact is changed by what generates it (the CI selectors ask this). The lakehouse
-    contracts are inputs too: the HUB family files and every Silver refresh source contract (COLLECT_PREFIXES)."""
+    contracts are inputs too: every Silver refresh source contract (COLLECT_PREFIXES)."""
     paths = set(paths)
     generator = ("scripts/catalog/declared_definitions.py", "scripts/catalog/definition.v1.schema.json", AWS,
                  LISTING)
-    if any(path.startswith((JOB_DEFINITIONS + "/", DATASETS + "/", FAMILY_CONTRACTS + "/")) or path in generator for path in paths):
+    if any(path.startswith((JOB_DEFINITIONS + "/", DATASETS + "/", LAKEHOUSE_CONTRACTS + "/")) or path in generator for path in paths):
         paths |= set(GENERATED)
     return paths
 
@@ -1463,28 +1385,34 @@ def _git_input(root, data, *args):
 
 
 def show(root, rev, path):
-    """The text of generated artifact `path` at commit `rev`: generated from that commit's definitions,
-    or that commit's file before the definitions existed. Derived artifacts use this tree's renderers."""
-    held_at = [directory for directory in (*OLD_DEFINITIONS, JOB_DEFINITIONS)
-               if subprocess.run(["git", "-C", str(root), "cat-file", "-e", f"{rev}:{directory}"],
-                                 capture_output=True, check=False).returncode == 0]
-    if not held_at:
-        return _git(root, "show", f"{rev}:{path}").decode("utf-8")
+    """The text of generated artifact `path` at commit `rev`, as that commit's own copy of this file makes it: how a
+    definition is written moves with the code that reads it, so no later reader has to know the older forms."""
+    with tempfile.TemporaryDirectory() as scratch:
+        for name in (GENERATOR, CONTRACTS_PATH):  # the copy reads the tables' names where it lies
+            held = pathlib.Path(scratch) / name
+            held.parent.mkdir(parents=True, exist_ok=True)
+            held.write_bytes(_git(root, "show", f"{rev}:{name}"))
+        spec = importlib.util.spec_from_file_location("declared_definitions_then", pathlib.Path(scratch) / GENERATOR)
+        then = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(then)
+        return getattr(then, "show_own", then.show)(root, rev, path)
+
+
+def show_own(root, rev, path):
+    """`show` of a commit whose copy of this file is this one: generated from that commit's definitions. Derived artifacts use this tree's renderers."""
     with tempfile.TemporaryDirectory() as scratch:
         tree = pathlib.Path(scratch)
         (tree / JOB_DEFINITIONS).mkdir(parents=True)
-        # An older commit's flat folders, and the platform file's own, read as the one flat jobs folder.
-        for directory in held_at:
-            for name, data in _files(root, rev, directory).items():
-                (tree / JOB_DEFINITIONS / name).write_bytes(data)
+        for name, data in _files(root, rev, JOB_DEFINITIONS).items():
+            (tree / JOB_DEFINITIONS / name).write_bytes(data)
         # Each dataset folder's definition and the lane contracts beside it (silver_refresh_sources reads both).
         for name, data in _files(root, rev, DATASETS, "*.json", recursive=True).items():
             (tree / DATASETS / name).parent.mkdir(parents=True, exist_ok=True)
             (tree / DATASETS / name).write_bytes(data)
-        family = tree / FAMILY_CONTRACTS
-        family.mkdir(parents=True)
-        for name, data in _files(root, rev, FAMILY_CONTRACTS, "*.json").items():
-            (family / name).write_bytes(data)
+        contracts = tree / LAKEHOUSE_CONTRACTS
+        contracts.mkdir(parents=True)
+        for name, data in _files(root, rev, LAKEHOUSE_CONTRACTS, "*.json").items():
+            (contracts / name).write_bytes(data)
         # What the folders' yaml says, the contracts, and each source's group: a commit before one of them has none.
         for name in (FOLDERS, CONTRACTS_PATH, ENDPOINTS):
             held = subprocess.run(["git", "-C", str(root), "show", f"{rev}:{name}"], capture_output=True, check=False)
@@ -1492,9 +1420,7 @@ def show(root, rev, path):
                 (tree / name).parent.mkdir(parents=True, exist_ok=True)
                 (tree / name).write_bytes(held.stdout)
         platform, definitions = read_definitions(tree)
-        # That commit may still write a section deleted since, which `generate` refuses: it is read without it.
-        documents = generate(platform, {group: {key: definition[key] for key in ("definition", "group", *SECTIONS) if key in definition}
-                                        for group, definition in definitions.items()})
+        documents = generate(platform, definitions)
         if path in documents:
             return dump(documents[path])
         # Every contract of the platform's config the derived artifacts read (aws, the front door, the listing, the

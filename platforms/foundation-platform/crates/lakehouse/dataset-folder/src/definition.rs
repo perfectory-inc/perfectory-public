@@ -8,7 +8,7 @@ use std::{
 use anyhow::{ensure, Context};
 use indexmap::IndexMap;
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 /// The function that tells a text names a person: a folder is given such a text empty.
 pub const NAMES_A_PERSON: &str = "names_a_person";
@@ -126,9 +126,14 @@ fn document_sql() -> String {
 
 impl Definition {
     /// # Errors
-    /// The text is no definition, names a field that is none, or is neither a table's nor a section's.
+    /// The text is no definition, names a field that is none, or is neither a table's nor a section's, nor a run of several
+    /// tables' alone.
     pub fn read(text: &str) -> anyhow::Result<Self> {
         let read: Self = serde_saphyr::from_str(text).context("dataset.yaml")?;
+        if read.is_run_of_several() {
+            read.says_a_run_of_several(text)?;
+            return Ok(read);
+        }
         let section = read.value.is_some();
         let built = read.split.is_some();
         ensure!(
@@ -162,11 +167,13 @@ impl Definition {
         );
         ensure!(
             read.stamps == Some(Stamps::HubRelease)
-                || read
+                || (read
                     .columns
                     .values()
-                    .all(|column| column.lot.is_none() && column.parcel_of.is_none()),
-            "lot and parcel_of are of the building HUB's files: no other's rows are composed their parcel's number"
+                    .all(|column| column.lot.is_none() && column.parcel_of.is_none())
+                    && read.every_read().all(|read| !read.joins_broken_lines)),
+            "lot, parcel_of and joins_broken_lines are of the building HUB's files: no other's rows are composed their \
+             parcel's number, nor cut by a line break"
         );
         ensure!(
             loaded
@@ -208,6 +215,22 @@ impl Definition {
         Ok(read)
     }
 
+    fn says_a_run_of_several(&self, text: &str) -> anyhow::Result<()> {
+        let said: Map<String, Value> = serde_saphyr::from_str(text)?;
+        let run = said.get("run").and_then(Value::as_object);
+        ensure!(
+            said.len() == 1
+                && run.is_some_and(|run| {
+                    run.keys()
+                        .all(|name| ["tables", "changes_within_hours"].contains(&name.as_str()))
+                })
+                && self.run.as_ref().is_some_and(|run| run.changes_within_hours.is_some()),
+            "a folder whose run loads the tables of others says that run alone: the tables, and within how many hours their \
+             source changes"
+        );
+        Ok(())
+    }
+
     /// The columns the folder reads, `<table>.<column>` each, that `words` ([`PERSON_NAME_WORDS`]) says may name a person.
     ///
     /// # Errors
@@ -238,8 +261,14 @@ impl Definition {
 
     /// Whether it writes the table its folder's place names.
     #[must_use]
-    pub const fn is_placed(&self) -> bool {
-        self.value.is_none() && self.table.is_empty()
+    pub fn is_placed(&self) -> bool {
+        self.value.is_none() && self.table.is_empty() && !self.is_run_of_several()
+    }
+
+    /// Whether it is the run that loads the tables of other folders, and makes none of its own.
+    #[must_use]
+    pub fn is_run_of_several(&self) -> bool {
+        self.run.as_ref().is_some_and(|run| !run.tables.is_empty())
     }
 
     /// The table of the folder at `place` under `datasets/`, `<layer>/<table>`.
@@ -378,6 +407,9 @@ pub struct Read {
     /// The file's name within the ZIP the source gives, `{region}` and `{vintage}` where each file has its own, `{sido}`
     /// where the nation's one ZIP has a file a 시도, each named by letters.
     pub member: Option<String>,
+    /// Whether some of the file's values hold a line break: a line cut short is joined with those that complete it.
+    #[serde(default)]
+    pub joins_broken_lines: bool,
     /// The `{region}` of each file a release is made of, where they are not the code list's 시도.
     #[serde(default)]
     pub regions: Vec<String>,
@@ -506,6 +538,20 @@ pub struct Run {
     pub disk_max: Option<String>,
     /// The collector whose whole read of its source a national rebuild waits for.
     pub after_whole: Option<String>,
+    /// The tables of other folders one run loads, one after another and each by a commit of its own: this folder is that run
+    /// and makes no table, and theirs say none.
+    #[serde(default)]
+    pub tables: IndexMap<String, TableOfRun>,
+}
+
+/// What the run of several tables does of one alone: as the same fields of [`Run`].
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TableOfRun {
+    /// What its export and its evidence go by, where it is not the table's name.
+    pub called: Option<String>,
+    /// How many letters of the key part its release.
+    pub compared_by: Option<u32>,
 }
 
 impl Run {

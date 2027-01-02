@@ -235,9 +235,10 @@ fn appends_only_what_it_reads(layout: &Layout, contract: &str) -> anyhow::Result
 }
 
 #[test]
-fn a_release_loaded_again_appends_nothing_to_a_lane_of_a_family() -> anyhow::Result<()> {
-    for lane in lakehouse_domain::hub_family_lanes() {
-        let layout = crate::hub_family_silver_export::layout(lane)?;
+fn a_release_loaded_again_appends_nothing_to_a_lane_of_a_run_of_several() -> anyhow::Result<()> {
+    let lanes = lakehouse_domain::FOLDER_LANES.iter();
+    for lane in lanes.filter(|lane| lane.run_by.is_some()) {
+        let layout = crate::hub_family_silver_export::folder_layout(lane)?;
         appends_only_what_it_reads(&layout, lane.source_document)?;
     }
     Ok(())
@@ -246,7 +247,7 @@ fn a_release_loaded_again_appends_nothing_to_a_lane_of_a_family() -> anyhow::Res
 #[test]
 fn a_release_loaded_again_appends_nothing_to_a_lane_of_a_folder() -> anyhow::Result<()> {
     let lanes = lakehouse_domain::FOLDER_LANES.iter();
-    for lane in lanes.filter(|lane| lane.header.is_empty()) {
+    for lane in lanes.filter(|lane| lane.header.is_empty() && lane.run_by.is_none()) {
         let layout = crate::hub_family_silver_export::folder_layout(lane)?;
         appends_only_what_it_reads(&layout, lane.source_document)?;
     }

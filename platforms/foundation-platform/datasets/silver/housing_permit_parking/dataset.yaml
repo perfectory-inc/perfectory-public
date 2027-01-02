@@ -1,0 +1,40 @@
+# 번호 하나에 줄이 여럿이라, 그 번호와 지번의 줄을 한 묶음으로 센다.
+title: 주택인허가 주차장
+row: "승인 하나의 주차. 옥내·옥외·인근을 자주식과 기계식으로 나눈 대수와 면적, 면제받은 대수를 말한다"
+absent:
+  - {what: 승인의 날짜와 용도와 세대수, table: silver.housing_permit_basis_outline}
+  - {what: 주차장으로 확보한 지번, table: silver.housing_permit_annex_parking}
+covers: {since: 가장 이른 승인은 재지 않았다, file: whole, every: 달마다}
+key: [mgm_hsrgst_pk, sigungu_cd, bjdong_cd, san_gubun, bonbeon, bubeon]
+stamps: hub_release
+reads:
+  file:
+    bronze: hubgokr__housing_permit_parking
+    delimited: "|"
+    member: mart_jty_07.txt
+columns:
+  mgm_hsrgst_pk: {from: 0, meaning: 관리주택대장PK}
+  sigungu_cd: {from: 2, meaning: 시군구코드}
+  bjdong_cd: {from: 3, meaning: 법정동코드}
+  san_gubun: {from: 4, meaning: "HUB 대지구분코드(0 대지, 1 산). PNU 의 대지구분이 아니다"}
+  bonbeon: {from: 5, meaning: 번}
+  bubeon: {from: 6, meaning: 지}
+  indr_auto_utcnt: {from: 10, meaning: 옥내자주식대수, unit: 대}
+  indr_auto_area: {from: 11, meaning: 옥내자주식면적, unit: ㎡}
+  oudr_auto_utcnt: {from: 12, meaning: 옥외자주식대수, unit: 대}
+  oudr_auto_area: {from: 13, meaning: 옥외자주식면적, unit: ㎡}
+  indr_mech_utcnt: {from: 14, meaning: 옥내기계식대수, unit: 대}
+  indr_mech_area: {from: 15, meaning: 옥내기계식면적, unit: ㎡}
+  oudr_mech_utcnt: {from: 16, meaning: 옥외기계식대수, unit: 대}
+  oudr_mech_area: {from: 17, meaning: 옥외기계식면적, unit: ㎡}
+  neig_auto_utcnt: {from: 18, meaning: 인근자주식대수, unit: 대}
+  neig_auto_area: {from: 19, meaning: 인근자주식면적, unit: ㎡}
+  neig_mech_utcnt: {from: 20, meaning: 인근기계식대수, unit: 대}
+  neig_mech_area: {from: 21, meaning: 인근기계식면적, unit: ㎡}
+  exmpt_utcnt: {from: 22, meaning: 면제대수, unit: 대}
+unused:
+  1: 대지위치
+  7: 특수지명
+  8: 블록
+  9: 로트
+  23: 생성일자

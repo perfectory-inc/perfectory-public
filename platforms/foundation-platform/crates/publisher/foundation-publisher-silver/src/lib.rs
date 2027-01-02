@@ -22,7 +22,7 @@ pub mod vworld_cadastral_shapefile_rows;
 /// What exports one HUB `|` bulk file by its layout, whichever lane it is of.
 pub mod hub_register_silver_export;
 
-/// Every HUB family lane's headerless ZIP to partitioned Silver handoff.
+/// A dataset folder's headerless HUB ZIP to partitioned Silver handoff.
 pub mod hub_family_silver_export;
 
 /// Shared FLOOR producer and native resource contract support.

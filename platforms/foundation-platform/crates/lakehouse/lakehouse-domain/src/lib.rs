@@ -13,7 +13,7 @@ mod dataset_folders;
 mod employment_insurance_workplace;
 mod folder_lane;
 mod gold_versions_table;
-mod hub_lane_family;
+mod hub_release;
 mod industrial_complex_notice;
 mod industrial_land_sale_notice;
 mod intelligence_document;
@@ -53,16 +53,14 @@ pub use dataset_folders::{
 };
 pub use errors::LakehouseError;
 pub use folder_lane::{
-    folder_lane_by_export, FolderBuild, FolderChanges, FolderLane, FolderRefresh,
+    folder_lane_by_export, hub_family_lane_by_id, FolderBuild, FolderChanges, FolderLane,
+    FolderRefresh,
 };
 pub use gold_versions_table::{
     gold_versions_table, GOLD_VERSIONS_PNU_PARTITION, GOLD_VERSIONS_REMOVAL_COLUMN,
     GOLD_VERSION_SEQ_COLUMN, PLACE_ID_COLUMN, PLACE_UNIT_COLUMN, PLACE_UNIT_DIGITS,
 };
-pub use hub_lane_family::{
-    every_column_is_said, hub_family_lane_by_export, hub_family_lane_by_id, hub_family_lane_error,
-    hub_family_lanes, HubFamilyLane,
-};
+pub use hub_release::every_column_is_said;
 pub use industrial_complex_jsonl_transport::{
     bronze_industrial_complexes_raw_jsonl_columns, BRONZE_INDUSTRIAL_COMPLEXES_RAW_JSONL,
     INDUSTRIAL_COMPLEX_DEVELOPMENT_STAGE_WIRE_VALUES, INDUSTRIAL_COMPLEX_KIND_WIRE_VALUES,

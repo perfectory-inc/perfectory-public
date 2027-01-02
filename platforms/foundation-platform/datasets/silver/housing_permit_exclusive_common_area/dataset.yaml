@@ -1,0 +1,40 @@
+title: 주택인허가 전유공용면적
+row: 승인받은 주택의 형 하나가 가진 전유부분이나 공용부분 하나. 어느 형의 것인지와 지번만 말한다
+absent:
+  - {what: "면적과 층과 용도: 파일의 칸 수가 명세와 달라 그 칸들의 뜻을 확인하지 못했다"}
+  - {what: 승인의 날짜와 용도와 세대수, table: silver.housing_permit_basis_outline}
+covers: {since: 가장 이른 승인은 재지 않았다, file: whole, every: 달마다}
+key: [mgmt_key]
+stamps: hub_release
+reads:
+  file:
+    bronze: hubgokr__housing_permit_exclusive_common_area
+    delimited: "|"
+    member: mart_jty_13.txt
+columns:
+  mgmt_key: {from: 0, meaning: 관리전유공용PK}
+  mgm_type_ouln_pk: {from: 1, meaning: 관리형별개요PK}
+  sigungu_cd: {from: 4, meaning: 시군구코드}
+  bjdong_cd: {from: 5, meaning: 법정동코드}
+  san_gubun: {from: 6, meaning: "HUB 대지구분코드(0 대지, 1 산). PNU 의 대지구분이 아니다"}
+  bonbeon: {from: 7, meaning: 번}
+  bubeon: {from: 8, meaning: 지}
+unused:
+  2: 대지위치
+  3: 건물명(개인 이름이 들어 있을 수 있다)
+  9: 특수지명
+  10: 블록
+  11: 로트
+  12: 뜻 모름
+  13: 뜻 모름
+  14: 뜻 모름
+  15: 뜻 모름
+  16: 뜻 모름
+  17: 뜻 모름
+  18: 뜻 모름
+  19: 뜻 모름
+  20: 뜻 모름
+  21: 뜻 모름
+  22: 뜻 모름
+  23: 뜻 모름
+  24: 뜻 모름

@@ -58,6 +58,10 @@ elif edit == "undeclared-bucket":
                         encoding="utf-8")
 elif edit == "deleted-section":
     rewrite(with_jobs[0], lambda doc: doc.update(a_section_deleted_since=[]))
+    generator, known = root / "scripts/catalog/declared_definitions.py", '{"definition", "group", "$schema", '
+    text = generator.read_text(encoding="utf-8")
+    assert text.count(known) == 1
+    generator.write_text(text.replace(known, known + '"a_section_deleted_since", '), encoding="utf-8")
 elif edit == "hand-edit":
     path = root / "platforms/foundation-platform/orchestration/jobs.v1.json"
     path.write_text(path.read_text(encoding="utf-8").replace('"aws_jobs": [', '"aws_jobs": [{"id": "written_by_hand"},', 1), encoding="utf-8")
@@ -75,10 +79,11 @@ fi
 # older commit gets an answer.
 rendered=platforms/foundation-platform/orchestration/job-tables.v1.json
 py "$checker" show --root "$root" --rev HEAD --path "$rendered" | cmp -s - "$root/$rendered" || fail "show does not give $rendered back"
-# So does one that writes a section deleted since.
+# So does one that writes a section deleted since: its own generator knew it, and this tree's refuses it.
 edit_fixture deleted-section
 git -C "$root" -c user.name=t -c user.email=t@example.invalid commit -qam older
 py "$checker" show --root "$root" --rev HEAD --path "$rendered" | cmp -s - "$root/$rendered" || fail "show refuses a commit with a deleted section"
+if py "$checker" check --root "$root" >/dev/null 2>&1; then fail "this tree's generator takes a deleted section"; fi
 git -C "$root" reset -q --hard HEAD~1
 # Each edit, and what its refusal has to say: a refusal for another reason proves nothing.
 while IFS='|' read -r edit says; do

@@ -42,14 +42,10 @@ def handoff_prefixes():
         table = (document.get("silver_refresh") or {}).get("table")
         if table and document.get("handoff_prefix"):
             found[table] = document["handoff_prefix"] + "/"
-    # The HUB family lanes' source contracts are derived in Rust (lakehouse-domain hub_lane_family.rs source_document).
-    for path in sorted((PLATFORM / "contracts" / "lakehouse").glob("hub-lane-family-*.v1.json")):
-        for lane, entry in json.loads(path.read_text(encoding="utf-8"))["lanes"].items():
-            snake = lane.replace("-", "_")
-            found[entry.get("table", f"silver.{snake}")] = f"work/hubgokr__{snake}/"
     for folder in json.loads(collect_lane.FOLDERS.read_text(encoding="utf-8"))["folders"].values():
-        if folder.get("lane", {}).get("handoff"):
-            found[folder["table"]] = folder["lane"]["handoff"] + "/"
+        runs = folder.get("run_by") or folder.get("lane", {})
+        if runs.get("handoff"):
+            found[folder["table"]] = runs["handoff"] + "/"
     return found
 
 

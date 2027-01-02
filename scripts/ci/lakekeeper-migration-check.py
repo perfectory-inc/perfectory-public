@@ -53,10 +53,7 @@ import declared_definitions  # noqa: E402  (scripts/catalog, on the path change_
 
 CONTRACTS = f"{AREA}/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
 JOB_DEFINITIONS = f"{AREA}/jobs"
-# Where the job definitions were at older commits (a base before the repository layout overhaul).
-OLD_DEFINITIONS = (f"{AREA}/definitions", f"{AREA}/platform/definitions")
 DATASETS = f"{AREA}/datasets"
-FAMILIES = f"{AREA}/contracts/lakehouse"
 CATALOG = f"{AREA}/config/lakekeeper-prod.contract.json"
 DECLARATION = f"{AREA}/config/lakekeeper-declaration.v1.json"
 PLATFORM = f"{AREA}/config/aws-platform.contract.json"
@@ -261,43 +258,8 @@ def at_base(root: Path, base: str, path: str) -> dict | None:
 
 
 def held_at(root: Path, base: str) -> set[str]:
-    """The tables the Lakekeeper declaration held at commit `base`, read from the commit, not generated again: the
-    declaration's `tables` are the graph's `catalog: lakekeeper` tables (scripts/catalog/declared_definitions.py
-    lakekeeper_declaration), which are its definitions' marked assets, every HUB family lane's Silver table
-    (family_definitions marks them all), and the table of every dataset folder's lane and of each its run makes
-    beside it (folder_definitions)."""
-    def git(*args: str, stdin: bytes | None = None) -> bytes:
-        shown = subprocess.run(["git", *args], cwd=root, input=stdin, capture_output=True, check=False)
-        if shown.returncode != 0:
-            raise SystemExit(f"lakekeeper-migration-check: git {args[0]} failed: "
-                             f"{redact(shown.stderr.decode('utf-8', 'replace')).strip()}")
-        return shown.stdout
-
-    def documents(directory: str, matches) -> list[dict]:
-        listed = git("ls-tree", "-r", base, "--", f"{directory}/").decode("utf-8").splitlines()
-        blobs = [line.split("\t", 1)[0].split()[2] for line in listed if matches(line.split("\t", 1)[1].rsplit("/", 1)[-1])]
-        batch, at, read = git("cat-file", "--batch", stdin="".join(f"{blob}\n" for blob in blobs).encode()), 0, []
-        for _ in blobs:
-            header_end = batch.index(b"\n", at)
-            size = int(batch[at:header_end].split()[2])
-            read.append(json.loads(batch[header_end + 1:header_end + 1 + size]))
-            at = header_end + 1 + size + 1
-        return read
-
-    # A table node is named by the commit's contract artifact, its id the table name in kebab case (SSOT item 6,
-    # declared_definitions.table_ids); a commit from before that writes `table_name` on the node.
-    contracts = (at_base(root, base, CONTRACTS) or {}).get("contracts", {})
-    named = {declared_definitions.kebab(table.replace(".", "-")): table for table in contracts}
-    held = {asset.get("table_name") or named.get(asset.get("id"))
-            for directory in (JOB_DEFINITIONS, *OLD_DEFINITIONS, DATASETS)
-            for definition in documents(directory, lambda name: name.endswith(".definition.json"))
-            for asset in definition.get("assets", []) if asset.get("catalog") == "lakekeeper"} - {None}
-    families = documents(FAMILIES, lambda name: name.startswith("hub-lane-family-") and name.endswith(".v1.json"))
-    held |= {entry.get("table", f"silver.{lane.replace('-', '_')}") for family in families for lane, entry in family["lanes"].items()}
-    held |= {folder["table"] for folder in (at_base(root, base, declared_definitions.FOLDERS) or {"folders": {}})["folders"].values()
-             if "lane" in folder or "with" in folder}
-    # A versioned table's current table is held with it, a family lane's too (declared_definitions.current_tables).
-    return held | {contracts[table]["current_table"] for table in held if (contracts.get(table) or {}).get("current_table")}
+    """The tables the Lakekeeper declaration held at commit `base`, as that commit's own generator makes it."""
+    return set(json.loads(declared_definitions.show(root, base, DECLARATION))["tables"])
 
 
 def main(argv: list[str] | None = None) -> int:

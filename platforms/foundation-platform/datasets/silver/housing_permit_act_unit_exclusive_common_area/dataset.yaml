@@ -1,0 +1,41 @@
+title: 주택인허가 행위호전유공용면적
+row: "행위가 다룬 호 하나의 전유부분이나 공용부분 하나. 호나 동이 혼자 쓰는 몫인지 함께 쓰는 몫인지, 어느 층이고 구조와 주용도와 면적이 무엇인지를 말한다"
+absent:
+  - {what: 승인의 날짜와 용도와 세대수, table: silver.housing_permit_basis_outline}
+  - {what: 행위가 무엇인지, table: silver.housing_permit_act_outline}
+covers: {since: 가장 이른 승인은 재지 않았다, file: whole, every: 달마다}
+key: [mgmt_key]
+stamps: hub_release
+reads:
+  file:
+    bronze: hubgokr__housing_permit_act_unit_exclusive_common_area
+    delimited: "|"
+    member: mart_jty_08.txt
+columns:
+  mgmt_key: {from: 0, meaning: 관리행위호전유공용PK}
+  mgm_ho_detl_pk: {from: 1, meaning: 관리호별명세PK}
+  sigungu_cd: {from: 3, meaning: 시군구코드}
+  bjdong_cd: {from: 4, meaning: 법정동코드}
+  san_gubun: {from: 5, meaning: "HUB 대지구분코드(0 대지, 1 산). PNU 의 대지구분이 아니다"}
+  bonbeon: {from: 6, meaning: 번}
+  bubeon: {from: 7, meaning: 지}
+  pngtyp_gb_nm: {from: 11, meaning: 평형구분명}
+  expos_pubuse_gb_cd: {from: 12, meaning: 전유공용구분코드, codes: expos_pubuse_gb_cd_nm}
+  expos_pubuse_gb_cd_nm: {from: 13, meaning: 전유공용구분코드명}
+  main_atch_gb_cd: {from: 14, meaning: 주부속구분코드, codes: main_atch_gb_cd_nm}
+  main_atch_gb_cd_nm: {from: 15, meaning: 주부속구분코드명}
+  flr_gb_cd: {from: 16, meaning: 층구분코드, codes: flr_gb_cd_nm}
+  flr_gb_cd_nm: {from: 17, meaning: 층구분코드명}
+  flr_no: {from: 18, meaning: 층번호}
+  strct_cd: {from: 19, meaning: 구조코드, codes: strct_cd_nm}
+  strct_cd_nm: {from: 20, meaning: 구조코드명}
+  main_purps_cd: {from: 21, meaning: 주용도코드, codes: main_purps_cd_nm}
+  main_purps_cd_nm: {from: 22, meaning: 주용도코드명}
+  etc_purps: {from: 23, meaning: 기타용도}
+  area: {from: 24, meaning: 면적, unit: ㎡}
+unused:
+  2: 대지위치
+  8: 특수지명
+  9: 블록
+  10: 로트
+  25: 생성일자

@@ -8,7 +8,7 @@ use std::{
 use anyhow::{ensure, Context};
 use serde_json::{json, Map, Value};
 
-use crate::{Column, Definition, Kind, Place, Read, Run, Stamps, Versions};
+use crate::{Column, Definition, Kind, Place, Read, Run, Stamps, TableOfRun, Versions};
 
 /// The parts of a lot in the building HUB's files, by the names every table of one gives them: its `pnu` is composed of them.
 const LOT: [&str; 5] = ["sigungu_cd", "bjdong_cd", "san_gubun", "bonbeon", "bubeon"];
@@ -79,6 +79,8 @@ pub struct Table<'a> {
     regions: &'a [String],
     /// The source's daily changes, laid on its full files.
     changes: Option<&'a Read>,
+    /// The run that loads it with others, by its folder's name, and what that one says of it.
+    run_by: Option<(&'a str, &'a TableOfRun)>,
 }
 
 impl<'a> Table<'a> {
@@ -122,6 +124,7 @@ impl<'a> Table<'a> {
             member,
             regions,
             changes,
+            run_by: None,
         };
         table.says_every_cell()?;
         table.is_keyed_by_its_columns()?;
@@ -131,6 +134,30 @@ impl<'a> Table<'a> {
             Stamps::VworldRelease => table.says_a_release_of_v_world()?,
         }
         Ok(table)
+    }
+
+    /// The table as one of those the run of the folder `name` loads.
+    ///
+    /// # Errors
+    /// It has a run of its own, or its releases are not whole files of the nation, a month each: a run of several loads no
+    /// other.
+    pub(crate) fn run_by(self, name: &'a str, said: &'a TableOfRun) -> anyhow::Result<Self> {
+        ensure!(
+            self.definition.run.is_none(),
+            "the run of {name} loads it: it says none of its own"
+        );
+        ensure!(
+            self.stamps == Stamps::HubRelease && !self.is_by_month(),
+            "the run of {name} loads the building HUB's files that are whole a month"
+        );
+        ensure!(
+            said.called.as_deref().is_none_or(is_plain),
+            "the run of {name} calls it words joined by _"
+        );
+        Ok(Self {
+            run_by: Some((name, said)),
+            ..self
+        })
     }
 
     /// The columns read from the file.
@@ -487,6 +514,12 @@ impl<'a> Table<'a> {
         self.definition.gone_when.as_deref().unwrap_or("false")
     }
 
+    /// Whether a line cut short is joined with those that complete it.
+    fn joins_broken_lines(&self) -> bool {
+        let mut reads = self.definition.reads.values();
+        reads.any(|read| read.joins_broken_lines)
+    }
+
     /// How many cells a line has.
     fn width(&self) -> usize {
         self.columns().count() + self.definition.unused.len()
@@ -587,17 +620,28 @@ impl<'a> Table<'a> {
         format!("    &{newest_first:?},\n    &{rules:?},\n    {after:?},\n")
     }
 
+    /// Whether a run loads it: its own, or that of several.
+    pub(crate) const fn is_loaded(&self) -> bool {
+        self.definition.run.is_some() || self.run_by.is_some()
+    }
+
     /// The name its lane goes by: what it is called, else the table's.
     fn called(&self) -> &str {
-        let called = self.definition.run.as_ref();
-        called
-            .and_then(|run| run.called.as_deref())
-            .unwrap_or(self.name)
+        let own = self.definition.run.as_ref().map(|run| &run.called);
+        let called = own.or_else(|| self.run_by.map(|(_, said)| &said.called));
+        called.and_then(Option::as_deref).unwrap_or(self.name)
+    }
+
+    /// The letters of the key its release is parted by.
+    fn compared_by(&self) -> u32 {
+        let own = self.definition.run.as_ref().map(|run| run.compared_by);
+        let said = own.or_else(|| self.run_by.map(|(_, said)| said.compared_by));
+        said.flatten().unwrap_or(Run::COMPARED_BY)
     }
 
     /// [`Self::called`] as a run's settings and its evidence write it.
     fn id(&self) -> String {
-        self.called().replace('_', "-")
+        id(self.called())
     }
 
     fn export(&self) -> String {
@@ -663,7 +707,7 @@ impl<'a> Table<'a> {
 
     /// Its lane's constant, when it is one.
     pub(crate) fn lane_constant(&self) -> String {
-        if self.definition.run.is_none() {
+        if !self.is_loaded() {
             return String::new();
         }
         let (mut header, mut columns) = (String::new(), String::new());
@@ -672,11 +716,12 @@ impl<'a> Table<'a> {
             write!(columns, "\n            {column:?},").unwrap_or_default();
         }
         format!(
-            "    FolderLane {{\n        id: {id:?},\n        table: &{table},\n        export: {export:?},\n        \
-             env_prefix: {prefix:?},\n        member: {member:?},\n        header: &[{header}],\n        \
+            "    FolderLane {{\n        id: {id:?},\n        run_by: {run_by:?},\n        table: &{table},\n        \
+             export: {export:?},\n        env_prefix: {prefix:?},\n        member: {member:?},\n        header: &[{header}],\n        \
              columns: &[{columns}],\n        delimiter: {delimiter:?},\n        changes: {changes},\n        \
              source_document: {document:?},\n    }},\n",
             id = self.id(),
+            run_by = self.run_by.map(|(name, _)| id(name)),
             table = self.constant_name(),
             export = self.export(),
             prefix = format!("FOUNDATION_PLATFORM_{}", self.name.to_ascii_uppercase()),
@@ -689,7 +734,9 @@ impl<'a> Table<'a> {
 
     /// What its lane reads its source by, when it is one: a code version counts it (`code_versions.py`).
     pub(crate) fn source(&self) -> Option<Value> {
-        self.definition.run.as_ref()?;
+        if !self.is_loaded() {
+            return None;
+        }
         let header = self.header().into_iter().collect::<BTreeMap<_, _>>();
         let mut source = json!({"document": self.source_document()});
         if !header.is_empty() {
@@ -714,13 +761,12 @@ impl<'a> Table<'a> {
             "handoff_prefix": self.handoff(),
             "handoff_suffix": ".parquet",
         });
-        let compared_by = self.definition.run.as_ref().and_then(|run| run.compared_by);
         let mut refresh = json!({
             "lane": self.id(),
             "table": self.name(),
             "export": self.export(),
             // A bucket of the key is compared and committed by itself.
-            "compare": {"bucket_prefix_length": compared_by.unwrap_or(Run::COMPARED_BY)},
+            "compare": {"bucket_prefix_length": self.compared_by()},
         });
         match self.stamps {
             Stamps::HubRelease => {
@@ -740,6 +786,9 @@ impl<'a> Table<'a> {
                 document["handoff_layout"] = json!("manifest_parts");
                 document["rows_per_part"] = json!(1_000_000);
                 document["max_row_bytes"] = json!(1_048_576);
+                if self.joins_broken_lines() {
+                    document["joins_broken_lines"] = json!(true);
+                }
                 refresh["roles"] = json!({"source": self.source});
                 let others = self.other_lots().map(|(name, parts)| {
                     let parts = LOT.iter().zip(parts).collect::<BTreeMap<_, _>>();
@@ -793,16 +842,7 @@ impl<'a> Table<'a> {
     /// Its lane's job and its entry among the platform's lanes, when it is one.
     pub(crate) fn lane(&self) -> Option<(String, Value)> {
         self.definition.run.as_ref()?;
-        let mut entry = json!({
-            "role": format!("silver-{}", self.id()),
-            "command": "run-silver-refresh",
-            "size": "xlarge",
-            "handover": "none",
-            "state": "table",
-            "secrets": [],
-            "environment": {"LANE": self.id()},
-            "work_dirs": ["DUCKDB_ROOT"],
-        });
+        let mut entry = refresh_lane(&self.id());
         if self.stamps == Stamps::VworldRelease {
             entry["editions"] = json!(true);
         }
@@ -810,7 +850,7 @@ impl<'a> Table<'a> {
     }
 
     fn job(&self) -> String {
-        format!("silver_refresh_{}", self.called())
+        refresh_job(self.run_by.map_or_else(|| self.called(), |(name, _)| name))
     }
 
     /// What the definitions and the grants need of its lane and the folder does not say.
@@ -823,6 +863,38 @@ impl<'a> Table<'a> {
             "reads": self.stamps.reads(),
         })
     }
+}
+
+/// `called` as a run's settings and its evidence write it.
+fn id(called: &str) -> String {
+    called.replace('_', "-")
+}
+
+/// The job of the Silver refresh's lane that is called so.
+fn refresh_job(called: &str) -> String {
+    format!("silver_refresh_{called}")
+}
+
+/// The entry among the platform's lanes of the Silver refresh's lane `id`.
+fn refresh_lane(id: &str) -> Value {
+    json!({
+        "role": format!("silver-{id}"),
+        "command": "run-silver-refresh",
+        "size": "xlarge",
+        "handover": "none",
+        "state": "table",
+        "secrets": [],
+        "environment": {"LANE": id},
+        "work_dirs": ["DUCKDB_ROOT"],
+    })
+}
+
+/// The job and the entry among the platform's lanes of the run that loads the tables of others, of the folder `name`: it
+/// loads those alone that its run names.
+pub fn lane_of_several(name: &str) -> (String, Value) {
+    let mut entry = refresh_lane(&id(name));
+    entry["selects_tables"] = json!(true);
+    (refresh_job(name), entry)
 }
 
 /// Whether `name` is words of small letters joined by `_`, as a table's and a column's.

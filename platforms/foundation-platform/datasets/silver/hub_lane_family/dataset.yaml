@@ -1,0 +1,30 @@
+# 건축HUB 파일 스물넷을 한 실행이 이름 차례로 싣는다. 표마다 레인을 두면 날마다 뜨는 실행이 스물셋 는다.
+# 표 하나가 커밋 하나라, 시간이 다 된 실행은 거기서 끝나고 다음 실행이 이어 싣는다.
+run:
+  # 원천의 목록에서 가장 길게 비운 것이 35일(달마다 24판), 받아 싣는 데 사흘.
+  changes_within_hours: 912
+  tables:
+    silver.building_permit_district_zone: {}
+    silver.building_permit_exclusive_common_area: {}
+    silver.building_permit_housing_type: {compared_by: 0}
+    silver.building_permit_road_register: {called: building_permit_road_ledger, compared_by: 0}
+    silver.building_permit_sewage_facility: {}
+    silver.building_permit_unit_exclusive_common_area: {}
+    silver.building_permit_unit_outline: {}
+    silver.building_register_closed_main: {}
+    silver.building_register_sewage_facility: {}
+    silver.housing_permit_act_outline: {compared_by: 0}
+    silver.housing_permit_act_unit_exclusive_common_area: {compared_by: 0}
+    silver.housing_permit_ancillary_facility: {compared_by: 0}
+    silver.housing_permit_annex_parking: {compared_by: 0}
+    silver.housing_permit_building_outline: {compared_by: 0}
+    silver.housing_permit_district_zone: {compared_by: 0}
+    silver.housing_permit_exclusive_common_area: {compared_by: 0}
+    silver.housing_permit_floor_overview: {}
+    silver.housing_permit_managed_communal_ancillary_welfare_facility: {compared_by: 0}
+    silver.housing_permit_managed_communal_type_outline: {compared_by: 0}
+    silver.housing_permit_parking: {compared_by: 0}
+    silver.housing_permit_sewage_facility: {compared_by: 0}
+    silver.housing_permit_site_location: {compared_by: 0}
+    silver.housing_permit_unit_outline: {}
+    silver.housing_permit_welfare_sale_facility: {compared_by: 0}

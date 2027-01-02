@@ -23,7 +23,7 @@ use std::{env, future::Future, pin::Pin};
 
 use anyhow::Context;
 use clap::{Parser as _, Subcommand};
-use command_line::{Cli, FolderExport, HubFamilyExport, Invocation, KindVersions, Table};
+use command_line::{Cli, FolderExport, Invocation, KindVersions, Table};
 use tracing_subscriber::{fmt, prelude::*, EnvFilter};
 
 mod administrative_boundary_load;
@@ -134,7 +134,7 @@ type CommandFuture = Pin<Box<dyn Future<Output = anyhow::Result<()>> + Send>>;
 /// What a run does: one command, its name the word on the command line (clap derive).
 ///
 /// Each name is written here once; `scripts/catalog/pipeline_graph.py` reads them for the pipeline
-/// graph's steps. A HUB family lane's export is named by its contract (`command_line::Table`).
+/// graph's steps. A dataset folder's export is named by its contract (`command_line::Table`).
 #[derive(Clone, Debug, Eq, PartialEq, Subcommand)]
 enum Command {
     #[command(name = "build-industrial-complex-address-resolution")]
@@ -180,9 +180,6 @@ enum Command {
     ExportIndustrialComplexBronzeRawJsonl,
     #[command(name = "export-industrial-complex-gold-profiles")]
     ExportIndustrialComplexGoldProfiles,
-    /// `export-<lane>-silver-handoff` of a HUB family lane, by its lane id.
-    #[command(flatten)]
-    ExportHubFamilySilverHandoff(Table<HubFamilyExport>),
     /// `export-<table>-silver-handoff` of a dataset folder's lane.
     #[command(flatten)]
     ExportFolderSilverHandoff(Table<FolderExport>),
@@ -482,9 +479,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::ExportIndustrialComplexGoldProfiles => {
             Box::pin(industrial_complex_gold_profile_export::run())
         }
-        Command::ExportHubFamilySilverHandoff(Table(HubFamilyExport(lane))) => Box::pin(
-            foundation_publisher_silver::hub_family_silver_export::run(lane),
-        ),
         Command::ExportFolderSilverHandoff(Table(FolderExport(export))) => {
             Box::pin(foundation_publisher_silver::hub_family_silver_export::run_folder(export))
         }

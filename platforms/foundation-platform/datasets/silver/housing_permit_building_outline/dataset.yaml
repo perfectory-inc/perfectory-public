@@ -1,0 +1,65 @@
+title: 주택인허가 동별개요
+row: "승인받은 주택단지의 한 동. 주용도·구조·지붕과 면적·층수, 임대와 분양으로 나눈 세대수를 말한다"
+absent:
+  - {what: 승인의 날짜와 용도와 세대수, table: silver.housing_permit_basis_outline}
+  - {what: 층마다의 용도와 면적, table: silver.housing_permit_floor_overview}
+  - {what: 다 지은 건물의 지금 대장, table: silver.building_register_title}
+covers: {since: 가장 이른 승인은 재지 않았다, file: whole, every: 달마다}
+key: [mgmt_key]
+stamps: hub_release
+reads:
+  file:
+    bronze: hubgokr__housing_permit_building_outline
+    delimited: "|"
+    member: mart_jty_02.txt
+    # 2026년 10월 판은 값 안의 줄바꿈이 24줄을 잘랐고, 앞뒤를 이으면 칸 수가 꼭 맞는다.
+    joins_broken_lines: true
+columns:
+  mgmt_key: {from: 0, meaning: 관리동별개요PK}
+  mgm_hsrgst_pk: {from: 1, meaning: 관리주택대장PK}
+  sigungu_cd: {from: 4, meaning: 시군구코드}
+  bjdong_cd: {from: 5, meaning: 법정동코드}
+  san_gubun: {from: 6, meaning: "HUB 대지구분코드(0 대지, 1 산). PNU 의 대지구분이 아니다"}
+  bonbeon: {from: 7, meaning: 번}
+  bubeon: {from: 8, meaning: 지}
+  main_atch_gb_cd: {from: 12, meaning: 주부속구분코드, codes: main_atch_gb_cd_nm}
+  main_atch_gb_cd_nm: {from: 13, meaning: 주부속구분코드명}
+  dong_nm: {from: 14, meaning: 동명칭}
+  main_purps_cd: {from: 15, meaning: 주용도코드, codes: main_purps_cd_nm}
+  main_purps_cd_nm: {from: 16, meaning: 주용도코드명}
+  hhld_cnt_pepl_rent: {from: 17, meaning: 세대수국민임대, unit: 세대}
+  hhld_cnt_pub_rent_5: {from: 18, meaning: 세대수공공임대5, unit: 세대}
+  hhld_cnt_pub_rent_10: {from: 19, meaning: 세대수공공임대10, unit: 세대}
+  hhld_cnt_pub_rent_etc: {from: 20, meaning: 세대수공공임대기타, unit: 세대}
+  hhld_cnt_pub_rent_tot: {from: 21, meaning: 세대수공공임대계, unit: 세대}
+  hhld_cnt_pub_lotou: {from: 22, meaning: 세대수공공분양, unit: 세대}
+  hhld_cnt_empl_rent: {from: 23, meaning: 세대수사원임대, unit: 세대}
+  hhld_cnt_labor_wlfar: {from: 24, meaning: 세대수근로복지, unit: 세대}
+  hhld_cnt_cvl_rent: {from: 25, meaning: 세대수민간임대, unit: 세대}
+  hhld_cnt_cvl_lotou: {from: 26, meaning: 세대수민간분양, unit: 세대}
+  strct_cd: {from: 27, meaning: 구조코드, codes: strct_cd_nm}
+  strct_cd_nm: {from: 28, meaning: 구조코드명}
+  roof_cd: {from: 29, meaning: 지붕코드, codes: roof_cd_nm}
+  roof_cd_nm: {from: 30, meaning: 지붕코드명}
+  arch_area: {from: 31, meaning: 건축면적, unit: ㎡}
+  tot_area: {from: 32, meaning: 연면적, unit: ㎡}
+  ugrnd_area: {from: 33, meaning: 지하면적, unit: ㎡}
+  vl_rat_estm_tot_area: {from: 34, meaning: 용적률산정연면적, unit: ㎡}
+  ugrnd_flr_cnt: {from: 35, meaning: 지하층수, unit: 층}
+  grnd_flr_cnt: {from: 36, meaning: 지상층수, unit: 층}
+  heit: {from: 37, meaning: 높이, unit: m}
+  ride_use_elvt_cnt: {from: 38, meaning: 승용승강기수, unit: 대}
+  emgen_use_elvt_cnt: {from: 39, meaning: 비상용승강기수, unit: 대}
+  flrh_from: {from: 40, meaning: 층고FROM}
+  ceil_heit: {from: 41, meaning: 반자높이, unit: m}
+  stair_valid_width: {from: 42, meaning: 계단유효폭}
+  hway_width: {from: 43, meaning: 복도너비}
+  ouwl_thick: {from: 44, meaning: 외벽두께}
+  adj_hhld_wall_thick: {from: 45, meaning: 인접세대벽두께}
+unused:
+  2: 대지위치
+  3: 건물명(개인 이름이 들어 있을 수 있다)
+  9: 특수지명
+  10: 블록
+  11: 로트
+  46: 생성일자

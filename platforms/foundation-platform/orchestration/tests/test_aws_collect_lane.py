@@ -1262,7 +1262,7 @@ class ADeclaredRebuild(unittest.TestCase):
         self.assertEqual(collect_lane.asset_code_version(sections, energy),
                          collect_lane.code_version({**sections, "section": "energy"}))
         self.assertNotEqual(collect_lane.asset_code_version(sections, energy), collect_lane.code_version(sections))
-        # A table of the HUB families has its own, and the one of its current rows has the same but for a rebuild.
+        # A table of a run of several has its own, and the one of its current rows has the same but for a rebuild.
         family = collect_lane.contract()["collect"]["lanes"]["silver_refresh_hub_lane_family"]
         with mock.patch.object(collect_lane, "rebuilds", return_value={}):
             zone, parking, now = (

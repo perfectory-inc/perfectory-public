@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "draft"
 domain: "foundation-platform"
 description:
-  purpose: "주택인허가 대지위치: 원문 21칸을 제공자 번호와 지번마다 바뀐 묶음만 쌓는다. 이름 붙인 칸 16개는 OpenAPI 항목명 그대로다. PNU 는 엔진이 원천 코드 그대로 짓고, 코드 변경은 장소 등록부의 다리 한 곳이 따라간다."
+  purpose: "승인이나 그 동이 선 필지 하나. 지목과 대지면적, 대표 필지인지를 말한다"
 team:
   name: "foundation-platform"
 servers:

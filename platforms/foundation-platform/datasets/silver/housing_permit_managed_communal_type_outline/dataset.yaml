@@ -1,0 +1,60 @@
+# 번호 하나에 줄이 여럿이라, 그 번호와 지번의 줄을 한 묶음으로 센다.
+title: 주택인허가 관리공동형별개요
+row: 관리하는 공동주택 단지의 형 하나. 전용면적과 사업승인일과 사용검사일을 말한다
+absent:
+  - {what: "형마다의 세대수: 파일의 칸 수가 명세와 달라 그 칸들의 뜻을 확인하지 못했다"}
+  - {what: 단지의 부대·복리시설, table: silver.housing_permit_managed_communal_ancillary_welfare_facility}
+covers: {since: 가장 이른 승인은 재지 않았다, file: whole, every: 달마다}
+key: [mgm_coophsrgst_pk, sigungu_cd, bjdong_cd, san_gubun, bonbeon, bubeon]
+stamps: hub_release
+reads:
+  file:
+    bronze: hubgokr__housing_permit_managed_communal_type_outline
+    delimited: "|"
+    member: mart_jty_10.txt
+columns:
+  mgm_coophsrgst_pk: {from: 0, meaning: 관리공동주택대장PK}
+  sigungu_cd: {from: 2, meaning: 시군구코드}
+  bjdong_cd: {from: 3, meaning: 법정동코드}
+  san_gubun: {from: 4, meaning: "HUB 대지구분코드(0 대지, 1 산). PNU 의 대지구분이 아니다"}
+  bonbeon: {from: 5, meaning: 번}
+  bubeon: {from: 6, meaning: 지}
+  type_gb: {from: 10, meaning: 형별구분}
+  etc_type: {from: 11, meaning: 기타형별}
+  exuse_area: {from: 12, meaning: 전용면적, unit: ㎡}
+  biz_apprv_day: {from: 14, meaning: 사업승인일}
+  use_inspt_day: {from: 15, meaning: 사용검사일}
+unused:
+  1: 대지위치
+  7: 특수지명
+  8: 블록
+  9: 로트
+  13: 뜻 모름
+  16: 뜻 모름
+  17: 뜻 모름
+  18: 뜻 모름
+  19: 뜻 모름
+  20: 뜻 모름
+  21: 뜻 모름
+  22: 뜻 모름
+  23: 뜻 모름
+  24: 뜻 모름
+  25: 뜻 모름
+  26: 뜻 모름
+  27: 뜻 모름
+  28: 뜻 모름
+  29: 뜻 모름
+  30: 뜻 모름
+  31: 뜻 모름
+  32: 뜻 모름
+  33: 뜻 모름
+  34: 뜻 모름
+  35: 뜻 모름
+  36: 뜻 모름
+  37: 뜻 모름
+  38: 뜻 모름
+  39: 뜻 모름
+  40: 뜻 모름
+  41: 뜻 모름
+  42: 뜻 모름
+  43: 뜻 모름

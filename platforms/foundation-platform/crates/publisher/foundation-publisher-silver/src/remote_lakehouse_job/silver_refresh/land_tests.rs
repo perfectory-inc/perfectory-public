@@ -1416,7 +1416,7 @@ fn every_land_lane_on_aws_runs_by_edition() -> anyhow::Result<()> {
         let Some(name) = lane["environment"]["LANE"].as_str() else {
             continue;
         };
-        if lane["command"] != "run-silver-refresh" || name == super::FAMILY_INSTANCE {
+        if lane["command"] != "run-silver-refresh" || !super::run_by(name).is_empty() {
             continue;
         }
         let by_land = Lane::parse(name)?.contract()?.land.is_some();

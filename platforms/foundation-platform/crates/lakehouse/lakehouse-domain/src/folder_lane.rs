@@ -14,6 +14,8 @@ use crate::lakehouse::{
 pub struct FolderLane {
     /// The name it goes by in `LANE` and its evidence.
     pub id: &'static str,
+    /// The `LANE` whose one run loads it with other tables, none where its own does.
+    pub run_by: Option<&'static str>,
     /// The table.
     pub table: &'static LakehouseTableContract,
     /// The publisher command that exports a release.
@@ -75,6 +77,12 @@ pub fn folder_lane_by_export(export: &str) -> Option<&'static FolderLane> {
     crate::FOLDER_LANES
         .iter()
         .find(|lane| lane.export == export)
+}
+
+/// The folder's lane `id`, if any. A stage's text is its lanes' rows, and the one that asks calls it by this name.
+#[must_use]
+pub fn hub_family_lane_by_id(id: &str) -> Option<&'static FolderLane> {
+    crate::FOLDER_LANES.iter().find(|lane| lane.id == id)
 }
 
 /// The columns the load adds to V-World's. `row_state` is `removed` on a removal marker and null on every row the source

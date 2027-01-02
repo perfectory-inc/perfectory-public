@@ -381,7 +381,7 @@ class EveryLaneHasItsVersion(unittest.TestCase):
         for name, sources in said.items():
             with self.subTest(lane=name):
                 self.assertEqual({each["silver_refresh"]["table"] for each in sources},
-                                 set(code_versions._families(PLATFORM)) if code_versions.by_table(refreshes[name])
+                                 set(code_versions._run_by(PLATFORM, refreshes[name])) if code_versions.by_table(refreshes[name])
                                  else {sources[0]["silver_refresh"]["table"]})
         each = {name: lane for name, lane in code_versions.specs(PLATFORM).items() if lane["command"] == code_versions.REFRESH}
         self.assertGreater(len(each), len(refreshes))
@@ -414,9 +414,8 @@ class EveryLaneHasItsVersion(unittest.TestCase):
         self.assertNotEqual(kept(at=2), kept())
         self.assertEqual(kept(), {"columns": {"n": {"index": 0}}, "silver_refresh": {"table": "t"}})
 
-    def test_a_table_of_the_hub_families_says_what_a_lane_of_its_own_would(self):
-        # The families' entries and a lane's own source contract say the same things in two shapes: one form of both, so
-        # a table that changes its shape alone is not loaded again.
+    def test_a_table_of_a_run_of_several_says_what_a_lane_of_its_own_would(self):
+        # One form of both, so a table that leaves the run of several for a lane of its own is not loaded again.
         found = code_versions._refreshes(PLATFORM)
         family, own = found["silver.building_permit_district_zone"], found["building-permit-parking"]
         self.assertEqual(family[1], own[1])

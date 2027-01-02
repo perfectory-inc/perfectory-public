@@ -379,7 +379,7 @@ def by_edition(lane):
 
 
 def asset_code_version(lane, key):
-    """The code version of the lane's asset `key` (its path: the catalog, then the table): the lane's and, for a table, its declared rebuild's (code_version); of a document's section, that of its own folder, and of a table of the HUB families that of its own source (code_versions.specs). The asset's spec and the judgment of a rebuild
+    """The code version of the lane's asset `key` (its path: the catalog, then the table): the lane's and, for a table, its declared rebuild's (code_version); of a document's section, that of its own folder, and of a table of a run of several that of its own source (code_versions.specs). The asset's spec and the judgment of a rebuild
     (code_change.environment) both take it from here, so the version a run materializes under is the one the next run
     compares with: one version of a rebuilt table, not two that differ on every run (W121g)."""
     if "sections" in lane:

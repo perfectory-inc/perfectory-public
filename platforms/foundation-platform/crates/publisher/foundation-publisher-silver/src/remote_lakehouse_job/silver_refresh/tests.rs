@@ -9,6 +9,8 @@ use super::lane::{ExportKind, Lane, LaneContract};
 use super::release::{self, LedgerObject, Release};
 use super::*;
 
+/// The run of several lanes on the platform.
+const FAMILY_INSTANCE: &str = "hub-lane-family";
 const TITLE: &str = "hubgokr__building_register_main";
 const UNIT: &str = "hubgokr__building_register_exclusive_unit";
 const BASIS: &str = "hubgokr__building_register_basis_outline";
@@ -352,7 +354,7 @@ fn every_lane_is_one_the_duckdb_release_path_takes() -> anyhow::Result<()> {
 
 #[test]
 fn every_lane_parses_by_its_instance_name_and_its_contract_is_valid() -> anyhow::Result<()> {
-    assert_eq!(super::lane::hand_lane_error(), None);
+    assert_eq!(super::lane::lane_error(), None);
     for lane in Lane::all() {
         assert_eq!(Lane::parse(lane.id())?, lane);
         let contract = lane.contract()?;
@@ -406,20 +408,18 @@ fn the_lanes_are_the_silver_refresh_lanes_of_the_aws_contract() -> anyhow::Resul
         .filter(|lane| lane["command"] == "run-silver-refresh")
         .filter_map(|lane| lane["environment"]["LANE"].as_str());
     let scheduled: BTreeSet<&str> = on_aws.collect();
-    // A hand lane is its own instance; the HUB family lanes run in one.
+    // A lane is its own instance, or one of those a run of several loads.
     let known: BTreeSet<&str> = Lane::all()
         .into_iter()
-        .filter(|lane| !matches!(lane, Lane::Family(_)))
-        .map(Lane::id)
-        .chain([FAMILY_INSTANCE])
+        .map(|lane| lane.run_by().unwrap_or_else(|| lane.id()))
         .collect();
     assert_eq!(
         scheduled, known,
-        "the AWS silver refresh lanes, and the hand lanes with the family, differ"
+        "the AWS silver refresh lanes, and the lanes with the runs of several, differ"
     );
     assert!(
-        Lane::parse(FAMILY_INSTANCE).is_err(),
-        "the family is no lane"
+        known.contains(FAMILY_INSTANCE) && Lane::parse(FAMILY_INSTANCE).is_err(),
+        "the run of several is no lane"
     );
     Ok(())
 }
@@ -1039,14 +1039,18 @@ fn every_aws_lane_may_read_the_bronze_of_every_source_it_reads() -> anyhow::Resu
         else {
             continue;
         };
-        if name == FAMILY_INSTANCE {
-            continue;
+        let mut run = run_by(name);
+        if run.is_empty() {
+            run.push(Lane::parse(name)?);
         }
-        let contract = Lane::parse(name)?.contract()?;
-        let mut sources = contract.roles.values().cloned().collect::<BTreeSet<_>>();
-        if let Some(rule) = &contract.land {
-            sources.insert(rule.source.clone());
-            sources.extend(rule.changes_source.clone());
+        let mut sources = BTreeSet::new();
+        for lane in run {
+            let contract = lane.contract()?;
+            sources.extend(contract.roles.into_values());
+            if let Some(rule) = contract.land {
+                sources.insert(rule.source);
+                sources.extend(rule.changes_source);
+            }
         }
         let granted = prefixes["lanes"][id]["read_prefixes"]
             .as_array()
@@ -1072,10 +1076,7 @@ fn every_aws_lane_may_read_the_bronze_of_every_source_it_reads() -> anyhow::Resu
 /// takes only the members that write them; with nothing selected it takes the whole family.
 #[test]
 fn a_family_run_takes_only_the_members_dagster_selected() {
-    let family = Lane::all()
-        .into_iter()
-        .filter(|lane| matches!(lane, Lane::Family(_)))
-        .collect::<Vec<_>>();
+    let family = run_by(FAMILY_INSTANCE);
     assert!(family.len() > 2);
     let (first, last) = (family[0], family[family.len() - 1]);
     let selected = format!("{}, {}", last.table(), first.table());

@@ -15,7 +15,7 @@ pub use built::Built;
 pub use definition::{
     Absent, Column, Covers, Definition, Distribution, DocumentFile, Edition, EditionRead,
     FileCovers, Kind, Latest, Loads, LookupDefinition, Place, Read, Run, Split, Stamps,
-    StepDefinition, Versions, NAMES_A_PERSON, PERSON_NAME_WORDS,
+    StepDefinition, TableOfRun, Versions, NAMES_A_PERSON, PERSON_NAME_WORDS,
 };
 pub use folder::{document, folders, rust, Folder};
 pub use loaded::Loaded;
