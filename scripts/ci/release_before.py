@@ -18,15 +18,14 @@ from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-FOUNDATION = "platforms/foundation-platform"
 # What makes the database (foundation-disposable-database's `production.rs` runs them in the rollout's order).
 DATABASE = (
-    f"{FOUNDATION}/migrations",
-    f":(glob){FOUNDATION}/infra/aws-base/*.sql",
-    f":(glob){FOUNDATION}/infra/compose/*.sql",
+    "migrations",
+    ":(glob)infra/aws-base/*.sql",
+    ":(glob)infra/compose/*.sql",
 )
 # The change's own way of running them: which tests this run leaves out (the profile `before`), and what runs the rest.
-RUNS_THEM = (f"{FOUNDATION}/.config/nextest.toml", "tools/xtask")
+RUNS_THEM = (".config/nextest.toml", "tools/xtask")
 RELEASE, APPLY = "release.yml", "aws-apply.yml"
 # aws-apply.yml's job that chooses the release, and the one that moves the services to it.
 CHOOSES, MOVES = "Choose the release to apply", "Apply platform"
@@ -80,11 +79,15 @@ def running(moves: Iterable[tuple[str, str, str]]) -> str:
 def check_out(before: str, change: str = "HEAD", root: Path = ROOT) -> bool:
     """`before`'s code on the database of `change` merged with it, or False when that is `before`'s own database.
     Merged, because a branch that left main before the release lacks the migrations production already has."""
+    # The release before the folders moved has its migrations elsewhere: the move changed none of them.
+    former = run("git", "rev-parse", "--quiet", "--verify", f"{before}:platforms/foundation-platform/migrations", root=root, may_fail=True)
+    if former and former == run("git", "rev-parse", f"{change}:migrations", root=root):
+        return False
     merge = ("git", "merge-tree", "--write-tree", "--name-only", "--no-messages", before, change)
     merged = run(*merge, root=root, may_fail=True).splitlines()
     if not merged:
         sys.exit(f"::error::git could not merge {before} with {change}")
-    tree, clashes = merged[0], {name for name in merged[1:] if name.startswith(FOUNDATION) and name.endswith(".sql")}
+    tree, clashes = merged[0], {name for name in merged[1:] if name.startswith(("migrations/", "infra/")) and name.endswith(".sql")}
     if clashes:
         sys.exit(f"::error::rebase onto main: the release production runs also changed {', '.join(sorted(clashes))}")
     if not run("git", "diff", "--name-only", before, tree, "--", *DATABASE, root=root):

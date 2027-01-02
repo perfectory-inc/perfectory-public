@@ -18,9 +18,9 @@ RELEASES = [
     {"headSha": "second", "updatedAt": "2026-12-31T11:00:00Z"},
     {"headSha": "first", "updatedAt": "2026-12-31T10:00:00Z"},
 ]
-MIGRATIONS = f"{before.FOUNDATION}/migrations"
-GRANTS = f"{before.FOUNDATION}/infra/aws-base/grants.sql"
-OPENED = f"{before.FOUNDATION}/infra/compose/open.sql"
+MIGRATIONS = "migrations"
+GRANTS = "infra/aws-base/grants.sql"
+OPENED = "infra/compose/open.sql"
 LEFT_OUT, RUNNER = before.RUNS_THEM[0], f"{before.RUNS_THEM[1]}/src/main.rs"
 
 

@@ -25,7 +25,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import fetch_pinned  # noqa: E402
 
 # The shared redaction of what a subprocess printed (orchestration/redaction/redact.py, W130).
-sys.path.insert(0, str(fetch_pinned.ROOT / "platforms/foundation-platform/orchestration/redaction"))
+sys.path.insert(0, str(fetch_pinned.ROOT / "orchestration" / "redaction"))
 from redact import redact  # noqa: E402
 
 ROOT = fetch_pinned.ROOT

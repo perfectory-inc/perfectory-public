@@ -8,7 +8,7 @@
 # Every setting's value comes from the contract AWS runs on. Leaves the stack up when a step fails, for its logs.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"; root="$(dirname "$here")"
-platform="$root/platforms/foundation-platform"; identity="$root/platforms/identity-platform"; aws="$platform/infra/aws"; base="$platform/infra/aws-base"
+platform="$root"; identity="$root/apps/identity"; aws="$platform/infra/aws"; base="$platform/infra/aws-base"
 contract() { jq -er "$1" "$platform/config/aws-platform.contract.json"; }
 image() { jq -er --arg name "$1" '.[$name]' "$images"; }
 pinned() { jq -er --arg ref "$1" '.container_images[$ref] | "\($ref)@\(.)"' "$root/tools/technology-versions.contract.json"; }
@@ -126,7 +126,7 @@ for _ in 1 2; do
   sql "$DB_ADMIN" identity <"$identity/infra/compose/finalize-identity.sql"
 
   sql "$DB_ADMIN" "$GONGZZANG_DB" <<<'GRANT USAGE, CREATE ON SCHEMA public TO gongzzang_migrator;'
-  cat "$root/packages/web-session/session.sql" "$root/products/gongzzang/apps/web/db/limits.sql" "$aws/gongzzang-grants-aws.sql" | sql gongzzang_migrator "$GONGZZANG_DB"
+  cat "$root/packages/web-session/session.sql" "$root/apps/gongzzang/web/db/limits.sql" "$aws/gongzzang-grants-aws.sql" | sql gongzzang_migrator "$GONGZZANG_DB"
 done
 for database in foundation identity; do sql "$DB_ADMIN" "$database" <"$here/roles.sql"; done
 

@@ -1,0 +1,21 @@
+{
+  "$schema": "scripts/catalog/definition.v1.schema.json",
+  "definition": "foundation-platform.definition.v1",
+  "group": "source-code-go-kr",
+  "assets": [
+    {
+      "id": "source-code-go-kr",
+      "type": "source_group",
+      "title": "행정표준코드관리시스템 법정동",
+      "description": "법정동 전체 표(코드·상위코드·생성일·폐지일)를 매일 받는 법정동 코드 변경의 원천이다. 코드변경안내 게시판은 원천이 아니다. 작업 legal_dong_code_changes 가 매일 05:15 UTC 받는다(2026-11-11 실측: Bronze 284 객체, silver.legal_dong_code 106,790 행).",
+      "status": "partial",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "datasets/sources/code-go-kr/source.yaml",
+        "datasets/sources/code-go-kr/code-go-kr-legal-dong.contract.json"
+      ],
+      "endpoint_catalog_group": "code_go_kr",
+      "unmapped_status": "collected_only"
+    }
+  ]
+}

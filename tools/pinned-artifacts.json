@@ -33,6 +33,6 @@
     }
   },
   "contracts": [
-    "platforms/foundation-platform/contracts/lakehouse/duckdb-extensions.contract.json"
+    "contracts/lakehouse/duckdb-extensions.contract.json"
   ]
 }

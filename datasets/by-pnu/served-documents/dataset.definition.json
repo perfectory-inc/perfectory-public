@@ -1,0 +1,2843 @@
+{
+  "$schema": "scripts/catalog/definition.v1.schema.json",
+  "definition": "foundation-platform.definition.v1",
+  "group": "served-documents",
+  "by_pnu_lanes": {
+    "parcel-building-permits": {
+      "host": "parcel_by_pnu_gateway",
+      "kind": "building-permits"
+    },
+    "parcel-court-auction": {
+      "host": "parcel_by_pnu_gateway",
+      "kind": "court-auction"
+    },
+    "parcel-demolitions": {
+      "host": "parcel_by_pnu_gateway",
+      "kind": "demolitions"
+    },
+    "parcel-energy": {
+      "host": "parcel_by_pnu_gateway",
+      "kind": "energy"
+    },
+    "parcel-factories": {
+      "host": "parcel_by_pnu_gateway",
+      "kind": "factories"
+    },
+    "parcel-ownership": {
+      "host": "parcel_by_pnu_gateway",
+      "kind": "ownership"
+    },
+    "parcel-public-auction": {
+      "host": "parcel_by_pnu_gateway",
+      "kind": "public-auction"
+    },
+    "parcel-real-transaction": {
+      "host": "parcel_by_pnu_gateway",
+      "kind": "real-transaction"
+    },
+    "parcel-register-masters": {
+      "host": "parcel_by_pnu_gateway",
+      "kind": "register-masters"
+    },
+    "parcel-sub-parcels": {
+      "host": "parcel_by_pnu_gateway",
+      "kind": "sub-parcels"
+    },
+    "unit-price": {
+      "pack_only": true,
+      "pack_only_reason": "a lane of one kind of data is born serving from section packs: it never had an object lane, so its Worker never reads objects",
+      "document_key_suffix": {
+        "column": "building_id",
+        "pattern": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+        "reason": "a parcel's unit price document was up to 596 KB gzip (a large apartment complex is one parcel), over the 256 KiB whole-read bound; a document is one building of one parcel (the building's catalog id, the nil UUID for units linked to no building), at most about 148 KB measured. The key is the parcel's place then the suffix (format 2 packs); the request path is <prefix><pnu>/<suffix>"
+      },
+      "connection": "lakehouse",
+      "r2_binding": "FOUNDATION_PLATFORM_LAKEHOUSE",
+      "allowed_origins_binding": "FOUNDATION_PLATFORM_CORS_ALLOWED_ORIGINS",
+      "public_base_url_env": "FOUNDATION_PLATFORM_R2_LAKEHOUSE_PUBLIC_BASE_URL",
+      "compatibility_date": "2026-04-26",
+      "placement": {
+        "region": "aws:ap-northeast-1"
+      },
+      "placement_reason": "the bucket's location is APAC and the Worker reads it on every cold answer, while this zone's Korean traffic enters at LAX. Measured 2026-10-06 from ai-server, 1,000 PNUs per run, live copy and preview at the same placement: an R2 read of an object read before takes ~190 ms run at LAX, ~40 ms at Tokyo (aws:ap-northeast-1), ~70 ms at Seoul (aws:ap-northeast-2) and ~120 ms at Singapore (aws:ap-southeast-1). At Tokyo a cold pack answer is within the cut-over bounds of the object path; the object path's own edge-cache hits pay the LAX-Tokyo hop (warm p50 444 -> 553 ms), which is what makes the pack path's edge copies affordable to drop. Placement travels with the uploaded version (2026-10-06, a throwaway Worker split 50/50 between an unplaced version and one uploaded with this hint answered both unplaced and remote-NRT), so the canary's code phase rolls it out and back like any other change",
+      "version_metadata_binding": "FOUNDATION_PLATFORM_WORKER_VERSION",
+      "version_header": "Foundation-Worker-Version",
+      "cpu_limit_ms": 50,
+      "cpu_limit_reason": "the account is on Workers Paid (2026-10-06), whose default CPU limit is 30 s per request; an explicit limit keeps a runaway request from billing seconds of CPU. 50 ms is above every measured path: the object path runs at CPU p50 1.95 ms, the pack path passes the gzip member through, and the decompressing path for a client without gzip does one gunzip and no parse, a subset of the old four-section join that measured CPU p99 37.5 ms",
+      "cors": {
+        "grammar": "comma-separated-serialized-http-origins-v1",
+        "allow_wildcard": false,
+        "accepted": [
+          "https://app.example.test",
+          " http://localhost:3000 , https://app.example.test "
+        ],
+        "rejected": [
+          "*",
+          "file:///tmp/app",
+          "https://app.example.test/path"
+        ]
+      },
+      "content_type": "application/json; charset=utf-8",
+      "cache_control": "public, max-age=3600, s-maxage=60",
+      "manifest_cache_control": "no-cache, max-age=0",
+      "manifest_edge_cache_seconds": 60,
+      "worker_name": "foundation-unit-price-gateway",
+      "public_hostname": "api.perfectory.io",
+      "object_key": {
+        "root": "serving/unit-prices/by-pnu",
+        "generation_dir_pattern": "v[1-9][0-9]{0,17}",
+        "patch_dir_pattern": "p[1-9][0-9]{0,17}",
+        "pnu_pattern": "[0-9]{10}[1289][0-9]{8}",
+        "suffix": ".json",
+        "manifest_object": "serving/unit-prices/by-pnu/manifest.json",
+        "manifest_history_dir": "serving/unit-prices/by-pnu/manifest-history"
+      },
+      "request_path": {
+        "prefix": "/v1/unit-prices/by-pnu/",
+        "capabilities": "/v1/unit-prices/by-pnu/_capabilities",
+        "accepted_queries": []
+      },
+      "section_packs": {
+        "root": "serving/unit-prices/packs",
+        "sections": [
+          "documents"
+        ],
+        "anchor_section": "documents",
+        "preview_binding": "FOUNDATION_PLATFORM_UNIT_PRICE_PACK_PREVIEW",
+        "preview_worker": {
+          "wrangler_env": "preview",
+          "worker_name": "foundation-unit-price-gateway-preview",
+          "public_hostname": "unit-prices-preview.perfectory.io"
+        }
+      }
+    }
+  },
+  "published_schemas": [
+    {
+      "subject": "foundation-platform.parcel_building_permits_by_pnu",
+      "format": "JSON",
+      "compatibility": "FULL_TRANSITIVE",
+      "major": 1,
+      "owner": {
+        "lane": "parcel-building-permits"
+      },
+      "revision": {
+        "major": 1,
+        "revision": 5,
+        "schema_version": "foundation-platform.parcel_building_permits_by_pnu.v1",
+        "reason": "The lineage path left the document: a document is its place's, so nothing is carried into it from an older number. Revision 4: the document gains one more optional list, housing_permits ({total, records}, null when the parcel has none): the parcel's 주택인허가 기본개요 rows in the provider's words (용도·구조명, 주건축물수, 연면적, 총세대수, 승인일, 착공예정일, 착공일, 사용검사예정일, 사용검사일), newest approval first, from silver.housing_permit_basis_outline"
+      },
+      "consumers": [
+        {
+          "name": "web",
+          "at": "apps/gongzzang/web/features/parcel/facts/building-permits/building-permits.generated.ts",
+          "reason": "the parcel panel's 건축인허가 group: generated from this list and the subject's current revision (pnpm gen:schemas), so the web parses exactly what it reads",
+          "reads": [
+            {
+              "path": "schema_version",
+              "required": true
+            },
+            {
+              "path": "pnu",
+              "required": true
+            },
+            {
+              "path": "building_permits",
+              "required": true
+            },
+            {
+              "path": "building_permits.records",
+              "required": true
+            },
+            {
+              "path": "building_permits.records[].arch_kind_name",
+              "required": false
+            },
+            {
+              "path": "building_permits.records[].main_purpose_name",
+              "required": false
+            },
+            {
+              "path": "building_permits.records[].plot_area_m2",
+              "required": false
+            },
+            {
+              "path": "building_permits.records[].building_area_m2",
+              "required": false
+            },
+            {
+              "path": "building_permits.records[].total_floor_area_m2",
+              "required": false
+            },
+            {
+              "path": "building_permits.records[].permit_date",
+              "required": false
+            },
+            {
+              "path": "building_permits.records[].start_scheduled_date",
+              "required": false
+            },
+            {
+              "path": "building_permits.records[].start_delayed_date",
+              "required": false
+            },
+            {
+              "path": "building_permits.records[].start_actual_date",
+              "required": false
+            },
+            {
+              "path": "building_permits.records[].use_approval_date",
+              "required": false
+            },
+            {
+              "path": "building_permits.records[].indoor_self_parking_count",
+              "required": false
+            },
+            {
+              "path": "building_permits.records[].outdoor_self_parking_count",
+              "required": false
+            },
+            {
+              "path": "building_permits.records[].indoor_mechanical_parking_count",
+              "required": false
+            },
+            {
+              "path": "building_permits.building_outlines",
+              "required": false
+            },
+            {
+              "path": "building_permits.building_outlines.total",
+              "required": true
+            },
+            {
+              "path": "building_permits.building_outlines.records",
+              "required": true
+            },
+            {
+              "path": "building_permits.building_outlines.records[].main_annex_name",
+              "required": false
+            },
+            {
+              "path": "building_permits.building_outlines.records[].main_purpose_name",
+              "required": false
+            },
+            {
+              "path": "building_permits.building_outlines.records[].structure_name",
+              "required": false
+            },
+            {
+              "path": "building_permits.building_outlines.records[].roof_name",
+              "required": false
+            },
+            {
+              "path": "building_permits.building_outlines.records[].building_area_m2",
+              "required": false
+            },
+            {
+              "path": "building_permits.building_outlines.records[].total_floor_area_m2",
+              "required": false
+            },
+            {
+              "path": "building_permits.building_outlines.records[].far_floor_area_m2",
+              "required": false
+            },
+            {
+              "path": "building_permits.building_outlines.records[].unit_count",
+              "required": false
+            },
+            {
+              "path": "building_permits.building_outlines.records[].family_count",
+              "required": false
+            },
+            {
+              "path": "building_permits.building_outlines.records[].household_count",
+              "required": false
+            },
+            {
+              "path": "building_permits.building_outlines.records[].passenger_elevator_count",
+              "required": false
+            },
+            {
+              "path": "building_permits.building_outlines.records[].emergency_elevator_count",
+              "required": false
+            },
+            {
+              "path": "building_permits.floor_overviews",
+              "required": false
+            },
+            {
+              "path": "building_permits.floor_overviews.total",
+              "required": true
+            },
+            {
+              "path": "building_permits.floor_overviews.records",
+              "required": true
+            },
+            {
+              "path": "building_permits.floor_overviews.records[].floor_kind_name",
+              "required": false
+            },
+            {
+              "path": "building_permits.floor_overviews.records[].floor_no",
+              "required": false
+            },
+            {
+              "path": "building_permits.floor_overviews.records[].main_purpose_name",
+              "required": false
+            },
+            {
+              "path": "building_permits.floor_overviews.records[].structure_name",
+              "required": false
+            },
+            {
+              "path": "building_permits.floor_overviews.records[].floor_area_m2",
+              "required": false
+            },
+            {
+              "path": "building_permits.floor_overviews.records[].arch_kind_name",
+              "required": false
+            },
+            {
+              "path": "building_permits.site_locations",
+              "required": false
+            },
+            {
+              "path": "building_permits.site_locations.total",
+              "required": true
+            },
+            {
+              "path": "building_permits.site_locations.records",
+              "required": true
+            },
+            {
+              "path": "building_permits.site_locations.records[].representative_flag",
+              "required": false
+            },
+            {
+              "path": "building_permits.site_locations.records[].main_building_name",
+              "required": false
+            },
+            {
+              "path": "building_permits.site_locations.records[].land_category_name",
+              "required": false
+            },
+            {
+              "path": "building_permits.major_repairs",
+              "required": false
+            },
+            {
+              "path": "building_permits.major_repairs.total",
+              "required": true
+            },
+            {
+              "path": "building_permits.major_repairs.records",
+              "required": true
+            },
+            {
+              "path": "building_permits.major_repairs.records[].major_repair_kind_name",
+              "required": false
+            },
+            {
+              "path": "building_permits.major_repairs.records[].major_repair_change_name",
+              "required": false
+            },
+            {
+              "path": "building_permits.temporary_buildings",
+              "required": false
+            },
+            {
+              "path": "building_permits.temporary_buildings.total",
+              "required": true
+            },
+            {
+              "path": "building_permits.temporary_buildings.records",
+              "required": true
+            },
+            {
+              "path": "building_permits.temporary_buildings.records[].main_purpose_name",
+              "required": false
+            },
+            {
+              "path": "building_permits.temporary_buildings.records[].structure_name",
+              "required": false
+            },
+            {
+              "path": "building_permits.temporary_buildings.records[].building_area_m2",
+              "required": false
+            },
+            {
+              "path": "building_permits.temporary_buildings.records[].total_floor_area_m2",
+              "required": false
+            },
+            {
+              "path": "building_permits.temporary_buildings.records[].plot_area_m2",
+              "required": false
+            },
+            {
+              "path": "building_permits.temporary_buildings.records[].ground_floor_count",
+              "required": false
+            },
+            {
+              "path": "building_permits.temporary_buildings.records[].existence_expiry_date",
+              "required": false
+            },
+            {
+              "path": "building_permits.annex_parkings",
+              "required": false
+            },
+            {
+              "path": "building_permits.annex_parkings.total",
+              "required": true
+            },
+            {
+              "path": "building_permits.annex_parkings.records",
+              "required": true
+            },
+            {
+              "path": "building_permits.annex_parkings.records[].land_category_name",
+              "required": false
+            },
+            {
+              "path": "building_permits.annex_parkings.records[].related_jibun_name",
+              "required": false
+            },
+            {
+              "path": "building_permits.structures",
+              "required": false
+            },
+            {
+              "path": "building_permits.structures.total",
+              "required": true
+            },
+            {
+              "path": "building_permits.structures.records",
+              "required": true
+            },
+            {
+              "path": "building_permits.structures.records[].facility_kind_name",
+              "required": false
+            },
+            {
+              "path": "building_permits.structures.records[].structure_name",
+              "required": false
+            },
+            {
+              "path": "building_permits.structures.records[].length",
+              "required": false
+            },
+            {
+              "path": "building_permits.structures.records[].height",
+              "required": false
+            },
+            {
+              "path": "building_permits.structures.records[].area_m2",
+              "required": false
+            },
+            {
+              "path": "building_permits.structures.records[].building_coverage_ratio",
+              "required": false
+            },
+            {
+              "path": "building_permits.structures.records[].zone_name",
+              "required": false
+            },
+            {
+              "path": "building_permits.structures.records[].district_name",
+              "required": false
+            },
+            {
+              "path": "building_permits.structures.records[].precinct_name",
+              "required": false
+            },
+            {
+              "path": "building_permits.regular_inspections",
+              "required": false
+            },
+            {
+              "path": "building_permits.regular_inspections.total",
+              "required": true
+            },
+            {
+              "path": "building_permits.regular_inspections.records",
+              "required": true
+            },
+            {
+              "path": "building_permits.regular_inspections.records[].inspection_agency_name",
+              "required": false
+            },
+            {
+              "path": "building_permits.regular_inspections.records[].inspection_start_date",
+              "required": false
+            },
+            {
+              "path": "building_permits.regular_inspections.records[].processed_date",
+              "required": false
+            },
+            {
+              "path": "building_permits.housing_permits",
+              "required": false
+            },
+            {
+              "path": "building_permits.housing_permits.total",
+              "required": true
+            },
+            {
+              "path": "building_permits.housing_permits.records",
+              "required": true
+            },
+            {
+              "path": "building_permits.housing_permits.records[].purpose_name",
+              "required": false
+            },
+            {
+              "path": "building_permits.housing_permits.records[].structure_name",
+              "required": false
+            },
+            {
+              "path": "building_permits.housing_permits.records[].main_building_count",
+              "required": false
+            },
+            {
+              "path": "building_permits.housing_permits.records[].total_floor_area_m2",
+              "required": false
+            },
+            {
+              "path": "building_permits.housing_permits.records[].total_household_count",
+              "required": false
+            },
+            {
+              "path": "building_permits.housing_permits.records[].approval_date",
+              "required": false
+            },
+            {
+              "path": "building_permits.housing_permits.records[].start_scheduled_date",
+              "required": false
+            },
+            {
+              "path": "building_permits.housing_permits.records[].start_actual_date",
+              "required": false
+            },
+            {
+              "path": "building_permits.housing_permits.records[].use_inspection_scheduled_date",
+              "required": false
+            },
+            {
+              "path": "building_permits.housing_permits.records[].use_inspection_date",
+              "required": false
+            },
+            {
+              "path": "building_permit_total",
+              "required": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "subject": "foundation-platform.parcel_court_auction_by_pnu",
+      "format": "JSON",
+      "compatibility": "FULL_TRANSITIVE",
+      "major": 1,
+      "owner": {
+        "lane": "parcel-court-auction"
+      },
+      "revision": {
+        "major": 1,
+        "revision": 17,
+        "schema_version": "foundation-platform.parcel_court_auction_by_pnu.v1",
+        "reason": "The lineage path left the document: a document is its place's, so nothing is carried into it from an older number. Revision 16: a case names its 당사자, 임차인 and 감정평가사 as the site writes them"
+      },
+      "consumers": [
+        {
+          "name": "web",
+          "at": "apps/gongzzang/web/features/parcel/facts/court-auction/court-auction.generated.ts",
+          "reason": "the 경매 panel, its items in progress and its 매각결과: generated from this list and the subject's current revision (pnpm gen:schemas); each item's 물건상세: 사건·매각물건명세서·기일내역·목록내역·제시외건물·감정평가요항표; the names the site gives their codes (기일결과 매각·유찰, 기일종류, 목록구분, 물건종류, 입찰구분, 감정요항표 항목); the case's 관련사건·당사자·목록별 종국결과·현황조사서·감정평가; the 감정평가서 PDF; the case's 문건·송달, never a name; the newest 현황조사 round's 임대차관계, never a name; the 매각공고's 정정·취소·변경 of the item; the case's 배당요구종기공고",
+          "reads": [
+            {
+              "path": "schema_version",
+              "required": true
+            },
+            {
+              "path": "pnu",
+              "required": true
+            },
+            {
+              "path": "court_auction",
+              "required": true
+            },
+            {
+              "path": "court_auction.rounds",
+              "required": true
+            },
+            {
+              "path": "court_auction.source_attribution",
+              "required": true
+            },
+            {
+              "path": "court_auction.rounds[].court_office_code",
+              "required": true
+            },
+            {
+              "path": "court_auction.rounds[].case_no",
+              "required": true
+            },
+            {
+              "path": "court_auction.rounds[].property_seq",
+              "required": true
+            },
+            {
+              "path": "court_auction.rounds[].user_case_no",
+              "required": false
+            },
+            {
+              "path": "court_auction.rounds[].court_name",
+              "required": false
+            },
+            {
+              "path": "court_auction.rounds[].department_name",
+              "required": false
+            },
+            {
+              "path": "court_auction.rounds[].building_name",
+              "required": false
+            },
+            {
+              "path": "court_auction.rounds[].print_address_raw",
+              "required": false
+            },
+            {
+              "path": "court_auction.rounds[].appraisal_amount_krw",
+              "required": false
+            },
+            {
+              "path": "court_auction.rounds[].minimum_bid_price_krw",
+              "required": false
+            },
+            {
+              "path": "court_auction.rounds[].sale_amount_krw",
+              "required": false
+            },
+            {
+              "path": "court_auction.rounds[].sale_date",
+              "required": false
+            },
+            {
+              "path": "court_auction.rounds[].sale_time_raw",
+              "required": false
+            },
+            {
+              "path": "court_auction.rounds[].sale_place",
+              "required": false
+            },
+            {
+              "path": "court_auction.rounds[].failed_bid_count",
+              "required": false
+            },
+            {
+              "path": "court_auction.items",
+              "required": false
+            },
+            {
+              "path": "court_auction.items[].court_office_code",
+              "required": true
+            },
+            {
+              "path": "court_auction.items[].case_no",
+              "required": true
+            },
+            {
+              "path": "court_auction.items[].property_seq",
+              "required": true
+            },
+            {
+              "path": "court_auction.cases",
+              "required": false
+            },
+            {
+              "path": "court_auction.cases[].court_office_code",
+              "required": true
+            },
+            {
+              "path": "court_auction.cases[].case_no",
+              "required": true
+            },
+            {
+              "path": "court_auction.cases[].photos",
+              "required": false
+            },
+            {
+              "path": "court_auction.cases[].photos[].sha256",
+              "required": true
+            },
+            {
+              "path": "court_auction.cases[].photos[].media_kind",
+              "required": true
+            },
+            {
+              "path": "court_auction.cases[].photos[].media_format",
+              "required": true
+            },
+            {
+              "path": "court_auction.cases[].photos[].title",
+              "required": false
+            },
+            {
+              "path": "court_auction.sale_results",
+              "required": false
+            },
+            {
+              "path": "court_auction.sale_results[].case_no",
+              "required": false
+            },
+            {
+              "path": "court_auction.sale_results[].property_seq",
+              "required": false
+            },
+            {
+              "path": "court_auction.sale_results[].user_case_no",
+              "required": false
+            },
+            {
+              "path": "court_auction.sale_results[].court_name",
+              "required": false
+            },
+            {
+              "path": "court_auction.sale_results[].department_name",
+              "required": false
+            },
+            {
+              "path": "court_auction.sale_results[].building_name",
+              "required": false
+            },
+            {
+              "path": "court_auction.sale_results[].print_address_raw",
+              "required": false
+            },
+            {
+              "path": "court_auction.sale_results[].appraisal_amount_krw",
+              "required": false
+            },
+            {
+              "path": "court_auction.sale_results[].minimum_bid_price_krw",
+              "required": false
+            },
+            {
+              "path": "court_auction.sale_results[].sale_amount_krw",
+              "required": false
+            },
+            {
+              "path": "court_auction.sale_results[].sale_date",
+              "required": false
+            },
+            {
+              "path": "court_auction.sale_results[].failed_bid_count",
+              "required": false
+            },
+            {
+              "path": "court_auction.sale_result_total",
+              "required": false
+            },
+            {
+              "path": "court_auction.cases[].case",
+              "required": false
+            },
+            {
+              "path": "court_auction.cases[].case.case_name",
+              "required": false
+            },
+            {
+              "path": "court_auction.cases[].case.case_received_date",
+              "required": false
+            },
+            {
+              "path": "court_auction.cases[].case.commencement_date",
+              "required": false
+            },
+            {
+              "path": "court_auction.cases[].case.claim_amount_krw",
+              "required": false
+            },
+            {
+              "path": "court_auction.cases[].case.dividend_demand_deadline",
+              "required": false
+            },
+            {
+              "path": "court_auction.items[].spec",
+              "required": false
+            },
+            {
+              "path": "court_auction.items[].spec.spec_written_date",
+              "required": false
+            },
+            {
+              "path": "court_auction.items[].spec.first_rank_setting",
+              "required": false
+            },
+            {
+              "path": "court_auction.items[].spec.assumed_rights",
+              "required": false
+            },
+            {
+              "path": "court_auction.items[].spec.superficies",
+              "required": false
+            },
+            {
+              "path": "court_auction.items[].spec.spec_remarks",
+              "required": false
+            },
+            {
+              "path": "court_auction.items[].spec.item_remarks",
+              "required": false
+            },
+            {
+              "path": "court_auction.items[].spec.sale_decision_date",
+              "required": false
+            },
+            {
+              "path": "court_auction.items[].spec.deposit_rate_percent",
+              "required": false
+            },
+            {
+              "path": "court_auction.items[].spec.item_usage_name",
+              "required": false
+            },
+            {
+              "path": "court_auction.items[].spec.bid_kind_name",
+              "required": false
+            },
+            {
+              "path": "court_auction.items[].schedule",
+              "required": true
+            },
+            {
+              "path": "court_auction.items[].schedule[].schedule_date",
+              "required": false
+            },
+            {
+              "path": "court_auction.items[].schedule[].schedule_time_raw",
+              "required": false
+            },
+            {
+              "path": "court_auction.items[].schedule[].schedule_place",
+              "required": false
+            },
+            {
+              "path": "court_auction.items[].schedule[].minimum_bid_price_krw",
+              "required": false
+            },
+            {
+              "path": "court_auction.items[].schedule[].schedule_kind_name",
+              "required": false
+            },
+            {
+              "path": "court_auction.items[].schedule[].result_name",
+              "required": false
+            },
+            {
+              "path": "court_auction.items[].objects",
+              "required": true
+            },
+            {
+              "path": "court_auction.items[].objects[].object_seq",
+              "required": true
+            },
+            {
+              "path": "court_auction.items[].objects[].realty_kind",
+              "required": false
+            },
+            {
+              "path": "court_auction.items[].objects[].land_category",
+              "required": false
+            },
+            {
+              "path": "court_auction.items[].objects[].area_raw",
+              "required": false
+            },
+            {
+              "path": "court_auction.items[].objects[].building_structure",
+              "required": false
+            },
+            {
+              "path": "court_auction.items[].objects[].appraisal_amount_krw",
+              "required": false
+            },
+            {
+              "path": "court_auction.items[].objects[].list_kind_name",
+              "required": false
+            },
+            {
+              "path": "court_auction.items[].annexes",
+              "required": true
+            },
+            {
+              "path": "court_auction.items[].annexes[].object_seq",
+              "required": true
+            },
+            {
+              "path": "court_auction.items[].annexes[].usage_raw",
+              "required": false
+            },
+            {
+              "path": "court_auction.items[].annexes[].structure_raw",
+              "required": false
+            },
+            {
+              "path": "court_auction.items[].annexes[].area_raw",
+              "required": false
+            },
+            {
+              "path": "court_auction.cases[].appraisal_points",
+              "required": true
+            },
+            {
+              "path": "court_auction.cases[].appraisal_points[].content",
+              "required": false
+            },
+            {
+              "path": "court_auction.cases[].appraisal_points[].item_name",
+              "required": false
+            },
+            {
+              "path": "court_auction.items[].objects[].closure_kind_name",
+              "required": false
+            },
+            {
+              "path": "court_auction.cases[].related_cases",
+              "required": false
+            },
+            {
+              "path": "court_auction.cases[].related_cases[].related_user_case_no",
+              "required": false
+            },
+            {
+              "path": "court_auction.cases[].related_cases[].relation_kind_name",
+              "required": false
+            },
+            {
+              "path": "court_auction.cases[].parties",
+              "required": false
+            },
+            {
+              "path": "court_auction.cases[].parties[].kind_name",
+              "required": false
+            },
+            {
+              "path": "court_auction.cases[].parties[].count",
+              "required": false
+            },
+            {
+              "path": "court_auction.cases[].survey",
+              "required": false
+            },
+            {
+              "path": "court_auction.cases[].survey.surveyed_raw",
+              "required": false
+            },
+            {
+              "path": "court_auction.cases[].survey.possession_summary",
+              "required": false
+            },
+            {
+              "path": "court_auction.cases[].survey.lease_text",
+              "required": false
+            },
+            {
+              "path": "court_auction.cases[].survey.objects",
+              "required": false
+            },
+            {
+              "path": "court_auction.cases[].survey.objects[].object_seq",
+              "required": false
+            },
+            {
+              "path": "court_auction.cases[].survey.objects[].possession_text",
+              "required": false
+            },
+            {
+              "path": "court_auction.cases[].survey.objects[].lease_count",
+              "required": false
+            },
+            {
+              "path": "court_auction.cases[].appraisal",
+              "required": false
+            },
+            {
+              "path": "court_auction.cases[].appraisal.price_basis_date",
+              "required": false
+            },
+            {
+              "path": "court_auction.cases[].appraisal.written_date",
+              "required": false
+            },
+            {
+              "path": "court_auction.cases[].appraisal.opinion",
+              "required": false
+            },
+            {
+              "path": "court_auction.cases[].appraisal.report",
+              "required": false
+            },
+            {
+              "path": "court_auction.cases[].appraisal.report.sha256",
+              "required": false
+            },
+            {
+              "path": "court_auction.cases[].appraisal.report.media_format",
+              "required": false
+            },
+            {
+              "path": "court_auction.cases[].filings",
+              "required": false
+            },
+            {
+              "path": "court_auction.cases[].filings[].received_date",
+              "required": false
+            },
+            {
+              "path": "court_auction.cases[].filings[].filer_role",
+              "required": false
+            },
+            {
+              "path": "court_auction.cases[].filings[].document_kind",
+              "required": false
+            },
+            {
+              "path": "court_auction.cases[].filings[].action",
+              "required": false
+            },
+            {
+              "path": "court_auction.cases[].filings[].result",
+              "required": false
+            },
+            {
+              "path": "court_auction.cases[].deliveries",
+              "required": false
+            },
+            {
+              "path": "court_auction.cases[].deliveries[].registered_date",
+              "required": false
+            },
+            {
+              "path": "court_auction.cases[].deliveries[].reached_date",
+              "required": false
+            },
+            {
+              "path": "court_auction.cases[].deliveries[].delivery_result",
+              "required": false
+            },
+            {
+              "path": "court_auction.cases[].deliveries[].recipient_role",
+              "required": false
+            },
+            {
+              "path": "court_auction.cases[].deliveries[].document_kind",
+              "required": false
+            },
+            {
+              "path": "court_auction.cases[].deliveries[].action",
+              "required": false
+            },
+            {
+              "path": "court_auction.cases[].survey.tenants",
+              "required": false
+            },
+            {
+              "path": "court_auction.cases[].survey.tenants[].object_seq",
+              "required": false
+            },
+            {
+              "path": "court_auction.cases[].survey.tenants[].usage_raw",
+              "required": false
+            },
+            {
+              "path": "court_auction.cases[].survey.tenants[].deposit_raw",
+              "required": false
+            },
+            {
+              "path": "court_auction.cases[].survey.tenants[].monthly_rent_raw",
+              "required": false
+            },
+            {
+              "path": "court_auction.cases[].survey.tenants[].move_in_raw",
+              "required": false
+            },
+            {
+              "path": "court_auction.cases[].survey.tenants[].fixed_date_raw",
+              "required": false
+            },
+            {
+              "path": "court_auction.cases[].survey.tenants[].leased_part_raw",
+              "required": false
+            },
+            {
+              "path": "court_auction.items[].notice_changes",
+              "required": false
+            },
+            {
+              "path": "court_auction.items[].notice_changes[].list",
+              "required": false
+            },
+            {
+              "path": "court_auction.items[].notice_changes[].change_date",
+              "required": false
+            },
+            {
+              "path": "court_auction.items[].notice_changes[].change_text",
+              "required": false
+            },
+            {
+              "path": "court_auction.cases[].dividend_notice",
+              "required": false
+            },
+            {
+              "path": "court_auction.cases[].dividend_notice.commencement_date",
+              "required": false
+            },
+            {
+              "path": "court_auction.cases[].dividend_notice.notice_date",
+              "required": false
+            },
+            {
+              "path": "court_auction.cases[].dividend_notice.deadline_date",
+              "required": false
+            }
+          ]
+        },
+        {
+          "name": "foundation-by-pnu-gateway",
+          "at": "apps/edge/foundation-by-pnu-gateway/src/schemas.ts",
+          "reason": "the parcel Worker serves the document bytes as they are and reads none of its fields; it holds the manifest's record of the document schema to the subject's majors",
+          "reads": []
+        }
+      ]
+    },
+    {
+      "subject": "foundation-platform.parcel_demolitions_by_pnu",
+      "format": "JSON",
+      "compatibility": "FULL_TRANSITIVE",
+      "major": 1,
+      "owner": {
+        "lane": "parcel-demolitions"
+      },
+      "revision": {
+        "major": 1,
+        "revision": 3,
+        "schema_version": "foundation-platform.parcel_demolitions_by_pnu.v1",
+        "reason": "The lineage path left the document: a document is its place's, so nothing is carried into it from an older number. Revision 2: a record may be a 건축물대장 말소: register_closure_kind_name, register_closure_date and use_approval_date, beside or without a 철거·멸실 report, whose fields are then null"
+      },
+      "consumers": [
+        {
+          "name": "web",
+          "at": "apps/gongzzang/web/features/parcel/facts/demolitions/demolitions.generated.ts",
+          "reason": "the parcel panel's 멸실된 건물 group: generated from this list and the subject's current revision (pnpm gen:schemas), so the web parses exactly what it reads",
+          "reads": [
+            {
+              "path": "schema_version",
+              "required": true
+            },
+            {
+              "path": "pnu",
+              "required": true
+            },
+            {
+              "path": "demolitions",
+              "required": true
+            },
+            {
+              "path": "demolitions.records",
+              "required": true
+            },
+            {
+              "path": "demolitions.records[].demolition_kind_name",
+              "required": false
+            },
+            {
+              "path": "demolitions.records[].demolition_start_date",
+              "required": false
+            },
+            {
+              "path": "demolitions.records[].demolition_end_date",
+              "required": false
+            },
+            {
+              "path": "demolitions.records[].demolition_loss_date",
+              "required": false
+            },
+            {
+              "path": "demolitions.records[].total_floor_area_m2",
+              "required": false
+            },
+            {
+              "path": "demolitions.records[].building_count",
+              "required": false
+            },
+            {
+              "path": "demolitions.records[].main_purpose_name",
+              "required": false
+            },
+            {
+              "path": "demolitions.records[].structure_name",
+              "required": false
+            },
+            {
+              "path": "demolitions.records[].register_closure_kind_name",
+              "required": false
+            },
+            {
+              "path": "demolitions.records[].register_closure_date",
+              "required": false
+            },
+            {
+              "path": "demolitions.records[].use_approval_date",
+              "required": false
+            },
+            {
+              "path": "demolition_total",
+              "required": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "subject": "foundation-platform.parcel_energy_by_pnu",
+      "format": "JSON",
+      "compatibility": "FULL_TRANSITIVE",
+      "major": 1,
+      "owner": {
+        "lane": "parcel-energy"
+      },
+      "revision": {
+        "major": 1,
+        "revision": 2,
+        "schema_version": "foundation-platform.parcel_energy_by_pnu.v1",
+        "reason": "The lineage path left the document: a document is its place's, so nothing is carried into it from an older number. Revision 1: the first document: a parcel's twelve newest usage months of 전기 (kWh) and 가스 사용량, summed per month from the 지번's rows, from silver.building_energy_monthly_electricity and _gas"
+      },
+      "consumers": [
+        {
+          "name": "web",
+          "at": "apps/gongzzang/web/features/parcel/facts/energy/energy.generated.ts",
+          "reason": "the parcel panel's 에너지 사용량 group: generated from this list and the subject's current revision (pnpm gen:schemas), so the web parses exactly what it reads",
+          "reads": [
+            {
+              "path": "schema_version",
+              "required": true
+            },
+            {
+              "path": "pnu",
+              "required": true
+            },
+            {
+              "path": "energy",
+              "required": true
+            },
+            {
+              "path": "energy.months",
+              "required": true
+            },
+            {
+              "path": "energy.months[].use_ym",
+              "required": true
+            },
+            {
+              "path": "energy.months[].electricity_usage",
+              "required": false
+            },
+            {
+              "path": "energy.months[].electricity_rows",
+              "required": true
+            },
+            {
+              "path": "energy.months[].gas_usage",
+              "required": false
+            },
+            {
+              "path": "energy.months[].gas_rows",
+              "required": true
+            },
+            {
+              "path": "energy.electricity_unit",
+              "required": true
+            },
+            {
+              "path": "energy.latest_use_ym",
+              "required": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "subject": "foundation-platform.parcel_factories_by_pnu",
+      "format": "JSON",
+      "compatibility": "FULL_TRANSITIVE",
+      "major": 1,
+      "owner": {
+        "lane": "parcel-factories"
+      },
+      "revision": {
+        "major": 1,
+        "revision": 3,
+        "schema_version": "foundation-platform.parcel_factories_by_pnu.v1",
+        "reason": "The lineage path left the document: a document is its place's, so nothing is carried into it from an older number. Revision 2: representative_lot: a factory whose road address spans several lots stands on the address's representative one, and the reader is told so"
+      },
+      "consumers": [
+        {
+          "name": "web",
+          "at": "apps/gongzzang/web/features/parcel/facts/factories/factories.generated.ts",
+          "reason": "the parcel panel's 등록공장 group: generated from this list and the subject's current revision (pnpm gen:schemas), so the web parses exactly what it reads",
+          "reads": [
+            {
+              "path": "schema_version",
+              "required": true
+            },
+            {
+              "path": "pnu",
+              "required": true
+            },
+            {
+              "path": "factories",
+              "required": true
+            },
+            {
+              "path": "factories.records",
+              "required": true
+            },
+            {
+              "path": "factories.records[].company_name",
+              "required": false
+            },
+            {
+              "path": "factories.records[].complex_name",
+              "required": false
+            },
+            {
+              "path": "factories.records[].products",
+              "required": false
+            },
+            {
+              "path": "factories.records[].representative_lot",
+              "required": false
+            },
+            {
+              "path": "factory_total",
+              "required": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "subject": "foundation-platform.parcel_ownership_by_pnu",
+      "format": "JSON",
+      "compatibility": "FULL_TRANSITIVE",
+      "major": 1,
+      "owner": {
+        "lane": "parcel-ownership"
+      },
+      "revision": {
+        "major": 1,
+        "revision": 3,
+        "schema_version": "foundation-platform.parcel_ownership_by_pnu.v1",
+        "reason": "The lineage path left the document: a document is its place's, so nothing is carried into it from an older number. Revision 2: 거주지구분 left the document with the source that named it (the monthly AL_D401 has no such column): a parcel's own co-owners (소유구분, 국가기관구분, 소유권변동원인·일자, 공유인수) and, for a collective building on it, its unit owners counted by 소유구분, from silver.land_ownership; the Gold JSON column as written, nulls included"
+      },
+      "consumers": [
+        {
+          "name": "web",
+          "at": "apps/gongzzang/web/features/parcel/facts/land/ownership.generated.ts",
+          "reason": "the parcel panel's 소유 group: generated from this list and the subject's current revision (pnpm gen:schemas), so the web parses exactly what it reads",
+          "reads": [
+            {
+              "path": "schema_version",
+              "required": true
+            },
+            {
+              "path": "pnu",
+              "required": true
+            },
+            {
+              "path": "ownership",
+              "required": true
+            },
+            {
+              "path": "ownership.owners",
+              "required": true
+            },
+            {
+              "path": "ownership.owners[].co_owner_serial_no",
+              "required": true
+            },
+            {
+              "path": "ownership.owners[].ownership_kind_name",
+              "required": false
+            },
+            {
+              "path": "ownership.owners[].ownership_change_reason",
+              "required": false
+            },
+            {
+              "path": "ownership.owners[].ownership_changed_on",
+              "required": false
+            },
+            {
+              "path": "ownership.unit_owner_total",
+              "required": true
+            },
+            {
+              "path": "ownership.unit_owner_kinds",
+              "required": true
+            },
+            {
+              "path": "ownership.unit_owner_kinds[].ownership_kind_name",
+              "required": false
+            },
+            {
+              "path": "ownership.unit_owner_kinds[].count",
+              "required": true
+            },
+            {
+              "path": "ownership.base_year_month",
+              "required": false
+            },
+            {
+              "path": "owner_total",
+              "required": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "subject": "foundation-platform.parcel_public_auction_by_pnu",
+      "format": "JSON",
+      "compatibility": "FULL_TRANSITIVE",
+      "major": 1,
+      "owner": {
+        "lane": "parcel-public-auction"
+      },
+      "revision": {
+        "major": 1,
+        "revision": 12,
+        "schema_version": "foundation-platform.parcel_public_auction_by_pnu.v1",
+        "reason": "The lineage path left the document: a document is its place's, so nothing is carried into it from an older number. Revision 11: an item's 임차인, 등기 권리자, 배분요구 권리자 and 점유관계인 are named, as its source does",
+        "aliases": [
+          "foundation-platform.parcel_public_auction_by_pnu.v2"
+        ]
+      },
+      "consumers": [
+        {
+          "name": "web",
+          "at": "apps/gongzzang/web/features/parcel/facts/public-auction/public-auction.generated.ts",
+          "reason": "the 공매 panel: generated from this list and the subject's current revision (pnpm gen:schemas), so the web parses exactly what it reads",
+          "reads": [
+            {
+              "path": "schema_version",
+              "required": true
+            },
+            {
+              "path": "pnu",
+              "required": true
+            },
+            {
+              "path": "public_auction",
+              "required": true
+            },
+            {
+              "path": "public_auction.rounds",
+              "required": true
+            },
+            {
+              "path": "public_auction.rounds[].item_name",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].appraisal_amount_krw",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].lowest_bid_price_krw",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].bid_begins_at",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].bid_ends_at",
+              "required": true
+            },
+            {
+              "path": "public_auction.rounds[].pbct_nsq",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].land_area_m2",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].building_area_m2",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].share_item_yn",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].usg_scls_ctgr_name",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].usg_mcls_ctgr_name",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].usg_lcls_ctgr_name",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].photos",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].photos[].sha256",
+              "required": true
+            },
+            {
+              "path": "public_auction.items[].photos[].media_kind",
+              "required": true
+            },
+            {
+              "path": "public_auction.items[].photos[].sequence",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].photos[].title",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].photos[].media_format",
+              "required": true
+            },
+            {
+              "path": "public_auction.items[].photos[].size_bytes",
+              "required": true
+            },
+            {
+              "path": "public_auction.items[].photos[].original",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].photos[].original.sha256",
+              "required": true
+            },
+            {
+              "path": "public_auction.items[].photos[].original.media_format",
+              "required": true
+            },
+            {
+              "path": "public_auction.rounds[].cltr_mng_no",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].onbid_pbanc_no",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].pbct_no",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].first_bid_price_krw",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].usbd_nft",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].prpt_div_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].dsps_mthod_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].cptn_mthod_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].bid_mthod_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].bid_div_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].pbct_stat_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].org_name",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].rqst_org_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].apsl_prc_ctrs_lowst_bid_rto",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].fee_rate",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].dtbt_rqr_edtm_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].evc_rsby_trgt_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].pvct_trgt_yn",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].batc_bid_yn",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].crtn_yn",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].eltr_grpr_use_yn",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].collb_bid_psbl_yn",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].subt_bid_psbl_yn",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].twtm_gthr_bid_psbl_yn",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].rent_mthod_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].rent_perd_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].cltr_mng_no",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].history",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].media",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.zadr_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.cltr_radr",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.loc_vnty_pscd_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.utlz_pscd_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.icdl_cdtn_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.pytn_mtrs_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.dspl_vld_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.purr_qlfc_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.cltr_etc_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.frst_pbanc_ymd",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.sqms_list",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.sqms_list[].cland_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.sqms_list[].sqms_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.sqms_list[].purs_alc_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.sqms_list[].dtl_cltr_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.apsl_evl_clg_list",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.apsl_evl_clg_list[].apsl_evl_org_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.apsl_evl_clg_list[].apsl_appr_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.apsl_evl_clg_list[].apsl_evl_ymd",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.apsl_evl_clg_list[].apsl_evl_amt",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.apsl_evl_clg_list[].sha256",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.apsl_evl_clg_list[].media_format",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.leas_inf_list",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.leas_inf_list[].irst_div_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.leas_inf_list[].bid_grtee_amt",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.leas_inf_list[].mthr_amt",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.leas_inf_list[].conv_grtee_amt",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.leas_inf_list[].cfmtn_ymd",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.leas_inf_list[].mvin_ymd",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.rgst_prmr_inf_list",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.rgst_prmr_inf_list[].irst_div_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.rgst_prmr_inf_list[].rgst_ymd",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.rgst_prmr_inf_list[].inpr_stng_amt",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.dtbt_rqr_mtrs_list",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.dtbt_rqr_mtrs_list[].rgt_rel_cd_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.dtbt_rqr_mtrs_list[].stng_ymd",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.dtbt_rqr_mtrs_list[].bond_dclr_stng_amt",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.dtbt_rqr_mtrs_list[].dtbt_rqr_yn",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.dtbt_rqr_mtrs_list[].dtbt_rqr_ymd",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.dtbt_rqr_mtrs_list[].dtbt_rqr_amt",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.dtbt_rqr_mtrs_list[].ersr_psbl_yn",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.dtbt_rqr_mtrs_list[].etc_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.ocpy_rel_list",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.ocpy_rel_list[].ocpy_rel_cd_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.ocpy_rel_list[].ctrt_ymd",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.ocpy_rel_list[].mvin_ymd",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.ocpy_rel_list[].cfmtn_ymd",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.ocpy_rel_list[].acpm_grtee_amt",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.ocpy_rel_list[].rnt_amt",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.ocpy_rel_list[].lsd_part_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.paps_inf",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.paps_inf[].dlgt_org_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.paps_inf[].mng_no",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.paps_inf[].pbanc_ymd",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.paps_inf[].dtbt_rqr_edtm_ymd",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.paps_inf[].pbct_tdps",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.paps_inf[].zadr",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.paps_inf[].alc_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.paps_inf[].pbct_espc",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.paps_inf[].bid_perd",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.paps_inf[].opbd_ymd",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.paps_inf[].dodisp_dudt",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.paps_inf[].ersr_excl_rgt_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.paps_inf[].stty_ebr_vld_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.paps_inf[].pytn_mtrs_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.paps_inf[].prcv_ymd",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.paps_inf[].etc_smry_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.paps_inf[].szr_prpt_indct_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.batc_bid_cltr_clg_list",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.batc_bid_cltr_clg_list[].cltr_mng_no",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.batc_bid_cltr_clg_list[].onbid_cltr_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.batc_bid_cltr_clg_list[].apsl_evl_amt",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.batc_bid_cltr_clg_list[].land_sqms",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.batc_bid_cltr_clg_list[].bld_sqms",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.crtn_lst_clg_list",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.crtn_lst_clg_list[].crtn_ymd",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.crtn_lst_clg_list[].crtn_item_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.crtn_lst_clg_list[].bfmdf_lst_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.crtn_lst_clg_list[].afmdf_lst_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.pbct_tdps_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.pcmt_pay_mtd_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.pcmt_pay_term_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.bid_vld_crtr_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.qlfc_lmt_cdtn_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.rgn_lmt_cdtn_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.etc_lmt_cdtn_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.ptct_cmsn",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.bid_rltn_dcmt_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.nrnk_aply_psbl_yn",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.tdps_sbtn_dcmt_yn",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.bid_ptct_aply_yn",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.pytn_mtrs_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.cseq_bid_inf_clg_list",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.cseq_bid_inf_clg_list[].pbct_nsq",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.cseq_bid_inf_clg_list[].bid_div_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.cseq_bid_inf_clg_list[].cltr_bid_bgng_dt",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.cseq_bid_inf_clg_list[].cltr_bid_end_dt",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.cseq_bid_inf_clg_list[].cltr_opbd_dt",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.cseq_bid_inf_clg_list[].pbct_opbd_plc_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.cseq_bid_inf_clg_list[].lowst_bid_prc_indct_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.cseq_bid_inf_clg_list[].cltr_dodisp_dt",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.prcn_bid_clg_list",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.prcn_bid_clg_list[].pbct_nsq",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.prcn_bid_clg_list[].cltr_opbd_dt",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.prcn_bid_clg_list[].pbct_stat_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.prcn_bid_clg_list[].lowst_bid_prc_indct_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.prcn_bid_clg_list[].scfb_amt",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].history[].pbct_nsq",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].history[].pbct_stat_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].history[].opened_at",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].history[].lowest_bid_price_krw",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].history[].winning_bid_amount_krw",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].history[].valid_bidder_count",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].history[].invalid_bidder_count",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].history[].rtrcn_rsn_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].media[].sha256",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].media[].media_kind",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].media[].sequence",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].media[].media_format",
+              "required": false
+            },
+            {
+              "path": "public_auction.announcements",
+              "required": false
+            },
+            {
+              "path": "public_auction.announcements[].onbid_pbanc_no",
+              "required": false
+            },
+            {
+              "path": "public_auction.announcements[].pbct_no",
+              "required": false
+            },
+            {
+              "path": "public_auction.announcements[].pbanc_mng_no",
+              "required": false
+            },
+            {
+              "path": "public_auction.announcements[].onbid_pbanc_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.announcements[].pbanc_kind_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.announcements[].org_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.announcements[].rspb_sbr_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.announcements[].pbanc_ymd",
+              "required": false
+            },
+            {
+              "path": "public_auction.announcements[].cltr_opbd_dt",
+              "required": false
+            },
+            {
+              "path": "public_auction.announcements[].exct_stat_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.announcements[].pbanc_ptct_qlfc_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.announcements[].ptct_cmsn",
+              "required": false
+            },
+            {
+              "path": "public_auction.announcements[].pbanc_rtrcn_rsn_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.announcements[].anncm_al_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.announcements[].anncm_al_cont_omitted",
+              "required": false
+            },
+            {
+              "path": "public_auction.announcements[].atch_file_list",
+              "required": false
+            },
+            {
+              "path": "public_auction.announcements[].atch_file_list[].paper_kind",
+              "required": false
+            },
+            {
+              "path": "public_auction.announcements[].atch_file_list[].sha256",
+              "required": false
+            },
+            {
+              "path": "public_auction.announcements[].atch_file_list[].media_format",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].totalamt_unpc_div_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].bid_prgn_nft",
+              "required": false
+            },
+            {
+              "path": "public_auction.rounds[].frst_ctrs_lowst_bid_prc_rto",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.batc_bid_cltr_clg_list[].prpt_div_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.batc_bid_cltr_clg_list[].dsps_mthod_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.batc_bid_cltr_clg_list[].cltr_usg_scls_ctgr_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].detail.batc_bid_cltr_clg_list[].usbd_nft",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.smns_ip_dpcn_bid_blckt_yn",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.tdps_sbtn_dcmt_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.tdps_sbtn_dcmt_sbmsn_term_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.tdps_sbtn_dcmt_sbmsn_mthod_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.bid_ptct_aply_dcmt_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.bid_ptct_aply_term_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.bid_ptct_dcmt_sbmsn_mthod_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.bid_rltn_dcmt_sbmsn_term_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.bid_rltn_dcmt_sbmsn_mthod_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.collb_mthod_dcmt_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.collb_dcmt_sbmsn_mthod_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.collb_dcmt_sbmsn_term_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.subt_bid_dcmt_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.subt_bid_dcmt_sbmsn_mthod_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.subt_bid_dcmt_sbmsn_term_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.evl_ptdb_clg_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.evl_perd_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.bid_prc_asmc_calcw_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.min_esure_amt",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.min_esure_rate",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.crtr_amt",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.crtr_rate",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.rsv_prc_rng_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.rsv_prc_chc_num",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.rsv_prc_etmt_num",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.tplm_crrt",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.rsnb_hghprc_cfct",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.crtr_amt_bid_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.opsn_cltr_bid_psbl_yn",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.bid_psbl_cltr_qnty",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.prcn_nsq_bid_rslt_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.prcn_nsq_lowst_bid_prc",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.prcn_bid_clg_list[].apsl_prc_ctrs_lowst_bid_rto",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.prcn_bid_clg_list[].frst_ctrs_lowst_bid_prc_rto",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.prpsl_evl_item_clg_list",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.prpsl_evl_item_clg_list[].evl_item_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.prpsl_evl_item_clg_list[].evl_item_ptdb_scr",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.prpsl_evl_item_clg_list[].evl_item_desc_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].bid_info.prpsl_evl_item_clg_list[].evl_item_rmk_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].history[].apsl_prc_ctrs_scfb_prc_rto",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].history[].lowst_bid_ctrs_scfb_prc_rto",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].history[].afsb_rtrcn_rsn_cont",
+              "required": false
+            },
+            {
+              "path": "public_auction.announcements[].pbanc_org_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.announcements[].bid_amt_rls_yn",
+              "required": false
+            },
+            {
+              "path": "public_auction.announcements[].pbanc_nsq_nm",
+              "required": false
+            },
+            {
+              "path": "public_auction.announcements[].rltn_pbanc_mng_no",
+              "required": false
+            },
+            {
+              "path": "public_auction.announcements[].rltn_pbanc_nm",
+              "required": false
+            }
+          ]
+        },
+        {
+          "name": "foundation-by-pnu-gateway",
+          "at": "apps/edge/foundation-by-pnu-gateway/src/schemas.ts",
+          "reason": "the parcel Worker serves the document bytes as they are and reads none of its fields; it holds the manifest's record of the document schema to the subject's strings, and a lane published in others is served from the state before that publish",
+          "reads": []
+        },
+        {
+          "name": "by-pnu-edge-probe",
+          "at": "scripts/ops/by-pnu-edge-probe.py",
+          "reason": "the quarter-hourly probe and the Worker deploy's smoke name the first media blob the lane's sample documents carry",
+          "reads": [
+            {
+              "path": "public_auction.items",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].photos",
+              "required": false
+            },
+            {
+              "path": "public_auction.items[].photos[].sha256",
+              "required": true
+            },
+            {
+              "path": "public_auction.items[].photos[].media_format",
+              "required": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "subject": "foundation-platform.parcel_real_transaction_by_pnu",
+      "format": "JSON",
+      "compatibility": "FULL_TRANSITIVE",
+      "major": 3,
+      "owner": {
+        "lane": "parcel-real-transaction"
+      },
+      "revision": {
+        "major": 3,
+        "revision": 3,
+        "schema_version": "foundation-platform.parcel_real_transaction_by_pnu.v3",
+        "aliases": [
+          "foundation-platform.parcel_real_transaction_by_pnu.v1",
+          "foundation-platform.parcel_real_transaction_by_pnu.v2"
+        ],
+        "reason": "The lineage path left the document: a document is its place's, so nothing is carried into it from an older number. Revision 2: Major 3 holds the parcel's own deals alone: the 법정동's 공장창고 deals and prices are asked of the data API (GET /v1/factory-deals?legal_dong_code=), so one deal no longer changes every document of its 법정동, and the build month and the held months went with them, so a new month no longer changes every document of the nation. It reads majors 1 and 2 too: their documents are these with more fields, and the lane serves them until its next whole generation; the aliases go once that generation is published. Revision 2 adds what each deal sold and its price of a square metre, by the data API's one rule (config/deal-price.sql), so no screen divides it again; an earlier document has neither."
+      },
+      "consumers": [
+        {
+          "name": "web",
+          "at": "apps/gongzzang/web/features/parcel/facts/real-transaction/real-transaction.generated.ts",
+          "reason": "the parcel panel's 실거래 category: generated from this list and the subject's current revision (pnpm gen:schemas), so the web parses exactly what it reads",
+          "reads": [
+            {
+              "path": "schema_version",
+              "required": true
+            },
+            {
+              "path": "pnu",
+              "required": true
+            },
+            {
+              "path": "real_transaction",
+              "required": true
+            },
+            {
+              "path": "real_transaction.transactions",
+              "required": true
+            },
+            {
+              "path": "real_transaction.transactions[].dataset_slug",
+              "required": true
+            },
+            {
+              "path": "real_transaction.transactions[].deal_date",
+              "required": false
+            },
+            {
+              "path": "real_transaction.transactions[].deal_amount_10k_krw",
+              "required": false
+            },
+            {
+              "path": "real_transaction.transactions[].deposit_10k_krw",
+              "required": false
+            },
+            {
+              "path": "real_transaction.transactions[].monthly_rent_10k_krw",
+              "required": false
+            },
+            {
+              "path": "real_transaction.transactions[].building_area_m2",
+              "required": false
+            },
+            {
+              "path": "real_transaction.transactions[].building_area_kind",
+              "required": false
+            },
+            {
+              "path": "real_transaction.transactions[].land_area_m2",
+              "required": false
+            },
+            {
+              "path": "real_transaction.transactions[].land_area_kind",
+              "required": false
+            },
+            {
+              "path": "real_transaction.transactions[].floor",
+              "required": false
+            },
+            {
+              "path": "real_transaction.transactions[].build_year",
+              "required": false
+            },
+            {
+              "path": "real_transaction.transactions[].jibun_raw",
+              "required": false
+            },
+            {
+              "path": "real_transaction.transactions[].building_type",
+              "required": false
+            },
+            {
+              "path": "real_transaction.transactions[].share_dealing_type",
+              "required": false
+            },
+            {
+              "path": "real_transaction.transactions[].cancelled",
+              "required": false
+            },
+            {
+              "path": "real_transaction.transactions[].cancel_date",
+              "required": false
+            },
+            {
+              "path": "real_transaction.transactions[].place_identity_grade",
+              "required": false
+            },
+            {
+              "path": "real_transaction.transactions[].place_tier",
+              "required": false
+            },
+            {
+              "path": "real_transaction.transactions[].place_lots",
+              "required": false
+            },
+            {
+              "path": "real_transaction.transactions[].place_candidate_count",
+              "required": false
+            },
+            {
+              "path": "real_transaction.transactions_omitted",
+              "required": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "subject": "foundation-platform.parcel_register_masters_by_pnu",
+      "format": "JSON",
+      "compatibility": "FULL_TRANSITIVE",
+      "major": 1,
+      "owner": {
+        "lane": "parcel-register-masters"
+      },
+      "revision": {
+        "major": 1,
+        "revision": 2,
+        "schema_version": "foundation-platform.parcel_register_masters_by_pnu.v1",
+        "reason": "The lineage path left the document: a document is its place's, so nothing is carried into it from an older number. Revision 1: the first document: the parcel's 건축물대장 총괄표제부 sites (대지면적, 건축면적, 연면적, 주용도명, 주건축물수, 부속건축물수, 총주차수, 허가일, 착공일, 사용승인일), from the current rows of silver.building_register_master"
+      },
+      "consumers": [
+        {
+          "name": "web",
+          "at": "apps/gongzzang/web/features/parcel/facts/register-masters/register-masters.generated.ts",
+          "reason": "the parcel panel's 총괄표제부 group: generated from this list and the subject's current revision (pnpm gen:schemas), so the web parses exactly what it reads",
+          "reads": [
+            {
+              "path": "schema_version",
+              "required": true
+            },
+            {
+              "path": "pnu",
+              "required": true
+            },
+            {
+              "path": "register_masters",
+              "required": true
+            },
+            {
+              "path": "register_masters.records",
+              "required": true
+            },
+            {
+              "path": "register_masters.records[].plot_area_m2",
+              "required": false
+            },
+            {
+              "path": "register_masters.records[].building_area_m2",
+              "required": false
+            },
+            {
+              "path": "register_masters.records[].total_floor_area_m2",
+              "required": false
+            },
+            {
+              "path": "register_masters.records[].main_purpose_name",
+              "required": false
+            },
+            {
+              "path": "register_masters.records[].main_building_count",
+              "required": false
+            },
+            {
+              "path": "register_masters.records[].annex_building_count",
+              "required": false
+            },
+            {
+              "path": "register_masters.records[].parking_count",
+              "required": false
+            },
+            {
+              "path": "register_masters.records[].permit_date",
+              "required": false
+            },
+            {
+              "path": "register_masters.records[].start_date",
+              "required": false
+            },
+            {
+              "path": "register_masters.records[].use_approval_date",
+              "required": false
+            },
+            {
+              "path": "register_master_total",
+              "required": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "subject": "foundation-platform.parcel_sub_parcels_by_pnu",
+      "format": "JSON",
+      "compatibility": "FULL_TRANSITIVE",
+      "major": 1,
+      "owner": {
+        "lane": "parcel-sub-parcels"
+      },
+      "revision": {
+        "major": 1,
+        "revision": 2,
+        "schema_version": "foundation-platform.parcel_sub_parcels_by_pnu.v1",
+        "reason": "The lineage path left the document: a document is its place's, so nothing is carried into it from an older number. Revision 1: the first document: a parcel's 부속지번 links from both ends, from silver.building_register_sub_parcel"
+      },
+      "consumers": [
+        {
+          "name": "web",
+          "at": "apps/gongzzang/web/features/parcel/facts/sub-parcels/sub-parcels.generated.ts",
+          "reason": "the parcel panel's 함께 걸친 필지 group: generated from this list and the subject's current revision (pnpm gen:schemas), so the web parses exactly what it reads",
+          "reads": [
+            {
+              "path": "schema_version",
+              "required": true
+            },
+            {
+              "path": "pnu",
+              "required": true
+            },
+            {
+              "path": "sub_parcels",
+              "required": true
+            },
+            {
+              "path": "sub_parcels.on_other_parcels",
+              "required": true
+            },
+            {
+              "path": "sub_parcels.on_other_parcels[].register_kind_name",
+              "required": false
+            },
+            {
+              "path": "sub_parcels.on_other_parcels[].other_pnu",
+              "required": false
+            },
+            {
+              "path": "sub_parcels.on_other_parcels[].other_jibun",
+              "required": false
+            },
+            {
+              "path": "sub_parcels.on_other_parcels[].mgmt_key",
+              "required": false
+            },
+            {
+              "path": "sub_parcels.on_other_total",
+              "required": true
+            },
+            {
+              "path": "sub_parcels.from_other_parcels",
+              "required": true
+            },
+            {
+              "path": "sub_parcels.from_other_parcels[].register_kind_name",
+              "required": false
+            },
+            {
+              "path": "sub_parcels.from_other_parcels[].other_pnu",
+              "required": false
+            },
+            {
+              "path": "sub_parcels.from_other_parcels[].other_jibun",
+              "required": false
+            },
+            {
+              "path": "sub_parcels.from_other_parcels[].mgmt_key",
+              "required": false
+            },
+            {
+              "path": "sub_parcels.from_other_total",
+              "required": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "subject": "foundation-platform.unit_price_by_pnu",
+      "format": "JSON",
+      "compatibility": "FULL_TRANSITIVE",
+      "major": 1,
+      "owner": {
+        "lane": "unit-price"
+      },
+      "revision": {
+        "major": 1,
+        "revision": 1,
+        "schema_version": "foundation-platform.unit_price_by_pnu.v1",
+        "legacy": true,
+        "reason": "the first served document: one building's priced units on one PNU, gold.unit_price.units_json as written"
+      },
+      "consumers": [
+        {
+          "name": "web",
+          "at": "apps/gongzzang/web/features/parcel/facts/buildings/unit-price.generated.ts",
+          "reason": "the building panel's 호 공시가격, joined to the building document by unit id: generated from this list and the subject's current revision (pnpm gen:schemas), so the web parses exactly what it reads",
+          "reads": [
+            {
+              "path": "schema_version",
+              "required": true
+            },
+            {
+              "path": "pnu",
+              "required": true
+            },
+            {
+              "path": "building_id",
+              "required": true
+            },
+            {
+              "path": "units",
+              "required": true
+            },
+            {
+              "path": "units[].id",
+              "required": true
+            },
+            {
+              "path": "units[].official_price_history",
+              "required": true
+            },
+            {
+              "path": "units[].official_price_history[].base_date",
+              "required": true
+            },
+            {
+              "path": "units[].official_price_history[].price_won",
+              "required": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "subject": "foundation-platform.parcel_by_pnu_profile",
+      "format": "JSON",
+      "compatibility": "FULL_TRANSITIVE",
+      "major": 1,
+      "owner": {
+        "lane": "parcel"
+      },
+      "revision": {
+        "major": 1,
+        "revision": 6,
+        "schema_version": "foundation-platform.parcel_by_pnu_profile.v1",
+        "aliases": [
+          "foundation-platform.parcel_by_pnu_profile.v2"
+        ],
+        "reason": "Four optional fields left the document, which no build of its table has written: the parcel's kind, an area beside those of its characteristics and its forest ledger, the lineage path and the lineage edges. Revision 5: road_addresses, optional: the 도로명주소 that stand on the parcel, by its 대표지번 or a 관련지번. Revision 4 added price.history, optional: the official land price of each year held, newest first, those told under the parcel's number before a code change among them. Revision 3 added regulations, optional: every line the 토지이용계획 holds of the parcel beyond the 용도지역 of zonings, 접함 included, null when it holds none of the parcel. Revision 2 added legal_dong and the forest ledger's ownership_kind_name under its own string, v2, before the registry existed; its documents stay readable by that alias"
+      },
+      "consumers": []
+    }
+  ]
+}

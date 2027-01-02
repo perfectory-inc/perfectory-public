@@ -14,7 +14,10 @@ rules:
       `none`, or, in an example, leave the name as a comment (`# NAME=`).
     paths:
       include:
-        - /platforms/foundation-platform/.env.example
-        - /platforms/foundation-platform/.env.local.example
+        - /.env.example
+        - /.env.local.example
         - /tools/semgrep/rules/settings-are-never-blank.sh
+      # semgrep reads a pattern of one name at any depth; the product's own example is not the platform's.
+      exclude:
+        - /apps/**
     pattern-regex: (?m)^FOUNDATION_[A-Z0-9_]+=[ \t]*$

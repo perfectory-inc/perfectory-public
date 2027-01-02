@@ -9,11 +9,11 @@ rules:
     message: Korean written in a component. Put it in the message files and read it by its key.
     paths:
       include:
-        - /products/gongzzang/apps/web/app/**/*.tsx
-        - /products/gongzzang/apps/web/features/**/*.tsx
-        - /products/gongzzang/apps/web/screens/**/*.tsx
-        - /products/gongzzang/apps/web/parts/**/*.tsx
-        - /products/gongzzang/apps/web/lib/panel/**/*.tsx
+        - /apps/gongzzang/web/app/**/*.tsx
+        - /apps/gongzzang/web/features/**/*.tsx
+        - /apps/gongzzang/web/screens/**/*.tsx
+        - /apps/gongzzang/web/parts/**/*.tsx
+        - /apps/gongzzang/web/lib/panel/**/*.tsx
         - /tools/semgrep/rules/gongzzang-korean-through-messages.tsx
       exclude:
         - "*.test.tsx"

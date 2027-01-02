@@ -1,0 +1,45 @@
+# The document text job: pdfplumber for the PDF text layer, ocrmypdf with
+# Tesseract (kor) for the pages that are scans, drawn first at a fixed resolution by Ghostscript, LibreOffice with the H2Orestart filter to print
+# HWP 5 / HWPX to PDF. The tools run as child processes of `python -m document_text.run`.
+# Build from the repository root: docker build -f apps/document-text/Dockerfile .
+# Dockerfile.dockerignore beside this file lets in only what the COPY lines below take.
+FROM python:3.14.11-slim-trixie@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+
+# H2Orestart v0.8.0 (2026-10-18), the HWP/HWPX import filter LibreOffice loads; checked by hash.
+ARG H2ORESTART_URL=https://github.com/ebandal/H2Orestart/releases/download/v0.8.0/H2Orestart.oxt
+ARG H2ORESTART_SHA256=f36c19fa6b7dff1cf34114d926bdc088e6bcfa7fdc93d67eaafd3f572be1d62c
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      ca-certificates curl \
+      libreoffice-writer-nogui libreoffice-java-common default-jre-headless \
+      ocrmypdf ghostscript tesseract-ocr tesseract-ocr-kor tesseract-ocr-eng \
+      fonts-nanum fonts-noto-cjk \
+ && curl -fsSL -o /tmp/H2Orestart.oxt "$H2ORESTART_URL" \
+ && echo "$H2ORESTART_SHA256  /tmp/H2Orestart.oxt" | sha256sum -c - \
+ && unopkg add --shared --suppress-license /tmp/H2Orestart.oxt \
+ && rm /tmp/H2Orestart.oxt \
+ && apt-get purge -y curl && apt-get autoremove -y \
+ && rm -rf /var/lib/apt/lists/*
+
+# Wheels only, every one checked against the lock's hashes.
+COPY apps/document-text/requirements.txt /tmp/requirements.txt
+RUN pip install --no-cache-dir --require-hashes --only-binary=:all: -r /tmp/requirements.txt \
+ && rm /tmp/requirements.txt \
+ && useradd --uid 10001 --create-home --shell /usr/sbin/nologin intelligence
+
+COPY apps/document-text/config/document-extraction.contract.json /opt/intelligence/jobs/document_text/config/document-extraction.contract.json
+COPY apps/document-text/config/ksic-divisions.json /opt/intelligence/jobs/document_text/config/ksic-divisions.json
+COPY apps/document-text/document_text /opt/intelligence/jobs/document_text/document_text
+# The 지목 table the fact rules read (SSOT 14), as far above the package as in the repository.
+COPY config/land-categories.contract.json /opt/intelligence/config/land-categories.contract.json
+# How a person's number is told, which the auction documents and a member's papers are held to too.
+COPY config/personal-data.contract.json /opt/intelligence/config/personal-data.contract.json
+
+USER intelligence
+WORKDIR /opt/intelligence/jobs/document_text
+ENTRYPOINT ["python", "-m", "document_text.run"]

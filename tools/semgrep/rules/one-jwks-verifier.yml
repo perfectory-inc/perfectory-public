@@ -19,7 +19,7 @@ rules:
         - /**/*.mjs
       exclude:
         # The verifiers.
-        - /**/crates/technical/foundation-identity-token/src/lib.rs
+        - /**/crates/foundation-identity-token/src/lib.rs
         - /**/crates/identity-oidc-keys/src/lib.rs
         - /**/crates/product-identity-infrastructure/src/jwks_cache.rs
         - /**/packages/web-session/issuer.ts

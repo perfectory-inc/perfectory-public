@@ -10,10 +10,10 @@ import time
 
 import inputs
 
-sys.path.insert(0, str(inputs.ROOT / "platforms/foundation-platform/orchestration/redaction"))
+sys.path.insert(0, str(inputs.ROOT / "orchestration" / "redaction"))
 from redact import redact  # noqa: E402
 
-CONTRACT = json.loads((inputs.ROOT / "platforms/foundation-platform/config/aws-platform.contract.json").read_text(encoding="utf-8"))
+CONTRACT = json.loads((inputs.ROOT / "config" / "aws-platform.contract.json").read_text(encoding="utf-8"))
 # With no network a container's own name has no address, and the JVM asks for it at start: localhost is in every
 # container's /etc/hosts.
 OFFLINE = ("docker", "run", "--rm", "--network", "none", "--hostname", "localhost")
@@ -179,7 +179,7 @@ CHECKS = {
     "listing-api": lambda image: refuses(image, "/usr/local/bin/foundation-listing-api", "<FOUNDATION_PLATFORM_LISTING_API_DATABASE_URL>"),
     "member-api": lambda image: refuses(image, "/usr/local/bin/foundation-member-api", "<FOUNDATION_PLATFORM_MEMBER_API_DATABASE_URL>"),
     "runtime": lambda image: refuses(image, "/usr/local/bin/foundation-migrate", "<FOUNDATION_MIGRATOR_DATABASE_URL>"),
-    # Each web's instrumentation hook reads its settings at start (web/src/server/settings.ts, apps/web/lib/env.ts).
+    # Each web's instrumentation hook reads its settings at start (web/src/server/settings.ts, web/lib/env.ts).
     "console": lambda image: refuses(image, "/usr/local/bin/dawneer-console", "DAWNEER_ZITADEL_ISSUER_URL"),
     "identity": lambda image: refuses(image, "/usr/local/bin/identity-database-migrator", "<IDENTITY_MIGRATOR_DATABASE_URL>"),
     "gongzzang-web": lambda image: refuses(image, "/usr/local/bin/gongzzang-web", "Invalid environment variables"),

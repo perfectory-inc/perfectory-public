@@ -92,7 +92,7 @@ import tempfile
 from typing import Callable
 
 # The shared redaction of what a subprocess printed (orchestration/redaction/redact.py, W130).
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "platforms/foundation-platform/orchestration/redaction"))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "orchestration" / "redaction"))
 from redact import redact  # noqa: E402
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import images  # noqa: E402
@@ -101,7 +101,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "ci"))
 import release_before  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-PLATFORM = ROOT / "platforms" / "foundation-platform"
+PLATFORM = ROOT
 CONTRACT = PLATFORM / "config" / "aws-platform.contract.json"
 RELEASE_WORKFLOW = "release.yml"
 # A manual snapshot this script made before an apply: <instance>-pre-apply-<commit 12>-<UTC yyyymmddhhmm>.
@@ -501,10 +501,12 @@ PRODUCERS: dict[str, Callable[[dict, dict], object]] = {
 
 def node_commit(c: dict, commit: str) -> str:
     """The newest commit up to `commit` that changed what the AI node's document checks out (ci.ai_node.sparse): the
-    association changes, and runs at once, only when the node's files do."""
+    association changes, and runs at once, only when the node's files do. A commit from before the files stood there
+    gives this checkout's newest: the plan of the branch that moves them, and a rollback past the move."""
     paths = [path.rstrip("/") for path in c["ci"]["ai_node"]["sparse"]]
-    found = subprocess.run(["git", "-C", str(ROOT), "log", "-1", "--format=%H", commit, "--", *paths],
-                           capture_output=True, text=True, check=False).stdout.strip()
+    found = next(filter(None, (subprocess.run(["git", "-C", str(ROOT), "log", "-1", "--format=%H", at, "--", *paths],
+                                              capture_output=True, text=True, check=False).stdout.strip()
+                               for at in (commit, "HEAD"))), "")
     if not re.fullmatch(r"[0-9a-f]{40}", found):
         raise fail(f"no commit up to {commit} changed the AI node's files {paths}")
     return found
@@ -1367,7 +1369,7 @@ def rollback(name: str, commit: str, to: str | None = None) -> int:
     tree = work_root() / "rollback" / before
     shutil.rmtree(tree, ignore_errors=True)
     tree.mkdir(parents=True)
-    paths = [PLATFORM.relative_to(ROOT).as_posix() + part for part in ("/infra", "/config")]
+    paths = ["infra", "config"]
     archive = subprocess.run(["git", "-C", str(ROOT), "archive", "--format=tar", before, "--", *paths], capture_output=True, check=False)
     if archive.returncode != 0:
         raise fail(f"git archive {before} failed: {redact(archive.stderr).strip()[-300:]}")

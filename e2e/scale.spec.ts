@@ -31,7 +31,7 @@ const after = (milliseconds: number) => new Promise((done) => setTimeout(done, m
 
 const FORM = "application/x-www-form-urlencoded";
 /** How long another service may hold the address a private name gave. */
-const HELD = JSON.parse(await readFile("../platforms/foundation-platform/config/internal-names.contract.json", "utf8")).held_seconds * 1_000;
+const HELD = JSON.parse(await readFile("../config/internal-names.contract.json", "utf8")).held_seconds * 1_000;
 /**
  * What each program listens on, and a request of which one half is sent before it takes no new one and the other after it.
  * `named`: other services ask it by its private name. `lingers`: it takes new ones after its signal, and ends each

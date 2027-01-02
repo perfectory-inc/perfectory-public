@@ -9,20 +9,20 @@ rules:
     message: This spells one of our own routes. Name it with lib/routes.ts.
     paths:
       include:
-        - /products/gongzzang/apps/web/app/**/*.ts
-        - /products/gongzzang/apps/web/app/**/*.tsx
-        - /products/gongzzang/apps/web/features/**/*.ts
-        - /products/gongzzang/apps/web/features/**/*.tsx
-        - /products/gongzzang/apps/web/screens/**/*.ts
-        - /products/gongzzang/apps/web/screens/**/*.tsx
-        - /products/gongzzang/apps/web/parts/**/*.ts
-        - /products/gongzzang/apps/web/parts/**/*.tsx
-        - /products/gongzzang/apps/web/lib/**/*.ts
-        - /products/gongzzang/apps/web/lib/**/*.tsx
-        - /products/gongzzang/apps/web/proxy.ts
+        - /apps/gongzzang/web/app/**/*.ts
+        - /apps/gongzzang/web/app/**/*.tsx
+        - /apps/gongzzang/web/features/**/*.ts
+        - /apps/gongzzang/web/features/**/*.tsx
+        - /apps/gongzzang/web/screens/**/*.ts
+        - /apps/gongzzang/web/screens/**/*.tsx
+        - /apps/gongzzang/web/parts/**/*.ts
+        - /apps/gongzzang/web/parts/**/*.tsx
+        - /apps/gongzzang/web/lib/**/*.ts
+        - /apps/gongzzang/web/lib/**/*.tsx
+        - /apps/gongzzang/web/proxy.ts
         - /tools/semgrep/rules/gongzzang-internal-routes-through-the-route-module.ts
       exclude:
-        - /products/gongzzang/apps/web/lib/routes.ts
+        - /apps/gongzzang/web/lib/routes.ts
         - "*.test.ts"
         - "*.test.tsx"
     patterns:

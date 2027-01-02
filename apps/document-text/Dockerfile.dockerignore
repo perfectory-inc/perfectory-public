@@ -1,0 +1,9 @@
+# The build context is the repository root; only what the Dockerfile copies goes in.
+*
+!apps/document-text/config/document-extraction.contract.json
+!apps/document-text/config/ksic-divisions.json
+!apps/document-text/requirements.txt
+!apps/document-text/document_text
+apps/document-text/document_text/**/__pycache__
+!config/land-categories.contract.json
+!config/personal-data.contract.json

@@ -34,7 +34,7 @@ import zipfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-PLATFORM = ROOT / "platforms" / "foundation-platform"
+PLATFORM = ROOT
 CURRENT = "/opt/foundation-platform/current"
 CONTRACT = "config/aws-platform.contract.json"
 EXTENSIONS = "/opt/foundation-platform/release/duckdb-extensions"

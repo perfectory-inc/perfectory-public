@@ -21,8 +21,8 @@
   },
   "target": {
     "publisher": {
-      "context": "platforms/foundation-platform",
-      "dockerfile": "services/foundation-outbox-publisher/Dockerfile.lakehouse-control",
+      "context": ".",
+      "dockerfile": "apps/foundation-outbox-publisher/Dockerfile.lakehouse-control",
       "contexts": {
         "sccache": ".build/sccache"
       },
@@ -31,14 +31,14 @@
       ]
     },
     "tippecanoe": {
-      "context": "platforms/foundation-platform/infra/tiles/tippecanoe"
+      "context": "infra/tiles/tippecanoe"
     },
     "reader": {
-      "context": "platforms",
-      "dockerfile": "intelligence-platform/jobs/document_text/Dockerfile"
+      "context": ".",
+      "dockerfile": "apps/document-text/Dockerfile"
     },
     "code-location": {
-      "context": "platforms/foundation-platform",
+      "context": ".",
       "dockerfile": "orchestration/deploy/Dockerfile.aws",
       "contexts": {
         "foundation-outbox-publisher:local": "target:publisher",
@@ -47,7 +47,7 @@
       }
     },
     "tiles": {
-      "context": "platforms/foundation-platform",
+      "context": ".",
       "dockerfile": "orchestration/deploy/Dockerfile.aws-tiles",
       "contexts": {
         "foundation-outbox-publisher:local": "target:publisher",
@@ -56,7 +56,7 @@
       }
     },
     "documents": {
-      "context": "platforms/foundation-platform",
+      "context": ".",
       "dockerfile": "orchestration/deploy/Dockerfile.aws-documents",
       "contexts": {
         "foundation-outbox-publisher:local": "target:publisher",
@@ -65,7 +65,7 @@
       }
     },
     "data-api": {
-      "context": "platforms/foundation-platform",
+      "context": ".",
       "dockerfile": "orchestration/deploy/Dockerfile.aws-services",
       "target": "data-api",
       "contexts": {
@@ -79,7 +79,7 @@
       ]
     },
     "listing-api": {
-      "context": "platforms/foundation-platform",
+      "context": ".",
       "dockerfile": "orchestration/deploy/Dockerfile.aws-services",
       "target": "listing-api",
       "contexts": {
@@ -93,7 +93,7 @@
       ]
     },
     "member-api": {
-      "context": "platforms/foundation-platform",
+      "context": ".",
       "dockerfile": "orchestration/deploy/Dockerfile.aws-services",
       "target": "member-api",
       "contexts": {
@@ -107,16 +107,16 @@
       ]
     },
     "raon": {
-      "context": "platforms/foundation-platform",
-      "dockerfile": "services/foundation-provider-acquisition-worker/Dockerfile",
+      "context": ".",
+      "dockerfile": "apps/foundation-provider-acquisition-worker/Dockerfile",
       "args": {
         "RAON_DEB_URL": "${RAON_DEB_URL}",
         "RAON_DEB_SHA256": "${RAON_DEB_SHA256}"
       }
     },
     "runtime": {
-      "context": "platforms/foundation-platform",
-      "dockerfile": "services/foundation-api/Dockerfile",
+      "context": ".",
+      "dockerfile": "apps/foundation-api/Dockerfile",
       "contexts": {
         "sccache": ".build/sccache"
       },
@@ -125,31 +125,31 @@
       ]
     },
     "dagster": {
-      "context": "platforms/foundation-platform",
+      "context": ".",
       "dockerfile": "orchestration/deploy/Dockerfile.aws-dagster"
     },
     "maintenance": {
-      "context": "platforms/foundation-platform",
+      "context": ".",
       "dockerfile": "orchestration/deploy/Dockerfile.maintenance"
     },
     "matching": {
-      "context": "platforms/foundation-platform",
+      "context": ".",
       "dockerfile": "orchestration/deploy/Dockerfile.matching"
     },
     "console": {
       "context": ".",
-      "dockerfile": "consoles/dawneer/Dockerfile"
+      "dockerfile": "apps/dawneer/Dockerfile"
     },
     "identity": {
-      "context": "platforms/identity-platform",
+      "context": "apps/identity",
       "dockerfile": "services/identity-api/Dockerfile"
     },
     "identity-config": {
-      "context": "platforms/foundation-platform/infra/identity-zitadel"
+      "context": "infra/identity-zitadel"
     },
     "gongzzang-web": {
       "context": ".",
-      "dockerfile": "products/gongzzang/apps/web/Dockerfile"
+      "dockerfile": "apps/gongzzang/web/Dockerfile"
     }
   }
 }

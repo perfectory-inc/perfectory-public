@@ -1,0 +1,132 @@
+//! No crate of the publisher's lanes depends on another.
+//!
+//! What they share is in the base crates (`object-store`, `lakehouse`, `lane`). A lane reaching into another compiles,
+//! and quietly turns two crates that build side by side back into a chain, so a change in one lane
+//! rebuilds the other. The manifests `crates/foundation-publisher-*` are the one statement of the graph;
+//! this test reads them.
+
+use std::path::{Path, PathBuf};
+
+const PREFIX: &str = "foundation-publisher-";
+
+/// The publisher crates a manifest names in any dependency table, plain or target-specific.
+fn publisher_dependencies(manifest: &str) -> Vec<String> {
+    let mut in_dependency_table = false;
+    let mut found = Vec::new();
+    for line in manifest.lines().map(str::trim) {
+        if let Some(header) = line
+            .strip_prefix('[')
+            .and_then(|rest| rest.strip_suffix(']'))
+        {
+            // `[dependencies.foundation-publisher-x]` names the dependency in the header itself.
+            let table = header.rsplit_once("dependencies.").map(|(_, name)| name);
+            if let Some(name) = table.filter(|name| name.starts_with(PREFIX)) {
+                found.push(name.to_owned());
+            }
+            in_dependency_table = header.ends_with("dependencies");
+            continue;
+        }
+        if !in_dependency_table {
+            continue;
+        }
+        if let Some((key, _)) = line.split_once('=') {
+            let key = key.trim().trim_matches('"');
+            if key.starts_with(PREFIX) {
+                found.push(key.to_owned());
+            }
+        }
+    }
+    found
+}
+
+/// Every edge between publisher crates, as `from -> to`.
+fn violations(manifests: &[(String, String)]) -> Vec<String> {
+    let mut found = Vec::new();
+    for (crate_name, manifest) in manifests {
+        for dependency in publisher_dependencies(manifest) {
+            found.push(format!("{crate_name} -> {dependency}"));
+        }
+    }
+    found
+}
+
+fn crates_dir() -> anyhow::Result<PathBuf> {
+    let manifest_dir = std::env::var("CARGO_MANIFEST_DIR")?;
+    Ok(Path::new(&manifest_dir).join("../../crates"))
+}
+
+fn manifest(name: &str, dependencies: &str) -> (String, String) {
+    (
+        name.to_owned(),
+        format!("[package]\nname = \"{name}\"\n\n[dependencies]\n{dependencies}\n"),
+    )
+}
+
+#[test]
+fn the_real_publisher_crates_depend_on_none_of_each_other() -> anyhow::Result<()> {
+    let mut manifests = Vec::new();
+    for entry in std::fs::read_dir(crates_dir()?)? {
+        let directory = entry?.path();
+        let name = directory
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or_else(|| anyhow::anyhow!("crate directory without a UTF-8 name"))?
+            .to_owned();
+        let path = directory.join("Cargo.toml");
+        if name.starts_with(PREFIX) && path.is_file() {
+            manifests.push((name, std::fs::read_to_string(path)?));
+        }
+    }
+    // An empty directory would make the check pass by reading nothing.
+    anyhow::ensure!(
+        manifests.len() >= 2,
+        "no lane crates under {}",
+        crates_dir()?.display()
+    );
+    let found = violations(&manifests);
+    anyhow::ensure!(
+        found.is_empty(),
+        "forbidden publisher crate edges: {found:?}"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_lane_on_a_base_crate_is_allowed() {
+    let manifests = [manifest(
+        "foundation-publisher-silver",
+        "lane = { workspace = true }",
+    )];
+    assert!(violations(&manifests).is_empty());
+}
+
+#[test]
+fn a_lane_on_another_lane_is_refused() {
+    let manifests = [manifest(
+        "foundation-publisher-silver",
+        "lane = { workspace = true }\nfoundation-publisher-hub = { workspace = true }",
+    )];
+    assert_eq!(
+        violations(&manifests),
+        ["foundation-publisher-silver -> foundation-publisher-hub"]
+    );
+}
+
+#[test]
+fn a_lane_edge_in_a_dev_target_or_dotted_table_is_still_refused() {
+    let manifests = [(
+        "foundation-publisher-silver".to_owned(),
+        "[dev-dependencies]\nfoundation-publisher-hub = { workspace = true }\n\n\
+         [target.'cfg(unix)'.dependencies]\n\"foundation-publisher-tiles\" = { workspace = true }\n\n\
+         [dependencies.foundation-publisher-spatial]\nworkspace = true\n"
+            .to_owned(),
+    )];
+    assert_eq!(
+        violations(&manifests),
+        [
+            "foundation-publisher-silver -> foundation-publisher-hub",
+            "foundation-publisher-silver -> foundation-publisher-tiles",
+            "foundation-publisher-silver -> foundation-publisher-spatial",
+        ]
+    );
+}

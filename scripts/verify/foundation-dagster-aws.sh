@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs the AWS code location's Dagster tests (of platforms/foundation-platform/orchestration/tests: test_dagster_*.py, and
+# Runs the AWS code location's Dagster tests (of orchestration/tests: test_dagster_*.py, and
 # in any other file the tests that skip where Dagster is not installed, scripts/ci/dagster_only_tests.py)
 # with the Dagster the location runs: an image of the same Python base, installed from the location's CI lock
 # (orchestration/deploy/requirements-ci.txt: the hashed lock Dockerfile.aws installs, requirements-aws.txt, held as a
@@ -29,7 +29,7 @@ log="$work/tests.log"
 trap 'rm -rf "$work" 2>/dev/null || true' EXIT
 
 # The location image's own base, read from Dockerfile.aws so the two cannot drift.
-dagster_dir=platforms/foundation-platform/orchestration/deploy
+dagster_dir=orchestration/deploy
 base="$(sed -n 's/^FROM \(python:[^ ]*\) AS packages$/\1/p' "$dagster_dir/Dockerfile.aws")"
 if [ -z "$base" ]; then
   echo "foundation-dagster-aws: no python base its packages stand on in $dagster_dir/Dockerfile.aws" >&2
@@ -44,9 +44,9 @@ $probe
 COPY requirements-ci.txt /tmp/requirements.txt
 RUN pip install --no-cache-dir --require-hashes --only-binary=:all: -r /tmp/requirements.txt && rm /tmp/requirements.txt
 DOCKERFILE
-docker build --quiet --tag foundation-dagster-aws-tests:local --file "$work/Dockerfile" ./platforms/foundation-platform/orchestration/deploy
+docker build --quiet --tag foundation-dagster-aws-tests:local --file "$work/Dockerfile" ./orchestration/deploy
 echo "foundation-dagster-aws: image ready in ${SECONDS}s"
-(cd platforms/foundation-platform && python3 "$ROOT/scripts/ci/dagster_only_tests.py" orchestration/tests) >"$work/tests"
+python3 scripts/ci/dagster_only_tests.py orchestration/tests >"$work/tests"
 mapfile -t tests <"$work/tests"
 # The instance's database, for the tests that ask a real one (DAGSTER_TEST_POSTGRES). They run in its network, which
 # holds the two of them and nothing else.
@@ -58,7 +58,7 @@ postgres="$(docker run --pull=never --detach --rm --network none --env POSTGRES_
 trap 'docker rm --force --volumes "$postgres" >/dev/null 2>&1 || true; rm -rf "$work" 2>/dev/null || true' EXIT
 timeout 60 bash -c "until docker exec $postgres pg_isready --quiet --host localhost; do sleep 0.5; done"
 status=0
-docker run --pull=never --rm --network "container:$postgres" -v "$ROOT:/repo:ro" -w /repo/platforms/foundation-platform \
+docker run --pull=never --rm --network "container:$postgres" -v "$ROOT:/repo:ro" -w /repo \
   -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONPATH=orchestration -e HOME=/tmp -e DAGSTER_TEST_POSTGRES=localhost:5432 foundation-dagster-aws-tests:local \
   python -m pytest -n auto --dist worksteal -p no:cacheprovider -q -rs --durations=10 "${tests[@]}" \
   >"$log" 2>&1 || status=$?
@@ -79,12 +79,12 @@ if [ -z "$base" ] || [ "$base" = "$head" ]; then
   base="$(git rev-parse HEAD~1)"
 fi
 mkdir -p "$work/base" "$work/out"
-git archive "$base" platforms/foundation-platform scripts | tar -x -C "$work/base"
+git archive "$base" | tar -x -C "$work/base"
 python3 "$work/base/scripts/catalog/declared_definitions.py" generate --root "$work/base" >/dev/null
 # Each tree's dg project where its dg.toml is (a move of the location moves it).
-project=platforms/foundation-platform/orchestration
+project=orchestration
 base_project=.
-for candidate in "$project/dagster" "$project"; do
+for candidate in "platforms/foundation-platform/$project" "$project"; do
   if [ -f "$work/base/$candidate/dg.toml" ]; then
     base_project="$candidate"
   fi

@@ -10,7 +10,7 @@ import re
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-FOUNDATION = Path("platforms/foundation-platform")
+FOUNDATION = Path()
 GRAPH = FOUNDATION / "docs/catalog/pipeline-graph.v1.json"
 EXAMPLE = GRAPH.with_name("pipeline-graph.v1.example.json")
 ENDPOINTS = FOUNDATION / "contracts/public-source-endpoint-catalog.v1.json"
@@ -23,7 +23,7 @@ DATA_RELATION = "feeds"
 # forms (place_identity_resolver.py, address_pnu.py) were deleted with the host's Spark loads (host
 # retirement B2, 2026-12-15).
 RESOLVER_VIA = {
-    "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs",
+    "crates/foundation-publisher-silver/src/place_identity_stage.rs",
 }
 # The stable place id is the join key of every parcel source. A Gold of parcels that a resolver-placed Silver
 # feeds carries `place_id`, read by a feeds edge from the door of the place, or from the bridge while its key is the PNU.
@@ -47,7 +47,7 @@ COLLECTION_CLASSES = ("served", "collected", "not_collected", "deliberate")
 NODE_TYPES = {"source_group", "silver_table", "gold_table", "serving_group", "serving_surface"}
 TABLE_TYPES = {"silver_table", "gold_table"}
 # Where product code names a table, and how each language does: in quotes, in a statement, or on a dataset's `table:`.
-CODE = ("crates/**/src/**/*", "services/*/src/**/*", "datasets/**/*", "orchestration/foundation_dagster/**/*",
+CODE = ("crates/**/src/**/*", "apps/foundation-*/src/**/*", "datasets/**/*", "orchestration/foundation_dagster/**/*",
         "scripts/**/*", "infra/**/*")
 TABLE_NAME = r"((?:silver|gold)\.[a-z][a-z0-9_]*)"
 # suffix -> (what is not product code, a table's name)
@@ -122,7 +122,7 @@ def family_files(root: Path) -> list[Path]:
 def reconcile_inputs(root: Path) -> set[Path]:
     """Every file reconcile reads, relative to root: a self-test copies exactly these into its tree."""
     graph = load_json(root / GRAPH)
-    paths = {GRAPH, ENDPOINTS, CONTRACTS, FOUNDATION / "services/foundation-outbox-publisher/src/main.rs"}
+    paths = {GRAPH, ENDPOINTS, CONTRACTS, FOUNDATION / "apps" / "foundation-outbox-publisher" / "src" / "main.rs"}
     paths.update(p.relative_to(root) for p in (root / FOUNDATION / "migrations").glob("*.sql"))
     paths.update(p.relative_to(root) for p in family_files(root))
     paths.update(Path(step) for e in graph["edges"] for step in e.get("via", []) if (root / step).is_file())
@@ -185,7 +185,8 @@ def undeclared_tables(root: Path, declared: set[str]) -> list[str]:
     """Each table product code names that no contract declares: a name inside a string is read only when it runs."""
     problems = []
     for path in sorted({path for folder in CODE for path in (root / FOUNDATION).glob(folder)}):
-        if path.suffix not in NAMED_IN or "tests" in path.parts or path.stem.endswith("tests") or not path.is_file():
+        test = "tests" in path.parts or path.stem.endswith("tests") or path.stem.startswith("test_")
+        if path.suffix not in NAMED_IN or test or not path.is_file():
             continue
         not_code, named = NAMED_IN[path.suffix]
         code = not_code.sub("", path.read_text(encoding="utf-8"))
@@ -253,7 +254,7 @@ def reconcile(root: Path, graph: dict | None = None) -> dict[str, int]:
         if any(slug in (e.get("source_slugs") or []) and e["status"] in {"implemented", "partial"}
                for e in graph["edges"]):
             problems.append(f"collected endpoint still says it is not collected: {slug}")
-    main = (root / FOUNDATION / "services/foundation-outbox-publisher/src/main.rs").read_text(encoding="utf-8")
+    main = (root / FOUNDATION / "apps" / "foundation-outbox-publisher" / "src" / "main.rs").read_text(encoding="utf-8")
     # The publisher's commands are named once, on its clap `Command` variants.
     commands = set(re.findall(r'#\[command\(name = "([^"\n]+)"\)\]', main))
     # A HUB family lane's export is no literal there: the publisher's command line takes the names from

@@ -1,0 +1,102 @@
+# CI's compiler cache: the release build (scripts/deploy/images.py)
+# puts the pinned sccache in this empty stage's place, and when its job holds the store's key it hands the settings in
+# as the secret `sccache`, which the cargo RUNs below source. Without them (a build by hand, a fork's pull request),
+# or with a key the store refuses (sccache v0.18.0 then fails to start its server: src/server.rs storage check),
+# they compile as before. A changed Cargo.lock then recompiles only the crates it changed, and the bundled DuckDB C++
+# only when its version changes (cc-rs takes RUSTC_WRAPPER=sccache as its C/C++ wrapper too).
+FROM scratch AS sccache
+
+FROM rust:1.99.1-bookworm@sha256:665b6e0a9290a7298236c08c6e4f1e754e3f0d9b70421c434daa3dfba888d63e AS chef
+
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
+WORKDIR /src
+
+# aws-lc-sys builds with cmake. The court auction browser sessions (wreq) build
+# BoringSSL with cmake and generate its bindings with libclang. (libssl-dev and zlib1g-dev were
+# librdkafka's, gone with the Kafka broadcaster; openssl is banned in deny.toml.)
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends         cmake=3.25.1-1         pkg-config=1.8.1-1         libclang-dev=1:14.0-55.7~deb12u1 \
+    && rm -rf /var/lib/apt/lists/*
+
+# cargo-chef splits the build into a dependency layer keyed only by Cargo.lock and the
+# manifests, and the workspace's own code. The release keeps that
+# layer in its cache bucket, so a release whose lockfile did not change
+# reuses the bundled DuckDB C++ build instead of spending ~40 minutes on it again; a release whose lockfile
+# changed takes each unchanged crate from CI's compiler cache (the sccache stage above).
+# BuildKit checks each archive against its pinned digest before the layer exists. One archive per
+# platform the image is built for: linux/arm64 for AWS, linux/amd64 on an x86 machine of our own;
+# the build unpacks the one TARGETARCH names and refuses any other.
+ARG TARGETARCH
+ADD --checksum=sha256:aca691abfbfbbe00d482e0ed2249eec3091b65e96a0ce92947fb5b254d48b16d \
+    https://github.com/LukeMathWalker/cargo-chef/releases/download/v0.1.78/cargo-chef-x86_64-unknown-linux-musl.tar.xz \
+    /tmp/cargo-chef-amd64.tar.xz
+ADD --checksum=sha256:cd59b90fce5fa84c4189648fec33404ec5491791eebdb812df5e7fca8336408d \
+    https://github.com/LukeMathWalker/cargo-chef/releases/download/v0.1.78/cargo-chef-aarch64-unknown-linux-musl.tar.xz \
+    /tmp/cargo-chef-arm64.tar.xz
+RUN case "${TARGETARCH}" in amd64) triple=x86_64 ;; arm64) triple=aarch64 ;; *) exit 1 ;; esac \
+    && tar -xJf "/tmp/cargo-chef-${TARGETARCH}.tar.xz" -C /usr/local/cargo/bin --strip-components=1 \
+        "cargo-chef-${triple}-unknown-linux-musl/cargo-chef" \
+    && rm /tmp/cargo-chef-amd64.tar.xz /tmp/cargo-chef-arm64.tar.xz
+
+# Toolchain pin is the base image tag (the rust: tag, guard-enforced); root
+# rust-toolchain.toml is outside this context, cargo uses the image default (tools/technology-versions.contract.json rust_toolchain).
+FROM chef AS planner
+COPY Cargo.toml Cargo.lock /src/
+COPY crates /src/crates
+COPY config /src/config
+COPY apps/foundation-api /src/apps/foundation-api
+COPY apps/foundation-data-api /src/apps/foundation-data-api
+COPY apps/foundation-listing-api /src/apps/foundation-listing-api
+COPY apps/foundation-member-api /src/apps/foundation-member-api
+COPY apps/foundation-outbox-publisher /src/apps/foundation-outbox-publisher
+COPY contracts /src/contracts
+COPY datasets /src/datasets
+RUN cargo chef prepare --recipe-path /src/recipe.json
+
+FROM chef AS rust-builder
+# GitHub's standard runner has four cores: 382 s after one changed line against 517 s with two jobs (2026-12-27).
+ARG CARGO_BUILD_JOBS=4
+ENV CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS}
+COPY --from=planner /src/recipe.json /src/recipe.json
+RUN --mount=type=secret,id=sccache --mount=type=bind,from=sccache,target=/opt/sccache \
+    if [ -s /run/secrets/sccache ]; then . /run/secrets/sccache; "$RUSTC_WRAPPER" --start-server || unset RUSTC_WRAPPER; fi \
+    && cargo chef cook --locked --release -p foundation-outbox-publisher -p foundation-data-api -p foundation-listing-api -p foundation-member-api --recipe-path /src/recipe.json \
+    && if [ -n "${RUSTC_WRAPPER:-}" ]; then "${RUSTC_WRAPPER}" --stop-server; fi
+
+COPY Cargo.toml Cargo.lock /src/
+COPY crates /src/crates
+COPY config /src/config
+COPY apps/foundation-api /src/apps/foundation-api
+COPY apps/foundation-data-api /src/apps/foundation-data-api
+COPY apps/foundation-listing-api /src/apps/foundation-listing-api
+COPY apps/foundation-member-api /src/apps/foundation-member-api
+COPY apps/foundation-outbox-publisher /src/apps/foundation-outbox-publisher
+# Everything the crates compile in (include_str!) lives in these folders, copied whole.
+COPY contracts /src/contracts
+COPY datasets /src/datasets
+COPY apps/edge/foundation-by-pnu-gateway/src /src/apps/edge/foundation-by-pnu-gateway/src
+
+RUN --mount=type=secret,id=sccache --mount=type=bind,from=sccache,target=/opt/sccache \
+    if [ -s /run/secrets/sccache ]; then . /run/secrets/sccache; "$RUSTC_WRAPPER" --start-server || unset RUSTC_WRAPPER; fi \
+    && cargo build --locked --release -p foundation-outbox-publisher -p foundation-data-api -p foundation-listing-api -p foundation-member-api \
+    && if [ -n "${RUSTC_WRAPPER:-}" ]; then "${RUSTC_WRAPPER}" --stop-server; fi
+
+FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
+
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
+WORKDIR /workspace
+
+COPY --from=rust-builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+COPY --from=rust-builder /src/target/release/foundation-outbox-publisher /usr/local/bin/foundation-outbox-publisher
+# The public data API: the search task runs it beside the sync that fills its
+# index, from this one image, with the same DuckDB build.
+COPY --from=rust-builder /src/target/release/foundation-data-api /usr/local/bin/foundation-data-api
+# The listing API: its task runs it from this image, whose DuckDB build reads the list's lakehouse copy.
+COPY --from=rust-builder /src/target/release/foundation-listing-api /usr/local/bin/foundation-listing-api
+# The member API: its task runs it from this image, as the listing API's.
+COPY --from=rust-builder /src/target/release/foundation-member-api /usr/local/bin/foundation-member-api
+
+USER 10001:10001
+ENTRYPOINT ["foundation-outbox-publisher"]
