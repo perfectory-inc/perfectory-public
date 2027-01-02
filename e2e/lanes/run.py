@@ -85,32 +85,21 @@ for key, value in given["objects"].items(): client("s3").put_object(Bucket=given
 
 
 def ledger(bronze: dict[str, tuple[str, bytes]], database: str) -> None:
-    """The ZIPs in the Bronze ledger, their members measured, as a collector and the measuring command leave them."""
+    """The ZIPs written down as come, and what is inside each, as a collector leaves them."""
     given = [{"key": key, "slug": key.split("/")[1].removeprefix("source="), "day": day, "size": len(value),
-              "sha256": hashlib.sha256(value).hexdigest(),
-              "members": [{"name": each.filename, "bytes": each.file_size, "packed": each.compress_size}
-                          for each in zipfile.ZipFile(io.BytesIO(value)).infolist()]}
+              "sha256": hashlib.sha256(value).hexdigest(), "members": zipfile.ZipFile(io.BytesIO(value)).namelist()}
              for key, (day, value) in bronze.items()]
     canary.docker("exec", "-i", DATABASE, "psql", "--no-psqlrc", "--quiet", "--set", "ON_ERROR_STOP=1", "-U", os.environ["DB_ADMIN"],
                   "-d", database, stdin=f"""
 BEGIN;
-CREATE TEMP TABLE given ON COMMIT DROP AS SELECT gen_random_uuid() AS id, gen_random_uuid() AS measurement, * FROM
+CREATE TEMP TABLE given ON COMMIT DROP AS SELECT * FROM
   json_to_recordset($given${json.dumps(given)}$given$) AS (key text, slug text, day date, size bigint, sha256 text, members json);
-INSERT INTO catalog.source_catalog (id, slug, name, provider, dataset_name, auth_kind, payload_format)
-  SELECT DISTINCT ON (slug) id, slug, slug, 'e2e', slug, 'none', 'zip' FROM given ON CONFLICT (slug) DO NOTHING;
-INSERT INTO catalog.ingestion_run (id, source_catalog_id, trigger, status)
-  SELECT given.id, source.id, 'test', 'succeeded' FROM given JOIN catalog.source_catalog source USING (slug);
-INSERT INTO catalog.bronze_object (id, source_catalog_id, ingestion_run_id, dedupe_key, object_key, checksum_sha256, content_type,
-                                   size_bytes, source_identity_key, snapshot_date, snapshot_granularity, snapshot_basis)
-  SELECT given.id, source.id, given.id, key, key, sha256, 'application/zip', size, key, day, 'day', 'provider_snapshot_date'
-  FROM given JOIN catalog.source_catalog source USING (slug);
-INSERT INTO catalog.bronze_object_measurement (id, bronze_object_id, outcome, member_count, measured_by)
-  SELECT measurement, id, 'zip', json_array_length(members), 'e2e' FROM given;
-INSERT INTO catalog.bronze_object_member (measurement_id, bronze_object_id, member_index, member_name, member_name_encoding,
-                                          member_uncompressed_size, member_compressed_size)
-  SELECT measurement, id, member.at - 1, member.value ->> 'name', 'utf8_unflagged', (member.value ->> 'bytes')::bigint,
-         (member.value ->> 'packed')::bigint
-  FROM given, json_array_elements(members) WITH ORDINALITY AS member (value, at);
+INSERT INTO collect.received (source, record, line, item, now, object_key, sha256, bytes, content_type, day, collected_at, landed_at)
+  SELECT slug, to_char(now() AT TIME ZONE 'UTC', 'YYYYMMDD"T"HH24MISSUS"Z"') || '-e2e',
+         row_number() OVER (PARTITION BY slug ORDER BY day, key), key, sha256, key, sha256, size, 'application/zip', day, now(), now()
+  FROM given;
+INSERT INTO collect.zip (object_key, outcome, members)
+  SELECT key, 'zip', ARRAY(SELECT json_array_elements_text(members)) FROM given;
 COMMIT;""")
 
 

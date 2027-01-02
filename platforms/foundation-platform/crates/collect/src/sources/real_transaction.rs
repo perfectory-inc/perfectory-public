@@ -108,7 +108,7 @@ impl Kind {
         };
         let read = read.max(held.seen.when(&same_of(&month.name())).unwrap_or(read));
         // By the calendar: a day's run starts a few minutes before the last one's hour as often as after it.
-        let today = kst_date(held.at);
+        let today = kst_date(held.at());
         let days = (today - kst_date(read)).num_days();
         let age = Month::of(today).0 - month.0;
         let rule = self
@@ -180,7 +180,7 @@ impl Source for Kind {
     /// The newest month first.
     async fn plan(&self, held: &Bronze<'_>, _http: &Http) -> anyhow::Result<Vec<Task>> {
         let sigungu = self.regions.digest();
-        Ok((self.first.0..=Month::of(kst_date(held.at)).0)
+        Ok((self.first.0..=Month::of(kst_date(held.at())).0)
             .rev()
             .map(Month)
             .filter(|month| {
@@ -206,9 +206,9 @@ impl Source for Kind {
                     continue;
                 }
                 let asked = [("LAWD_CD", sigungu.clone()), ("DEAL_YMD", task.0.clone())];
-                let pages = self
-                    .api
-                    .pages(&asked, self.rules.page_rows, out.at, http, &mut lines);
+                let pages =
+                    self.api
+                        .pages(&asked, self.rules.page_rows, out.at(), http, &mut lines);
                 read.push(pages.await?);
             }
             // The few 시군구 new to the list say nothing of a month the others hold.
@@ -217,7 +217,7 @@ impl Source for Kind {
             } else {
                 Whole::body()
             };
-            let running = Month::named(&task.0)?.0 == Month::of(kst_date(out.at)).0;
+            let running = Month::named(&task.0)?.0 == Month::of(kst_date(out.at())).0;
             if running && read.rows() == Some(0) && !out.holds(&task.0) {
                 // A month's first days, before anybody told a deal of it: it is asked again tomorrow.
                 return Ok(());
@@ -229,16 +229,13 @@ impl Source for Kind {
                 None
             });
             if held.is_some_and(|held| say_the_same(&held, &lines)) {
-                let (day, at) = (kst_date(out.at).to_string(), out.at);
-                out.seen.note(&same_of(&task.0), &day, at).await?;
+                let today = kst_date(out.at()).to_string();
+                out.note(&same_of(&task.0), &today).await?;
             } else {
                 out.month(&task.0, &lines, read).await?;
             }
         }
-        let at = out.at;
-        out.seen
-            .note(&sigungu_of(&task.0), &self.regions.digest(), at)
-            .await
+        out.note(&sigungu_of(&task.0), &self.regions.digest()).await
     }
 }
 

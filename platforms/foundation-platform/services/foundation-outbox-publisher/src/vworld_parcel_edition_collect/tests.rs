@@ -10,7 +10,7 @@ use std::{
 use anyhow::Context as _;
 use async_trait::async_trait;
 use chrono::{DateTime, NaiveDate, Utc};
-use collect::{bronze::Object, bronze_object_members::ObjectRanges, mode::releases::Listed};
+use collect::{bronze_object_members::ObjectRanges, mode::releases::Listed};
 use serde_json::{json, Value};
 use zip::{write::SimpleFileOptions, ZipWriter};
 
@@ -102,7 +102,7 @@ impl Provider for FakeProvider {
         Ok(self.listing.clone())
     }
 
-    async fn collect(&self, files: &[&Listed]) -> anyhow::Result<Vec<Object>> {
+    async fn collect(&self, files: &[&Listed]) -> anyhow::Result<Vec<(String, u64)>> {
         *self
             .collections
             .lock()
@@ -123,7 +123,7 @@ impl Provider for FakeProvider {
                 .lock()
                 .map_err(|_| anyhow::anyhow!("lock"))?
                 .insert(key.clone(), body);
-            objects.push(Object { key, bytes });
+            objects.push((key, bytes));
         }
         Ok(objects)
     }

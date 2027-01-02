@@ -4,85 +4,11 @@ use crate::runtime_environment::{
     validate_bronze_driver, validate_foundation_r2_bucket, RuntimeContext,
 };
 use anyhow::{bail, Context};
-use async_trait::async_trait;
-use collection_application::{
-    BronzeRawObjectWriter, BronzeStorageError, BronzeWriteMode, BronzeWriteOutcome,
-    BronzeWriteRequest,
-};
 use foundation_outbox::{
-    errors::PublishError,
-    object_storage::{ObjectWriteMode, PutObjectRequest, R2ObjectStorageConfig},
-    FileObjectStorage, ObjectStorageService, ObjectStorageStreamingService, R2ObjectStorage,
+    object_storage::R2ObjectStorageConfig, FileObjectStorage, ObjectStorageService,
+    ObjectStorageStreamingService, R2ObjectStorage,
 };
 use foundation_shared_kernel::settings::{self, non_blank};
-
-/// Thin services-layer adapter bridging the low-level [`ObjectStorageService`] port to the
-/// [`BronzeRawObjectWriter`] write seam the [`collection_application::BronzeCommitter`] depends on.
-///
-/// `catalog-application` must not depend on the concrete object storage adapter, so the committer owns a
-/// narrow write port and this adapter maps it to `put_object`. It maps the committer's
-/// [`BronzeWriteMode`] to the low-level [`ObjectWriteMode`], stamps `x-amz-meta-sha256`, and
-/// translates a `CreateOnly` collision ([`PublishError::ObjectAlreadyExists`]) into
-/// [`BronzeWriteOutcome::AlreadyExists`] so the committer runs the recoverable commit protocol
-/// instead of failing.
-pub struct BronzeObjectStorageWriter<'a, Storage: ?Sized> {
-    storage: &'a Storage,
-}
-
-impl<'a, Storage> BronzeObjectStorageWriter<'a, Storage>
-where
-    Storage: ObjectStorageService + ?Sized,
-{
-    /// Wraps an existing object storage port as a Bronze raw-object writer.
-    pub const fn new(storage: &'a Storage) -> Self {
-        Self { storage }
-    }
-}
-
-#[async_trait]
-impl<Storage> BronzeRawObjectWriter for BronzeObjectStorageWriter<'_, Storage>
-where
-    Storage: ObjectStorageService + ?Sized,
-{
-    async fn write_object(
-        &self,
-        request: BronzeWriteRequest,
-    ) -> Result<BronzeWriteOutcome, BronzeStorageError> {
-        let result = self
-            .storage
-            .put_object(PutObjectRequest {
-                key: request.key,
-                body: request.body,
-                content_type: request.content_type,
-                cache_control: request.cache_control,
-                write_mode: map_write_mode(request.write_mode),
-                sha256: request.sha256,
-            })
-            .await;
-        match result {
-            Ok(()) => Ok(BronzeWriteOutcome::Written),
-            // A CreateOnly collision is NOT a failure: report it so the committer reconciles by
-            // checksum (idempotent success / recover / quarantine).
-            Err(PublishError::ObjectAlreadyExists { .. }) => Ok(BronzeWriteOutcome::AlreadyExists),
-            Err(error) => Err(BronzeStorageError(error.to_string())),
-        }
-    }
-
-    async fn read_object_sha256(&self, key: &str) -> Result<Option<String>, BronzeStorageError> {
-        self.storage
-            .read_object_sha256(key)
-            .await
-            .map_err(|error| BronzeStorageError(error.to_string()))
-    }
-}
-
-/// Maps the committer's write-mode choice to the low-level object-storage policy.
-const fn map_write_mode(mode: BronzeWriteMode) -> ObjectWriteMode {
-    match mode {
-        BronzeWriteMode::CreateOnly => ObjectWriteMode::CreateOnly,
-        BronzeWriteMode::OverwriteAllowed => ObjectWriteMode::OverwriteAllowed,
-    }
-}
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum BronzeObjectStorageDriver {

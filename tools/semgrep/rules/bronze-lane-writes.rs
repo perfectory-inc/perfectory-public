@@ -1,12 +1,14 @@
 // Fixture for tools/semgrep/rules/bronze-lane-writes.yml (`opengrep scan --test`). Not built.
 
-async fn emit(storage: &dyn ObjectStorageService, committer: &BronzeCommitter, location: Location) {
-    // ruleid: bronze-lanes-write-through-the-committer
+async fn emit(storage: &dyn ObjectStorageService, out: &mut Bronze<'_>, location: Location) {
+    // ruleid: bronze-lanes-write-through-one-way
     storage.put_object(&location.object_key, body, WritePolicy::CreateOnly).await?;
-    // ruleid: bronze-lanes-write-through-the-committer
+    // ruleid: bronze-lanes-write-through-one-way
     self.storage.put_streaming_object(key, stream).await?;
-    // ok: bronze-lanes-write-through-the-committer
-    committer.commit(plan, body).await?;
+    // ruleid: bronze-lanes-write-through-one-way
+    storage.copy_object_create_only(&from, &location.object_key).await?;
+    // ok: bronze-lanes-write-through-one-way
+    out.file("99999", body, whole).await?;
 }
 
 fn leak_catalog_truth(object_key: &str, object: &BronzeObject) -> Option<&str> {

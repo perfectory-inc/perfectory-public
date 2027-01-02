@@ -1,7 +1,7 @@
 use chrono::{DateTime, Utc};
 use serde_json::json;
 
-use super::{complex_of, mirror_path, newest, planned_keys, INPUTS, PLAN_SCHEMA};
+use super::{complex_of, mirror_path, newest, planned_landings, INPUTS, PLAN_SCHEMA};
 use crate::bronze_ledger_objects::LedgerObject;
 
 fn at(text: &str) -> DateTime<Utc> {
@@ -18,6 +18,8 @@ fn listed(key: &str, when: &str) -> LedgerObject {
             .map(|(slug, _)| slug.to_owned())
             .unwrap_or_default(),
         key: key.to_owned(),
+        landing: key.to_owned(),
+        file: key.to_owned(),
         size_bytes: 1,
         collected_at: at(when),
         landed_at: at(when),
@@ -111,11 +113,11 @@ fn a_plan_names_each_input_once() -> anyhow::Result<()> {
     let plan =
         |objects: serde_json::Value| json!({"schema_version": PLAN_SCHEMA, "objects": objects});
     assert_eq!(
-        planned_keys(&plan(json!([{"object_key": "b"}, {"object_key": "a"}])))?,
+        planned_landings(&plan(json!([{"landing": "b"}, {"landing": "a"}])))?,
         ["a", "b"]
     );
-    assert!(planned_keys(&plan(json!([{"object_key": "a"}, {"object_key": "a"}]))).is_err());
-    assert!(planned_keys(&plan(json!([]))).is_err());
-    assert!(planned_keys(&json!({"schema_version": "other", "objects": []})).is_err());
+    assert!(planned_landings(&plan(json!([{"landing": "a"}, {"landing": "a"}]))).is_err());
+    assert!(planned_landings(&plan(json!([]))).is_err());
+    assert!(planned_landings(&json!({"schema_version": "other", "objects": []})).is_err());
     Ok(())
 }

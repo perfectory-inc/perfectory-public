@@ -83,6 +83,7 @@ fn written_checks(
 fn session_writing_to(path: &std::path::Path) -> anyhow::Result<Session> {
     Ok(Session {
         messages: std::sync::Mutex::new((std::fs::File::create(path)?, false, false)),
+        run_id: None,
         asset_keys: Vec::new(),
         extras: serde_json::Map::new(),
         gates: std::sync::Mutex::default(),
