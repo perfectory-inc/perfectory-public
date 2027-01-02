@@ -143,6 +143,35 @@ it("a place a case closed opens with the bake that left the case out, and closes
   expect(await status(PNU)).toBe(403);
 });
 
+it("a sale's document that says a whole resident number is not served, a masked one or a firm's number is", async () => {
+  const say = (lane: ServedLane, said: string) => {
+    const pack = writePack([{ key: keyOf(PNU), pages: [JSON.stringify({ said })] }, { key: keyOf(OTHER), pages: ["{}"] }], { unit: DONG });
+    objects.set(packKey({ name: "documents", generation: GENERATION }, null, DONG, lane.packRoot), pack);
+    forgetPacks();
+    vi.stubGlobal("caches", { default: colo() });
+  };
+  const born = "990101";
+  for (const [said, expected] of [
+    [`홍길동(${born}-1${"9".repeat(6)})`, 403],
+    [`${born}\n- 2${"9".repeat(6)}`, 403],
+    [`${born} 3${"9".repeat(6)}`, 403],
+    [`９９０１０１－1${"9".repeat(6)}`, 403],
+    [`999911-0${"9".repeat(6)} ${born}-1${"9".repeat(6)}`, 403],
+    [`~010101-3${"9".repeat(6)}`, 403],
+    [`9999-${born}-1${"9".repeat(6)}`, 403],
+    [`${born}) 1${"9".repeat(6)}`, 403],
+    [`${born}-1******`, 200],
+    [`${born}-1`, 200],
+    [`법인등록번호 999911-0${"9".repeat(6)}`, 200],
+    [`${"a".repeat(51)}${born}1${"9".repeat(6)}`, 200],
+  ] as const) {
+    say(AUCTION, said);
+    expect([said, await status(PNU), await status(PNU), await status(OTHER)]).toEqual([said, expected, expected, 200]);
+  }
+  say(ENERGY, `${born}-1${"9".repeat(6)}`);
+  expect(await status(PNU, ENERGY)).toBe(200);
+});
+
 it("a closed lane answers 403 for every parcel and leaves the others", async () => {
   write(closing({ lanes: [ENERGY.name] }));
   expect([await status(PNU, ENERGY), await status(OTHER, ENERGY), await status(PNU)]).toEqual([403, 403, 200]);

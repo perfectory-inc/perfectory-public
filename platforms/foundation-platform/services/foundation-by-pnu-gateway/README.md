@@ -47,6 +47,8 @@ Worker다. 브라우저는 PNU만 알고, 현재 서빙 세대는 R2 의 serving
 - **지금 싣지 않는 것**(계약 `public_closing`, `src/closed.ts`): 닫힌 파일·문서·레인을 R2 의 비공개 파일 하나에서 읽는다. 쓰는 것은
   닫기 레인(`close-public`)뿐이고 정본은 Bronze 의 `perfectory__public_closing`(닫으라고, 열라고 한 것마다 파일 하나)이다. 닫힌 문서와 레인은 403, 파일은 404 이고 사본을 두지 않는다. 사건 때문에 닫힌
   자리는 목록의 `section_packs.closed_revision` 이 그 사건을 닫은 판에 닿으면 저절로 열린다: 굽기가 그 사건이 빠진 표로 구웠다는 뜻이다.
+- **사람의 번호**(`src/whole-number.ts`): 사람을 적는 갈래(계약 `public_closing.lanes_that_wait`)의 문서는 처음 읽을 때 한 번 풀어 보고, 주민등록번호 열세 자리가
+  다 있으면 닫힌 문서와 같이 403 으로 답한다. 모양은 `config/personal-data.contract.json` 의 것이다.
 - 번호가 통째로 바뀐 동(`src/renumbered.ts`): 물은 번호의 문서가 없으면 그 동의 다른 번호로 구운 문서를 준다. 동의 다른 번호는
   장소 API 의 `/v1/regions:lookup` 이 공식 1:1 변경에서만 답하고 엣지가 하루 둔다. 뒤 9자리는 그대로다. 다른 동의 묶음은 이름이
   맞아도 답이 되지 않는다(`pack_of_another_dong` 기록). 번호로 담긴 묶음(형식 1)에만 쓰고, 그 형식과 함께 지운다.

@@ -16,6 +16,7 @@
         "services/pnpm-workspace.yaml",
         "config/load-test.contract.json",
         "config/r2-connections.contract.json",
+        "config/personal-data.contract.json",
         "config/cdn-front-door.contract.json",
         "contracts/schema-registry/registry.json"
       ],
@@ -38,6 +39,7 @@
         "services/pnpm-workspace.yaml",
         "config/load-test.contract.json",
         "config/r2-connections.contract.json",
+        "config/personal-data.contract.json",
         "config/cdn-front-door.contract.json",
         "contracts/schema-registry/registry.json"
       ],
@@ -60,6 +62,7 @@
         "services/pnpm-workspace.yaml",
         "config/load-test.contract.json",
         "config/r2-connections.contract.json",
+        "config/personal-data.contract.json",
         "config/cdn-front-door.contract.json",
         "contracts/schema-registry/registry.json"
       ],

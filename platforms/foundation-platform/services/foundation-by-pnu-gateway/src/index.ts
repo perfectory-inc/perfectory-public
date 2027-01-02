@@ -43,6 +43,7 @@ import { type Closed, closedFile, closedPlaces, closedPolicy, NOTHING_CLOSED } f
 import originals from "./originals.json";
 import { underOtherCode } from "./renumbered";
 import { recordsReadableDocuments, subjectOfLane } from "./schemas";
+import { RULE, saysWholeNumber } from "./whole-number";
 
 const patchPolicy = connectionContract.by_pnu_serving_patches;
 const pagesPolicy = packPolicy.read_path.request_cpu_budget.pages;
@@ -387,6 +388,7 @@ async function packResponse(
   if (closed === null) return withCors(outageResponse("closed-unavailable"), origin, allowed);
   if (closed.lanes.has(plan.lane.name)) return withCors(outageResponse("closed", 403), origin, allowed);
   const notServed = closedPlaces(closed, plan.lane.name, plan.closedRevision);
+  const namesPeople = closedPolicy.lanes_that_wait.includes(plan.lane.name);
   const timed = (response: Response, outcome: string): Response => {
     if (timing !== null) response.headers.set("Server-Timing", serverTiming(reads.trace, timing.started, outcome));
     return response;
@@ -396,7 +398,9 @@ async function packResponse(
     // The place a PNU is of comes from the parcel lane's `places` index, so
     // the served state an answer is copied under names both.
     const places = await placesOf(reads, plan);
-    const state = places === null || places === plan ? plan.fingerprint : `${plan.fingerprint}~${places.fingerprint}`;
+    const served = places === null || places === plan ? plan.fingerprint : `${plan.fingerprint}~${places.fingerprint}`;
+    // No copy of such a lane's document that was not read for whole numbers by this rule is answered from.
+    const state = namesPeople ? `${served}~read-${RULE}` : served;
     // An edge copy does not say whose document it is, so none made before a place of this lane was closed is read.
     const fingerprint = notServed.size === 0 ? state : `${state}~c${closed.revision}`;
     // A PNU read before under this served state is one edge lookup, as on the object path; a
@@ -415,6 +419,9 @@ async function packResponse(
       }
       // Packs keyed by number do not say whose document it is, so none of the lane's is served while a place is closed.
       if (resolved.kind === "document" && notServed.size > 0 && (resolved.place === undefined || notServed.has(resolved.place))) {
+        return withCors(outageResponse("closed", 403), origin, allowed);
+      }
+      if (resolved.kind === "document" && namesPeople && (await saysWholeNumber(resolved.member))) {
         return withCors(outageResponse("closed", 403), origin, allowed);
       }
       if (resolved.kind === "document") {
@@ -461,9 +468,10 @@ async function packResponse(
     );
   }
   // The member is the served document's gzip, exactly as the object lane served it uncompressed:
-  // it goes out as it is, nothing decompressed or parsed, to every client. One that
+  // it goes out as it is to every client. One that
   // does not accept gzip is answered by the edge's own conversion, which weakens the tag of what
   // it converts: the Worker spends no CPU on a body, whose size it does not bound
+  // (but the first read of a lane that names people, `saysWholeNumber`, whose pages are bounded)
   // (a building document reaches 11.5 MB decompressed, 5.8 ms of gunzip per MB).
   // The tag names the edition too: a cache that is told 304 may keep the headers it has, the edition's name among them.
   const etag = `"${reads.edition === null ? "" : `${reads.edition.name}.`}${resolved.etag}"`;

@@ -248,7 +248,7 @@ class TheWorkersDeployFromCi(unittest.TestCase):
         platform = tree / "platforms/foundation-platform"
         (platform / "config").mkdir(parents=True)
         for name in ("worker-deploys.contract.json", "r2-connections.contract.json", "cdn-front-door.contract.json",
-                     "load-test.contract.json", "aws-platform.contract.json"):
+                     "load-test.contract.json", "aws-platform.contract.json", "personal-data.contract.json"):
             shutil.copy(PLATFORM / "config" / name, platform / "config" / name)
         shutil.copytree(PLATFORM / "contracts/schema-registry", platform / "contracts/schema-registry")
         # The Workers' shared code and their one lockfile, inputs of each.
