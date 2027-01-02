@@ -38,6 +38,7 @@ use crate::shape::{
     Name, Pointer, Sample, Section, DOCUMENT, EDITION_KEY, KEY, PLACE, SCHEMA_VERSION,
 };
 
+pub mod clear;
 #[cfg(test)]
 mod tests;
 mod tiles;
@@ -120,7 +121,35 @@ pub struct Part {
     pub rows: PathBuf,
     /// What the rows were built from. How many places have the section is the writer's to say.
     pub built: Built,
+    /// The fewest places that may have the section once the rows are in, 0 where nobody asks: what is given whole, or takes
+    /// it from many, may be half a source.
+    pub least: u64,
 }
+
+/// Why a run's rows are refused whose section too few places would have: the others of the run may be put without it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TooFew {
+    /// The section.
+    pub section: String,
+    /// The 시도 its rows are of.
+    pub sido: String,
+    /// How many places would have it.
+    pub places: u64,
+    /// The fewest that [may](Part::least).
+    pub least: u64,
+}
+
+impl std::fmt::Display for TooFew {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{} of {} would be left to {} places, and {} are the fewest that may have it",
+            self.section, self.sido, self.places, self.least
+        )
+    }
+}
+
+impl std::error::Error for TooFew {}
 
 /// How a dataset is cut into files.
 #[derive(Clone, Copy, Debug)]
@@ -235,8 +264,9 @@ impl<S: Store> Writer<S> {
     /// # Errors
     ///
     /// A file is out of order, tells of a place twice, of one of another 시도 or of one that is not there; changes are
-    /// given for a section that was never given whole; another run wrote the same section meanwhile, or put another
-    /// edition in the place of this one; or the store fails. Then nothing changes for a reader.
+    /// given for a section that was never given whole; too few places would have one ([`TooFew`]);
+    /// another run wrote the same section meanwhile, or put another edition in the place of this one; or the store fails.
+    /// Then nothing changes for a reader.
     pub async fn documents(
         &self,
         held: &Held,
@@ -389,6 +419,7 @@ impl<S: Store> Writer<S> {
         let mut on = held.clone();
         let mut made = self.make(&on, &work).await?;
         for _ in 0..TRIES {
+            work.holds(&made.written)?;
             let now = self.look(&held.edition, &held.dataset, Some(&on)).await?;
             let list = made.over(&now.list, &work)?;
             if list.says_as(&now.list) {
@@ -894,6 +925,23 @@ impl Work {
                 part.whole || held.built(section, sido).is_some(),
                 "{section} of {sido} was never given whole, so changes say nothing of the rest"
             );
+        }
+        Ok(())
+    }
+
+    /// Refuses what leaves a section to fewer places than its part allows.
+    fn holds(&self, written: &Written) -> Result<(), TooFew> {
+        for part in &self.parts {
+            let places = written.places.get(&part.section).copied();
+            let places = places.unwrap_or_default();
+            if places < part.least {
+                return Err(TooFew {
+                    section: part.section.clone(),
+                    sido: self.region().to_owned(),
+                    places,
+                    least: part.least,
+                });
+            }
         }
         Ok(())
     }

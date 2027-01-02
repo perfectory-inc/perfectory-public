@@ -49,7 +49,6 @@ mod read_only;
 mod reshape;
 mod scan_shaped;
 mod table_at;
-mod unit_price_first_load;
 
 /// Reads the objects of a table whose location is a local directory.
 struct LocalFiles;
@@ -194,7 +193,7 @@ fn summary() -> BTreeMap<String, String> {
         ),
         (
             "foundation.source-iceberg-snapshots".to_owned(),
-            r#"{"silver.land_transfer_history":"123456789012345678"}"#.to_owned(),
+            r#"{"silver.land_transfer":"123456789012345678"}"#.to_owned(),
         ),
         ("foundation.keys-changed".to_owned(), "500".to_owned()),
         (
@@ -512,7 +511,7 @@ async fn a_file_that_is_not_the_tables_is_refused_before_anything_is_written() -
 #[tokio::test(flavor = "multi_thread")]
 async fn a_partitioned_file_is_one_partition_or_refused() -> anyhow::Result<()> {
     let root = tempfile::tempdir()?;
-    let contract = contract("silver.unit_official_price")?;
+    let contract = contract("silver.building_register_apartment_price")?;
     assert_eq!(contract.partition_spec, ["vintage"]);
     let catalog = catalog_with(&root.path().join("warehouse"), contract).await?;
     let committer = LakehouseDataCommitter::new(Arc::clone(&catalog));
@@ -734,7 +733,6 @@ async fn a_court_auction_object_is_the_first_append_into_each_empty_table() -> a
     let tables = [
         contract("silver.court_auction_code")?,
         contract("silver.court_auction_dividend_notice")?,
-        contract("silver.court_auction_dividend_property")?,
         contract("silver.court_auction_sale_notice")?,
         contract("silver.court_auction_sale_notice_item")?,
         contract("silver.court_auction_case")?,

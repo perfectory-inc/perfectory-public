@@ -142,8 +142,8 @@ def decoded(answer: Answer) -> Answer:
         return 0, {}, f"a gzip-encoded body that does not decode ({error})".encode()
 
 
-# What a lane that is not served names in its outage header: never published (503), or shut on purpose (403): paused by
-# the Worker's code (PAUSED, lane.ts) or closed by a person's run (closed.ts).
+# What a lane that is not served names in its outage header: never published (503), or shut on purpose (403): closed by a
+# person's run (closed.ts), or paused, which a Worker of an earlier release still says.
 SHUT = ("paused", "closed")
 NOT_SERVED = {"manifest-absent": "never published"} | {word: word for word in SHUT}
 

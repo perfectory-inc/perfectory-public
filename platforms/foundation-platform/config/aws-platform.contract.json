@@ -558,7 +558,7 @@
       "worker_connections": 2,
       "maintenance_connections": 2,
       "concurrent_lanes": { "building_register_titles_collect": 8, "building_hub_bulk_sweep": 8, "vworld_dataset_sweep": 8 },
-      "ledgerless_lanes": ["admin_tile_bake", "complex_document_facts", "complex_tile_bake", "customer_photo_copy", "deals_sync", "factory_points_sync", "gold_administrative_boundary_versions_build", "gold_complex_catalog_versions_build", "gold_factory_industry_versions_build", "gold_industrial_complex_boundary_versions_build", "gold_parcel_boundary_served_versions_build", "gold_parcel_marker_versions_build", "gold_parcel_real_transaction_versions_build", "gold_place_id_versions_build", "gold_search_name_versions_build", "industrial_complex_edge_export", "legal_dong_code_current", "media_paper_check", "nearby_facilities_sync", "parcel_boundaries_silver", "parcel_places_sync", "parcel_registry", "parcel_tile_bake", "search_name_index_sync", "serving_edition_switch", "silver_unit_official_price_versions_build", "zoning_tile_bake"],
+      "ledgerless_lanes": ["admin_tile_bake", "complex_document_facts", "complex_tile_bake", "customer_photo_copy", "deals_sync", "factory_points_sync", "gold_administrative_boundary_versions_build", "gold_complex_catalog_versions_build", "gold_factory_industry_versions_build", "gold_industrial_complex_boundary_versions_build", "gold_parcel_boundary_served_versions_build", "gold_parcel_marker_versions_build", "gold_parcel_real_transaction_versions_build", "gold_place_id_versions_build", "gold_search_name_versions_build", "industrial_complex_edge_export", "land_sections_sync", "legal_dong_code_current", "media_paper_check", "nearby_facilities_sync", "parcel_boundaries_silver", "parcel_places_sync", "parcel_registry", "parcel_tile_bake", "search_name_index_sync", "serving_edition_switch", "zoning_tile_bake"],
       "reason": "What every lane's run at once holds of the database: each run of a lane, one at a time by its pool, holds its Dagster worker's worker_connections (dagster-postgres 0.29.27, NullPool: one or two at a time) and its command's pool, sized by config/ledger-database.contract.json: publisher_pool.sequential, or for a lane named in concurrent_lanes its width plus one up to publisher_pool.concurrent_max (a member measurement, 8: the building-hub lanes and the vworld sweep), or none for a lane named in ledgerless_lanes (its command opens no ledger pool). What each lane's command opens is what its code calls (orchestration/tests/test_publisher_pool.py holds each declaration to the code). The lakehouse maintenance run holds maintenance_connections (its Spark task talks to the catalog, not to this database). max_concurrent_runs in orchestration/deploy/dagster.yaml stays where the worst case of that many runs (the costliest lanes' runs, the maintenance among them) fits within database.max_connections beside database.reserved_connections and every other client at its most (database.connection_budget; orchestration/tests/test_dagster_aws_connection_budget.py holds it). It is 8, below what fits: 8 lanes at the same moment is what the catalog's authorizer was measured to answer at its size (lakekeeper-prod contract authz.reason), and the most runs seen at once in production were 6 (2026-12-10, 12-16), when this database's CPU averaged 25-31 % of a 20 % baseline. A further run waits in the queue."
     },
     "reason": "Owner approval 2026-11-25: Dagster always on, on Fargate ARM; first the webserver and the daemon in one task of 0.5 vCPU and 2 GB, since 2026-11-27 each its own service (services). Their image is the release's Dagster image by digest, given at apply time; the workspace is the AWS code locations, which hold no job until A2 moves collectors one at a time. Runs are tasks of their own (EcsRunLauncher), sized per run. No inbound rule and no public address of its own beyond the task's IPv4 for egress; the UI is reached by SSM port forwarding (ECS Exec). EcsRunLauncher registers every run's task definition in the family <run_task_definition_prefix>_<hashes> (dagster-aws get_task_definition_family; dagster-aws 0.29.27 refuses a prefix over 16 characters when it builds the launcher), and Dagster's role may start only that family: never the database bootstrap, which carries the master user's secret."
@@ -888,6 +888,12 @@
     "vend_alias": "source_delivery",
     "reason": "whether every source still delivers: an asset of the AWS code location downstream of every collector here (orchestration/foundation_dagster/source_delivery.py), started when one's data version changes. Its run runs the publisher's read-source-delivery, which reads the Bronze ledger's newest object of each source and lists Bronze (about 47,000 objects, 48 list calls). The check sources_delivered warns, naming them, when a collected source is past its published release; bronze_ledgered warns, naming the sources, when Bronze holds a file older than a day that the ledger does not name, which no lane reads. Its role, under the run path, reads the database role's secret and invokes the credential vendor's alias vend_alias, read-only on Bronze (infra/aws collect.tf vendor_lanes); size is a collect size class."
   },
+  "serving_clearing": {
+    "beat": { "every": "day" },
+    "role": "serving-clearing",
+    "size": "small",
+    "reason": "Takes away the files customers read from that no edition names any more (orchestration/foundation_dagster/serving_clearing.py). Every run of a lane puts files of new names and names them last, so what a failed run, an older list or a lane that is gone left would lie there for good. One run a day lists serving/ and keeps what the pointer's lists name, what is younger than a day, and every other place. Its sensor waits for the data lanes' pause; by hand it is checks.launch.jobs."
+  },
   "contract_check": {
     "role": "contract-check",
     "size": "xlarge",
@@ -898,29 +904,24 @@
     "kept_prefix_reason": "Where an answer asked for with `keep` stays, in the work store under its expiring prefix (collect.work_store.expire_days), and where a lane leaves files a question compares with it: rows, which the run's log never holds."
   },
   "lakehouse": {
-    "catalog": "lakekeeper",
-    "folders": {},
+    "catalog": "glue",
+    "folders": {
+      "gold.stale_map_edit": "gold.map_edit_stale",
+      "silver.building_permit_road_register": "silver.building_permit_road_ledger",
+      "silver.building_permit_structure_register": "silver.building_permit_structure_ledger",
+      "silver.building_register_recap_title": "silver.building_register_master",
+      "silver.building_regular_inspection": "silver.building_maintenance_regular_inspection_history",
+      "silver.land_forest_register": "silver.land_forest_ledger",
+      "silver.land_transfer": "silver.land_transfer_history",
+      "silver.regulation_zone": "silver.land_use_zone_area"
+    },
     "reason": "Where every table is: `lakekeeper`, the Lakekeeper catalog over R2, or `glue`, AWS Glue's catalog over its bucket in this Region (infra/aws-ci-root/tables.tf), which knows a run by its task's role alone. What reads and writes the tables takes it from here: a run's client (orchestration/foundation_dagster/collect_lane.py catalog_client), the tasks the stacks define (infra/aws/lakehouse-tables.tf), the maintenance's plan, the checks of production, and which of the two reconcilers a deployment runs. `folders` says under which name a table's folder was made where that is not the table's: one named anew keeps its folder, and a lane's rights over files go by the folder."
   },
   "table_move": {
     "role": "table-move",
     "size": "xlarge",
     "task": {"cpu": 2048, "memory": 8192},
-    "stays": [
-      "gold.building_profile", "gold.building_profile__current", "gold.lineage_review_queue", "gold.lineage_review_queue__current",
-      "gold.number_without_place", "gold.parcel_building_permit", "gold.parcel_building_permit__current", "gold.parcel_court_auction",
-      "gold.parcel_court_auction__current", "gold.parcel_demolition", "gold.parcel_demolition__current", "gold.parcel_energy_use",
-      "gold.parcel_energy_use__current", "gold.parcel_factory", "gold.parcel_factory__current", "gold.parcel_ownership",
-      "gold.parcel_ownership__current", "gold.parcel_profile", "gold.parcel_profile__current", "gold.parcel_public_auction",
-      "gold.parcel_public_auction__current", "gold.parcel_register_master", "gold.parcel_register_master__current", "gold.parcel_sub_parcel",
-      "gold.parcel_sub_parcel__current", "gold.unit_official_price", "gold.unit_official_price__current", "silver.building_register_exclusive_unit",
-      "silver.building_register_exclusive_unit__current", "silver.court_auction_appraisal_report_fetch_attempt",
-      "silver.court_auction_appraisal_report_fetch_attempt__current", "silver.court_auction_case_document_fetch_attempt",
-      "silver.court_auction_case_document_fetch_attempt__current", "silver.court_auction_dividend_property",
-      "silver.court_auction_dividend_property__current", "silver.court_auction_item_detail",
-      "silver.court_auction_item_detail__current", "silver.court_auction_sale_specification_fetch_attempt",
-      "silver.court_auction_sale_specification_fetch_attempt__current", "silver.unit_official_price", "silver.unit_official_price__current"
-    ],
+    "stays": [],
     "reason": "The tables' one move to AWS Glue's catalog, by hand (orchestration/foundation_dagster/table_move.py), gone with this block once the lanes are switched. `stays` names what is not copied: the tables a land's documents are no longer made from, and those nothing reads. Its role, under the run path, reads the client of checks.catalog_principal, which writes nothing, and writes the tables at AWS Glue (infra/aws/table-move.tf). size is a collect size class; task is the Spark task of the reshape, the maintenance's (lakehouse-maintenance.contract.json aws.run), which prices a run."
   },
   "staff": {
@@ -1023,6 +1024,9 @@
         "work/",
         "serving/edition.json",
         "serving/parcel/",
+        "serving/parcel-daily/",
+        "serving/unit/",
+        "serving/unit-price/",
         "serving/parcel-number/",
         "serving/parcel-id/",
         "serving/region/",
@@ -1031,6 +1035,10 @@
         "serving/complex-edge/",
         "serving/complex-region/",
         "serving/road-address/",
+        "serving/deal/",
+        "serving/complex-deal/",
+        "serving/deal-cell/",
+        "serving/deal-regions/",
         "serving/facility/",
         "serving/highway-access/",
         "serving/store/",
@@ -1197,6 +1205,7 @@
       "sync-nearby-facilities": "FOUNDATION_PLATFORM_SEARCH_INDEX",
       "sync-factory-points": "FOUNDATION_PLATFORM_SEARCH_INDEX",
       "sync-parcel-places": "FOUNDATION_PLATFORM_PARCEL_PLACES",
+      "sync-land-sections": "FOUNDATION_PLATFORM_LAND_SECTIONS",
       "switch-serving-edition": "FOUNDATION_PLATFORM_SERVING_EDITION"
     },
     "command_env_prefixes_reason": "SSOT item 35: the beginning of every environment name a publisher command reads (<prefix>_OUTPUT_DIR, _STATE_DIR, a lane's work_dirs and environment), once per command. It is the command's, not the lane's: every lane that runs one command reads the same names, so the 132 lanes no longer repeat it. collect_lane.contract fills each lane's env_prefix from here and refuses a lane whose command has none.",
@@ -1302,7 +1311,7 @@
         "read_prefixes": []
       },
       "map_edit_stale": {
-        "$comment": "The served heads' outcomes of both polygon units into gold.map_edit_stale (W135; map_edit_fold_lane.rs, step stale): each unit's served versions table at its head, judged as that head was built (the pins its commit records); an edit whose outcome changed gets one row. It starts after a versions build it reads moved (collect_lane.producers: the loads that write its inputs). The newly stale edits are its summary check newly_stale, which the shared check alarm sends (alerts.py).",
+        "$comment": "The served heads' outcomes of both polygon units into gold.stale_map_edit (W135; map_edit_fold_lane.rs, step stale): each unit's served versions table at its head, judged as that head was built (the pins its commit records); an edit whose outcome changed gets one row. It starts after a versions build it reads moved (collect_lane.producers: the loads that write its inputs). The newly stale edits are its summary check newly_stale, which the shared check alarm sends (alerts.py).",
         "role": "map-edit-stale",
         "command": "run-map-edit-fold",
         "pinned_reads": {
@@ -1325,24 +1334,9 @@
         "summary_checks": {
           "newly_stale": {
             "field": "newly_stale",
-            "description": "No edit of either unit became stale in this run: an edit whose source state moved is served as the official polygon, so staff redraw it from gold.map_edit_stale. A failure reaches the alarm channel once through the shared check route (alerts.py)."
+            "description": "No edit of either unit became stale in this run: an edit whose source state moved is served as the official polygon, so staff redraw it from gold.stale_map_edit. A failure reaches the alarm channel once through the shared check route (alerts.py)."
           }
         }
-      },
-      "silver_unit_official_price_versions_build": {
-        "$comment": "The unit prices: each vintage the apartment prices record and this table does not, composed in DuckDB with the exclusive units as they stood at it and compared into silver.unit_official_price, oldest first. It replaced the Spark join and the one-time migration; the readers (the building panel, the unit price panel) read the contract's current rows.",
-        "role": "silver-unit-official-price",
-        "command": "run-gold-versions",
-        "size": "xlarge",
-        "handover": "none",
-        "state": "table",
-        "secrets": [],
-        "environment": {
-          "BUILD": "build-unit-official-price-versions"
-        },
-        "work_dirs": [],
-        "write_prefixes": [],
-        "read_prefixes": []
       },
       "gold_administrative_boundary_versions_build": {
         "role": "gold-administrative-boundary-versions",
@@ -1473,7 +1467,7 @@
         "read_prefixes": []
       },
       "deals_sync": {
-        "$comment": "the deals' files of the data API (config/search-index.contract.json deals_by_year): the publisher's sync-deals writes the standing land, commercial and factory deals of every 시도 into three DuckDB files for each kind in the work store (data_api.copy_prefix, scope all): the newest contract year, the one before and all the years before those. It writes the files whose rows of silver.real_transaction moved alone, and a running data API task takes them by itself (foundation-data-api copy.rs). One more file, placed, holds the deals the documents of the parcels inside an industrial complex list, written when their inputs moved, and mapped files of the same years hold those with whole lot numbers at their parcels' points. A run pins every table it may read, so while gold.parcel_real_transaction is built anew, which shows no row until its every 시도 is in, a run fails and the last files serve on. medium: the largest file, about eleven million land deals of the past years, is ranked and ordered with what memory does not hold on disk; computed, not measured: change it from its first run.",
+        "$comment": "the deals' files of the data API (config/search-index.contract.json deals_by_year): the publisher's sync-deals writes the standing land, commercial and factory deals of every 시도 into three DuckDB files for each kind in the work store (data_api.copy_prefix, scope all): the newest contract year, the one before and all the years before those. It writes the files whose rows of silver.real_transaction moved alone, and a running data API task takes them by itself (foundation-data-api copy.rs). One more file, placed, holds the deals the documents of the parcels inside an industrial complex list, written when their inputs moved, and mapped files of the same years hold those with whole lot numbers at their parcels' points. It gives the customers' edition the same as files too (deals_sync/edition.rs): every deal under the code in force, those inside complexes, the squares of the map and the answers of the regions. A run pins every table it may read, so while gold.parcel_real_transaction is built anew, which shows no row until its every 시도 is in, a run fails and the last files serve on. medium: the largest file, about eleven million land deals of the past years, is ranked and ordered with what memory does not hold on disk; computed, not measured: change it from its first run.",
         "role": "deals-sync",
         "command": "sync-deals",
         "size": "medium",
@@ -1486,7 +1480,13 @@
           "COPY_PREFIX": "@config/aws-platform.contract.json#/data_api/copy_prefix"
         },
         "work_dirs": [],
-        "write_prefixes": [],
+        "write_prefixes": [
+          "serving/edition.json",
+          "serving/deal/",
+          "serving/complex-deal/",
+          "serving/deal-cell/",
+          "serving/deal-regions/"
+        ],
         "read_prefixes": []
       },
       "nearby_facilities_sync": {
@@ -1553,6 +1553,28 @@
           "unnamed": {"field": "unnamed", "description": "Every standing land's 동 has a name: its number begins with a 법정동 code silver.legal_dong_code names, in force or abolished. A land without one would be shown without its address. The run's summary names the first 동 (unnamed_towns). A failure reaches the alarm channel once through the shared check route (alerts.py)."}
         }
       },
+      "land_sections_sync": {
+        "$comment": "what the sources say of every land, for the land documents of the data API: the publisher's sync-land-sections makes each section of datasets/parcel from the rows its tables hold now, with no table between, and puts it into the files of the edition beside the other sections, by the 시도 the lands were born in. Each section is an asset of its own (`sections`, collect_lane.sections): started by the tables its own folder reads, at that folder's code version, refused by itself. A run puts a 시도's file once however many of them it brings, so those that moved go together. It reads the place files' list first, for a land without its place has no document.",
+        "role": "land-sections-sync",
+        "command": "sync-land-sections",
+        "sections": "parcel",
+        "size": "medium",
+        "handover": "none",
+        "state": "table",
+        "secrets": [],
+        "environment": {},
+        "work_dirs": [],
+        "write_prefixes": [
+          "serving/edition.json",
+          "serving/parcel/",
+          "serving/parcel-daily/",
+          "serving/unit/",
+          "serving/unit-price/"
+        ],
+        "read_prefixes": [
+          "serving/parcel/"
+        ]
+      },
       "serving_edition_switch": {
         "$comment": "which edition every answer is from: the publisher's switch-serving-edition moves serving/edition.json to the edition the lanes built beside the one in service, once every part of it is there, its numbers and its documents are of one set of parcels, and the data API, asked for that edition by a header the door does not pass on, tells of it what the lanes gave (crates/technical/foundation-serving-files). Where none is built beside it, what customers are told of the edition in service is looked at again. A person's launch-run looks without switching, goes back, or lets go (serving_edition.py). It reads every folder a lane writes files of an edition under, so it follows those lanes.",
         "role": "serving-edition",
@@ -1572,6 +1594,9 @@
         ],
         "read_prefixes": [
           "serving/parcel/",
+          "serving/parcel-daily/",
+          "serving/unit/",
+          "serving/unit-price/",
           "serving/parcel-number/",
           "serving/parcel-id/",
           "serving/region/",
@@ -1580,6 +1605,10 @@
           "serving/complex-edge/",
           "serving/complex-region/",
           "serving/road-address/",
+          "serving/deal/",
+          "serving/complex-deal/",
+          "serving/deal-cell/",
+          "serving/deal-regions/",
           "serving/facility/",
           "serving/highway-access/",
           "serving/store/",
@@ -1769,7 +1798,7 @@
         "read_prefixes": []
       },
       "zoning_tile_bake": {
-        "$comment": "The regulation-zone tiles as the three tile assets (orchestration/foundation_dagster/tile_lane.py), one prefix per layer of silver.land_use_zone_area, which the tiles show as is (no Gold copy): a layer's input version is its current rows' count and digest sum at the head, so a month's change bakes only the layers it touched; its bake reads that layer's current zones as the v1 handoff (zoning_handoff_export.rs), the merge makes the squares of the map the changed layers lie in. No edits: it holds no map-edit token.",
+        "$comment": "The regulation-zone tiles as the three tile assets (orchestration/foundation_dagster/tile_lane.py), one prefix per layer of silver.regulation_zone, which the tiles show as is (no Gold copy): a layer's input version is its current rows' count and digest sum at the head, so a month's change bakes only the layers it touched; its bake reads that layer's current zones as the v1 handoff (zoning_handoff_export.rs), the merge makes the squares of the map the changed layers lie in. No edits: it holds no map-edit token.",
         "role": "zoning-tiles",
         "command": "run-tile-step",
         "size": "small",
@@ -1943,7 +1972,7 @@
         ]
       },
       "building_register_floor": {
-        "$comment": "The floor Silver's load: run-silver-refresh for the lane building-register-floor, the floor and title ZIPs of one ledger release exported in the run and compared like the units; the host's floor cycle is off.",
+        "$comment": "The floor Silver's load: run-silver-refresh for the lane building-register-floor, the floor ZIP of one ledger release exported in the run and compared like the units.",
         "role": "silver-building-register-floor",
         "command": "run-silver-refresh",
         "size": "xlarge",
@@ -1980,20 +2009,6 @@
         "secrets": [],
         "environment": {
           "LANE": "building-register-apartment-price"
-        },
-        "work_dirs": [
-          "DUCKDB_ROOT"
-        ]
-      },
-      "silver_refresh_building_register_exclusive_unit": {
-        "role": "silver-building-register-exclusive-unit",
-        "command": "run-silver-refresh",
-        "size": "xlarge",
-        "handover": "none",
-        "state": "table",
-        "secrets": [],
-        "environment": {
-          "LANE": "building-register-exclusive-unit"
         },
         "work_dirs": [
           "DUCKDB_ROOT"
@@ -2877,8 +2892,6 @@
         "read_prefixes": [
           "bronze/source=industrylandorkr__industrial_complex_detail/",
           "bronze/source=industrylandorkr__industrial_complex_list/",
-          "bronze/source=industrylandorkr__industrial_complex_notice/",
-          "bronze/source=vworldkr__boundary_sigungu/",
           "bronze/source=vworldkr__industrial_complex_profile/"
         ]
       },
@@ -3340,6 +3353,8 @@
           "approved": "owner 2026-12-31 (thread 4): every table that moves is copied to AWS Glue's catalog ahead of its day and again on it, the reconcile of that day's deployment is tried on them, and the one whose order changes is written again; about 0.50 USD in all, and at most 1.00 a run"},
         "source_delivery": {"scope": "whole", "block": "source_delivery", "max_cost_usd": 0.05,
           "approved": "coordinator 2026-12-26: one run after its deployment, while automation is paused, shows that sources_delivered is judged in production"},
+        "serving_clearing": {"scope": "whole", "jobs": ["job", "rehearsal"], "block": "serving_clearing", "max_cost_usd": 0.05,
+          "approved": "coordinator 2026-12-31: one function takes away what no edition names, by hand while automation is paused; coordinator 2027-01-01: on the first day its `rehearsal` alone, which says of each dataset how many files would go and how large they are and takes none, and the clearing itself from the day after those numbers were read"},
         "event_log_cleanup": {"scope": "whole", "block": "dagster.event_log_cleanup", "max_cost_usd": 0.1,
           "approved": "coordinator 2026-12-22: one run that counts Dagster's event log and deletes nothing (dagster.event_log_cleanup.delete is false), then the coordinator turns the delete on"},
         "lakehouse_maintenance": {"scope": "whole", "block": "maintenance.check", "max_cost_usd": 0.1,

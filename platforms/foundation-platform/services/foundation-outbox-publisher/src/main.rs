@@ -46,12 +46,12 @@ mod deals_sync;
 mod describe_checks;
 mod edition_place;
 mod edition_tables;
-mod industrial_complex_address_resolution_build;
 mod industrial_complex_boundary_load;
 mod industrial_complex_boundary_silver_export;
 mod industrial_complex_bronze_raw_jsonl_export;
 mod industrial_complex_gold_profile_export;
 mod search_engine;
+mod search_index_contract;
 mod search_name_index_sync;
 mod search_said_names;
 mod silver_load_lane;
@@ -83,6 +83,7 @@ mod handoff_object_support;
 mod industrial_complex_silver_load;
 mod kind_versions_build;
 mod land_documents;
+mod land_sections_sync;
 mod lineage_review_items_load;
 mod lineage_review_queue_lane;
 mod lineage_steward_fold;
@@ -121,7 +122,6 @@ mod serving_edition_lane;
 mod serving_inputs;
 mod shapefile_polygon_reader;
 mod tile_assets;
-mod unit_official_price_versions_build;
 mod zoning_handoff_export;
 
 const TOKIO_WORKER_STACK_BYTES: usize = 16 * 1024 * 1024;
@@ -138,8 +138,6 @@ type CommandFuture = Pin<Box<dyn Future<Output = anyhow::Result<()>> + Send>>;
 /// graph's steps. A HUB family lane's export is named by its contract (`command_line::Table`).
 #[derive(Clone, Debug, Eq, PartialEq, Subcommand)]
 enum Command {
-    #[command(name = "build-industrial-complex-address-resolution")]
-    BuildIndustrialComplexAddressResolution,
     #[command(name = "collect-vworld-parcel-edition")]
     CollectVWorldParcelEdition,
     #[command(name = "load-data-go-kr-file-data-silver")]
@@ -167,14 +165,22 @@ enum Command {
     /// Closes or opens one thing the public could see.
     #[command(name = "close-public")]
     ClosePublic,
+    /// Takes away the files customers read from that no edition names any more.
+    #[command(name = "clear-serving-files")]
+    ClearServingFiles {
+        /// A dataset that a lane makes.
+        #[arg(long = "dataset", required = true)]
+        datasets: Vec<String>,
+        /// Says what would go, and takes nothing away.
+        #[arg(long)]
+        preview: bool,
+    },
     #[command(name = "export-building-register-floor-silver-handoff")]
     ExportBuildingRegisterFloorSilverHandoff,
     #[command(name = "run-silver-refresh")]
     RunSilverRefresh,
     #[command(name = "export-building-register-apartment-price-silver-handoff")]
     ExportBuildingRegisterApartmentPriceSilverHandoff,
-    #[command(name = "export-building-register-exclusive-unit-silver-handoff")]
-    ExportBuildingRegisterExclusiveUnitSilverHandoff,
     #[command(name = "export-building-permit-basis-outline-silver-handoff")]
     ExportBuildingPermitBasisOutlineSilverHandoff,
     #[command(name = "export-housing-permit-basis-outline-silver-handoff")]
@@ -294,10 +300,10 @@ enum Command {
     SyncFactoryPoints,
     #[command(name = "sync-parcel-places")]
     SyncParcelPlaces,
+    #[command(name = "sync-land-sections")]
+    SyncLandSections,
     #[command(name = "switch-serving-edition")]
     SwitchServingEdition,
-    #[command(name = "build-unit-official-price-versions")]
-    BuildUnitOfficialPriceVersions,
     #[command(name = "export-legal-dong-steward-decisions")]
     ExportLegalDongStewardDecisions,
     #[command(name = "record-lineage-steward-folds")]
@@ -496,9 +502,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         .init();
 
     let future: CommandFuture = match command {
-        Command::BuildIndustrialComplexAddressResolution => {
-            Box::pin(async { industrial_complex_address_resolution_build::run() })
-        }
         Command::CollectVWorldParcelEdition => Box::pin(vworld_parcel_edition_collect::run()),
         Command::LoadDataGoKrFileDataSilver => Box::pin(data_go_kr_file_data_silver_load::run()),
         Command::ExportLegalDongPairingInputs => Box::pin(legal_dong_pairing_load::export()),
@@ -511,6 +514,12 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::RunComplexDocumentFacts => Box::pin(complex_document_facts_lane::run()),
         Command::CheckMediaPapers => Box::pin(media_paper_check_lane::run()),
         Command::ClosePublic => Box::pin(public_closing_lane::run()),
+        Command::ClearServingFiles { datasets, preview } => {
+            let made = datasets.into_iter().collect();
+            Box::pin(foundation_publisher_core::serving_store::clear(
+                made, preview,
+            ))
+        }
         Command::ExportBuildingRegisterFloorSilverHandoff => {
             Box::pin(building_register_floor_silver_export::run())
         }
@@ -528,9 +537,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         }
         Command::ExportIndustrialComplexGoldProfiles => {
             Box::pin(industrial_complex_gold_profile_export::run())
-        }
-        Command::ExportBuildingRegisterExclusiveUnitSilverHandoff => {
-            Box::pin(foundation_publisher_silver::hub_register_lanes::EXCLUSIVE_UNIT.run())
         }
         Command::ExportBuildingPermitBasisOutlineSilverHandoff => {
             Box::pin(foundation_publisher_silver::hub_register_lanes::PERMIT_BASIS.run())
@@ -645,10 +651,8 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::SyncNearbyFacilities => Box::pin(nearby_facilities_sync::run()),
         Command::SyncFactoryPoints => Box::pin(factory_points_sync::run()),
         Command::SyncParcelPlaces => Box::pin(parcel_places_sync::run()),
+        Command::SyncLandSections => Box::pin(land_sections_sync::run()),
         Command::SwitchServingEdition => Box::pin(serving_edition_lane::run()),
-        Command::BuildUnitOfficialPriceVersions => {
-            Box::pin(unit_official_price_versions_build::run())
-        }
         Command::ExportLegalDongStewardDecisions => {
             Box::pin(lineage_steward_fold::export_legal_dong())
         }

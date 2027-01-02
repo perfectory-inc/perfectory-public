@@ -127,13 +127,15 @@ fn a_field_is_written_as_pythons_json_writes_it() -> anyhow::Result<()> {
 
 #[test]
 fn each_lot_names_its_source_pnu_or_why_it_has_none() -> anyhow::Result<()> {
-    let lots = ["12-3", "산 7", "3**", "BL-A3", "가-12", "", "12 - 4", "abc"];
+    let lots = [
+        "12-3", "산 7", "3**", "BL-A3", "가-12", "", "12 - 4", "abc", "0",
+    ];
     let items: Vec<Value> = lots
         .iter()
         .map(|jibun| item(jibun, "합성면 가상리"))
         .collect();
     let (_directory, stage, staged, _) = staged_items(&items, 1.0)?;
-    assert_eq!((staged.rows, staged.rejected), (8, 0));
+    assert_eq!((staged.rows, staged.rejected), (9, 0));
     let found = texts(
         &stage,
         "SELECT coalesce(jibun_raw, ''), rt_reason, pnu FROM rt_deals_0 ORDER BY source_line_number",
@@ -150,6 +152,7 @@ fn each_lot_names_its_source_pnu_or_why_it_has_none() -> anyhow::Result<()> {
             vec![some(""), some("no_jibun"), None],
             vec![some("12 - 4"), None, some("9999933021100120004")],
             vec![some("abc"), some("unparsed"), None],
+            vec![some("0"), some("unparsed"), None],
         ]
     );
     Ok(())

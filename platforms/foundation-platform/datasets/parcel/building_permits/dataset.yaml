@@ -5,14 +5,8 @@ reads:
   # 지금 대장에 있는 건물. 허가가 대장과 맞는지 견주고, 대장이 바뀐 줄 가운데 지금 서 있는 건물의 것만 남긴다.
   titles:
     table: silver.building_register_title
-    columns:
-      - mgm_bldrgst_pk
-      - main_or_annex_kind
-      - building_area_m2
-      - floor_area_m2
-      - ground_floor_count
-      - basement_floor_count
-      - approval_year
+    columns: [mgm_bldrgst_pk, main_or_annex_kind, approval_year]
+    as_written: [floor_area_m2]
   site_locations:
     table: silver.building_permit_site_location
     columns: [permit_mgmt_key, representative_flag, main_building_name, land_category_name]
@@ -34,7 +28,7 @@ reads:
     table: silver.building_permit_annex_parking
     columns: [permit_mgmt_key, land_category_name, related_jibun_name]
   structures:
-    table: silver.building_permit_structure_ledger
+    table: silver.building_permit_structure_register
     columns:
       - permit_mgmt_key
       - facility_kind_name
@@ -139,8 +133,6 @@ steps:
         columns:
           - mgm_bldrgst_pk
           - pnu
-          - building_area_m2
-          - floor_area_m2
           - purpose_name_raw
           - structure_name_raw
           - ground_floor_count
@@ -148,6 +140,7 @@ steps:
           - valid_from_utc
           - ingested_at_utc
           - row_state
+        as_written: [floor_area_m2]
         every_version: true
     sql: register_changes.sql
     columns: [register_pk, changed_in, before, after, floor_area_m2]
@@ -155,7 +148,7 @@ steps:
   regular_inspections:
     reads:
       inspections:
-        table: silver.building_maintenance_regular_inspection_history
+        table: silver.building_regular_inspection
         columns:
           - bjdong_cd
           - bonbeon
@@ -175,7 +168,6 @@ functions:
   if_unread: datasets/functions/if_unread.sql
   number_of: datasets/functions/number_of.sql
   one_value: datasets/functions/one_value.sql
-  stated_floor_area: datasets/functions/stated_floor_area.sql
 value:
   type: object
   properties:

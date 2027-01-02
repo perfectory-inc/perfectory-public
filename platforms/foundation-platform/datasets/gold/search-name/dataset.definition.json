@@ -39,8 +39,7 @@
         "gold-parcel-marker-to-search-name-index",
         "gold-industrial-complex-boundary-to-search-name-index",
         "gold-industrial-complex-profile-to-search-name-index",
-        "silver-legal-dong-code-to-search-name-index",
-        "silver-registered-factory-to-search-name-index"
+        "silver-legal-dong-code-to-search-name-index"
       ],
       "expected_outcome": {
         "changes_within_hours": null,
@@ -51,7 +50,8 @@
       "id": "deals_sync",
       "dagster_group": "gold",
       "started_by": "inputs",
-      "description": "The deals the data API answers (GET /v1/deals and the map's /v1/deals/regions and /v1/deals/cells): the publisher's sync-deals writes every standing land, commercial and factory deal into three DuckDB files for each kind in the work store (the newest contract year, the one before, and all the years before those), the files whose rows moved alone, when silver.real_transaction or the 법정동 code table moved (the codes only count the deals no 법정동 in force holds, so a day they alone moved writes none of them); one more file, placed, holds the deals the parcels' documents list on parcels inside an industrial complex and is written when the documents, the zoning lines, the complexes' boundaries, the marker points or the parcels' numbers moved; and mapped files of the same years hold the deals with whole lot numbers at the marker point of the parcel their address names (GET /v1/deals/cells) and are written when their years, the marker points, the parcels' numbers or the code table moved. A parcel is its place in both: every number, of an address, a marker or a zoning line, becomes a place by gold.place_number, as in the documents; the data API's running tasks take them by themselves.",
+      "commits": "at_end",
+      "description": "The deals the data API answers (GET /v1/deals and the map's /v1/deals/regions and /v1/deals/cells): the publisher's sync-deals writes every standing land, commercial and factory deal into three DuckDB files for each kind in the work store (the newest contract year, the one before, and all the years before those), the files whose rows moved alone, when silver.real_transaction or the 법정동 code table moved (the codes only count the deals no 법정동 in force holds, so a day they alone moved writes none of them); one more file, placed, holds the deals the parcels' documents list on parcels inside an industrial complex and is written when the documents, the zoning lines, the complexes' boundaries, the marker points or the parcels' numbers moved; and mapped files of the same years hold the deals with whole lot numbers at the marker point of the parcel their address names (GET /v1/deals/cells) and are written when their years, the marker points, the parcels' numbers or the code table moved. A parcel is its place in both: every number, of an address, a marker or a zoning line, becomes a place by gold.place_number, as in the documents; the data API's running tasks take them by themselves. The same it gives the customers' edition as files (deals_sync/edition.rs), with the squares of the map and what the regions sold for as finished answers.",
       "pipeline_graph_edges": [
         "silver-real-transaction-to-deal-year-files",
         "silver-legal-dong-code-current-to-deal-year-files",
@@ -61,7 +61,8 @@
         "gold-parcel-marker-to-deal-year-files",
         "gold-place-number-to-deal-year-files",
         "gold-place-id-registry-to-deal-year-files",
-        "silver-legal-dong-code-to-deal-year-files"
+        "silver-legal-dong-code-to-deal-year-files",
+        "gold-search-name-to-deal-year-files"
       ],
       "expected_outcome": {
         "changes_within_hours": null,
@@ -278,14 +279,6 @@
       "description": "소재지에 적힌 이름을 법정동 코드로 읽는다. 폐지된 이름도 읽는다."
     },
     {
-      "from": "silver-registered-factory",
-      "to": "search-name-index",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": ["platforms/foundation-platform/services/foundation-outbox-publisher/src/search_name_index_sync/complexes.rs"],
-      "description": "소재지에 법정동이 없는 단지는 그 단지에 등록된 공장의 법정동을 쓴다."
-    },
-    {
       "from": "silver-real-transaction",
       "to": "deal-year-files",
       "relation": "feeds",
@@ -300,6 +293,14 @@
       "status": "implemented",
       "via": ["platforms/foundation-platform/services/foundation-outbox-publisher/src/deals_sync.rs"],
       "description": "여러 동으로 나뉜 옛 법정동의 거래처럼 지금 어느 동의 수에도 들어가지 않는 거래를 센다. 파일의 코드는 바꾸지 않는다. 문이 모르는 더 오래된 코드로 적힌 주소의 필지를 한 번 더 찾을 때도 읽는다."
+    },
+    {
+      "from": "gold-search-name",
+      "to": "deal-year-files",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": ["platforms/foundation-platform/services/foundation-outbox-publisher/src/deals_sync/map.rs"],
+      "description": "지도에 놓는 시군구와 읍면동의 거래 값에 그 지역의 이름과 가운데 점을 적는다."
     },
     {
       "from": "gold-parcel-real-transaction",

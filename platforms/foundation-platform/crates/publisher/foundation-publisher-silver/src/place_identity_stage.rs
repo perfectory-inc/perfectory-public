@@ -35,7 +35,12 @@ pub(crate) const REFERENCE_SQL: &str = include_str!("place_identity_stage/refere
 fn reference() -> String {
     REFERENCE_SQL.replace("@exists@", crate::legal_dong_code_snapshot_stage::EXISTS)
 }
-/// The macros that read an address (`address.sql`); [`offers`] runs them first.
+/// The functions that read a lot and make its PNU, which the two below call.
+pub const LOT_SQL: &str = concat!(
+    include_str!("../../../../datasets/functions/lot_of.sql"),
+    include_str!("../../../../datasets/functions/lot_pnu.sql"),
+);
+/// The macros that read an address (`address.sql`); [`offers`] runs them first, after [`LOT_SQL`].
 pub const ADDRESS_SQL: &str = include_str!("place_identity_stage/address.sql");
 const OFFERS_SQL: &str = include_str!("place_identity_stage/offers.sql");
 const PLACE_SQL: &str = include_str!("place_identity_stage/place.sql");
@@ -228,7 +233,7 @@ pub fn reference_from_current(
 pub fn offers(stage: &DuckDbParquetStage) -> anyhow::Result<()> {
     stage
         .connection()
-        .execute_batch(&format!("{ADDRESS_SQL}\n{OFFERS_SQL}"))
+        .execute_batch(&format!("{LOT_SQL}\n{ADDRESS_SQL}\n{OFFERS_SQL}"))
         .context("DuckDB failed to read the addresses")
 }
 

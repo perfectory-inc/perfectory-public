@@ -669,15 +669,13 @@ class TheLaneAsDeclared(unittest.TestCase):
         self.assertEqual(collect_lane.attended_environment(lane, {collect_lane.VERIFY_SIDO_TAG: "  "}), {})
         self.assertEqual(collect_lane.attended_environment(lane, {"dagster/priority": "5"}), {})
 
-    def test_the_rt_lane_s_code_version_is_its_derivation_s_texts_and_moves_with_the_address_key(self):
-        # Coordinator 2026-12-10 (msg_8b2e04e71312): the 실거래 lane's version hashes the texts it derives rows with,
-        # the rt_address_key macro among them, and no shared text, so another lane's change re-derives nothing here.
-        # Its entry's texts and the CODE_VERSION of the shared placement that holds the macro.
+    def test_the_rt_lane_s_code_version_is_its_derivation_s_texts_and_moves_with_the_names_it_reads(self):
+        # The 실거래 lane's version hashes the texts it derives rows with, the one that reads a 법정동's whole name among
+        # them, and no shared text of the load, so another lane's change re-derives nothing here.
         found = collect_lane.code_versions.parts(collect_lane.PLATFORM_ROOT, LANES["rt_molit_real_transaction_silver"])
-        placement = "crates/publisher/foundation-publisher-silver/src/real_transaction_placement_stage.rs"
-        self.assertIn("CREATE OR REPLACE MACRO rt_address_key",
-                      (collect_lane.PLATFORM_ROOT / placement).read_text(encoding="utf-8"))
-        self.assertIn(placement, found["declared"])
+        names = "crates/publisher/foundation-publisher-silver/src/place_identity_stage/reference.sql"
+        self.assertIn("MACRO place_whole_name(", (collect_lane.PLATFORM_ROOT / names).read_text(encoding="utf-8"))
+        self.assertIn(names, found["entry"])
         for path in found["entry"]:
             self.assertNotIn("silver_load_", path, "the shared plan and commit are not the lane's derivation")
         self.assertRegex(collect_lane.code_version(LANES["rt_molit_real_transaction_silver"]), r"^[0-9a-f]{64}$")
@@ -1241,6 +1239,11 @@ class ADeclaredRebuild(unittest.TestCase):
         source = (collect_lane.PLATFORM_ROOT / "orchestration" / "foundation_dagster" / "lanes.py").read_text(
             encoding="utf-8")
         self.assertNotIn("collect_lane.code_version(", source, "both read collect_lane.asset_code_version")
+        sections = collect_lane.contract()["collect"]["lanes"]["land_sections_sync"]
+        energy = types.SimpleNamespace(path=["collect", "land_sections_sync", "energy"])
+        self.assertEqual(collect_lane.asset_code_version(sections, energy),
+                         collect_lane.code_version({**sections, "section": "energy"}))
+        self.assertNotEqual(collect_lane.asset_code_version(sections, energy), collect_lane.code_version(sections))
         # The spec, the re-derivation, and a lane by edition's editions (lane_code_version, W144: a rebuilt table lists
         # every edition again) read the one version.
         self.assertEqual(source.count("collect_lane.asset_code_version("), 3)

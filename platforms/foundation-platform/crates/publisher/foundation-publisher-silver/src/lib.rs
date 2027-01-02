@@ -27,23 +27,15 @@ mod hub_register_silver_export;
 /// Every HUB family lane's headerless ZIP to partitioned Silver handoff.
 pub mod hub_family_silver_export;
 
-/// Shared FLOOR producer and native resource contract support.
 pub mod building_register_floor_silver_export;
-
-/// Shared FLOOR producer and native resource contract support.
-pub mod bounded_bytes;
 
 /// An export's JSON Lines written as Parquet of its table by `DuckDB`.
 pub mod json_lines_parquet;
 
-/// Shared FLOOR producer and native resource contract support.
 pub mod building_register_zip_lines;
 
 /// The Bronze zip and the handoff files of the building-register exports.
 pub mod register_handoff;
-
-/// Shared FLOOR producer and native resource contract support.
-pub mod building_register_snapshot;
 
 /// The one definition of a hub.go.kr Bronze file's provider day, month and release.
 pub mod hub_provider_release;
@@ -51,13 +43,6 @@ pub mod hub_provider_release;
 /// How much memory the process may still allocate, from its cgroup and the host.
 pub mod process_memory;
 
-/// Shared FLOOR producer and native resource contract support.
-pub mod building_register_source_role;
-
-/// Shared FLOOR producer and native resource contract support.
-pub mod serving_scratch;
-
-/// Shared FLOOR producer and native resource contract support.
 pub mod lakehouse_engine_contract;
 
 /// Keeps a versioned table's `<table>__current` after the publisher's commit.
@@ -105,6 +90,7 @@ pub mod map_edit_fold_stage;
 pub mod closed_sales;
 /// The connected groups of a graph by its edges (petgraph's union-find).
 pub mod connected_groups;
+mod dataset_columns;
 /// The dataset folders built into the publisher.
 pub mod dataset_folders;
 /// A dataset folder whose rows are read from Bronze objects.
@@ -140,8 +126,6 @@ pub mod place_follow;
 pub mod place_id_join;
 /// The place-id release's registry and bridge.
 pub mod place_id_release_stage;
-/// One vintage's unit prices in `DuckDB`, the Spark join they replace.
-pub mod unit_official_price_stage;
 /// What a whole-table lane gives the shared versions build (revision 2026-11-26).
 pub mod whole_table_stage;
 
@@ -161,6 +145,7 @@ pub mod parcel_boundary_served_stage;
 
 /// The one place-identity resolver every parcel source calls at ingestion.
 pub mod place_identity_stage;
+pub mod place_named;
 /// Each shared read part against a recording catalog with its jobs' lists.
 #[cfg(test)]
 mod shared_read_parts;

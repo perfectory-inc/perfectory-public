@@ -248,6 +248,7 @@ impl Run {
             whole,
             rows,
             built,
+            least: 0,
         })
     }
 

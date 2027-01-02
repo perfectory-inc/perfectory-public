@@ -10,7 +10,7 @@ use foundation_publisher_silver::{
 };
 
 use super::{places_at, points, priced, standing, KindYears, YearAbout, IN_A_FILE, WHOLE_LOT};
-use crate::search_name_index_sync::IndexContract;
+use crate::search_index_contract::IndexContract;
 
 const MAPPED_SQL: &str = include_str!("mapped.sql");
 
@@ -41,11 +41,30 @@ pub(super) fn write_files(
     years: Vec<KindYears>,
     dir: &Path,
 ) -> anyhow::Result<Vec<(String, PathBuf, YearAbout)>> {
-    const COLUMNS: &str = "dataset_slug, deal_ym, row_key, address_raw, jibun_raw, bonbun, bubun, legal_dong_code, deal_date, \
-                           deal_amount_10k_krw, land_area_m2, building_area_m2, building_type, share_dealing_type";
     if years.is_empty() {
         return Ok(Vec::new());
     }
+    rows_into(connection, contract, source, &years)?;
+    let written = years
+        .into_iter()
+        .map(|years| write_part(connection, contract, years, dir))
+        .collect::<anyhow::Result<_>>()?;
+    connection.execute_batch("DROP TABLE mapped_rows;")?;
+    Ok(written)
+}
+
+/// Leaves `mapped_rows`, the deals of `years`, which are not none (`mapped.sql`).
+///
+/// # Errors
+/// An input is not of its contract's shape.
+pub(super) fn rows_into(
+    connection: &Connection,
+    contract: &IndexContract,
+    source: &Source<'_>,
+    years: &[KindYears],
+) -> anyhow::Result<()> {
+    const COLUMNS: &str = "dataset_slug, deal_ym, row_key, address_raw, jibun_raw, bonbun, bubun, legal_dong_code, deal_date, \
+                           deal_amount_10k_krw, land_area_m2, building_area_m2, building_type, share_dealing_type";
     let deals = years
         .iter()
         .map(|years| {
@@ -66,15 +85,9 @@ pub(super) fn write_files(
         &points(connection, contract, source, of_places)?,
     )?;
     connection.execute_batch(MAPPED_SQL)?;
-    let written = years
-        .into_iter()
-        .map(|years| write_part(connection, contract, years, dir))
-        .collect::<anyhow::Result<_>>()?;
-    connection.execute_batch(
-        "DROP TABLE mapped_rows; DROP TABLE deal_places; DROP TABLE place_numbers; DROP TABLE resolved; \
-         DROP TABLE deals_raw;",
-    )?;
-    Ok(written)
+    Ok(connection.execute_batch(
+        "DROP TABLE deal_places; DROP TABLE place_numbers; DROP TABLE resolved; DROP TABLE deals_raw;",
+    )?)
 }
 
 /// The part of `years`, of `mapped_rows`.
@@ -114,22 +127,19 @@ fn write_part(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use foundation_publisher_silver::real_transaction_placement_stage::LEGAL_DONG_SOURCE;
 
     use super::*;
     use crate::{
         deals_sync::tests::{empty_inputs, write_mapped},
-        search_name_index_sync::index_contract,
+        search_index_contract::index_contract,
     };
 
-    /// 법정동 9999920101 became 9999910101, which the numbers of `a` and `b` tell and the codes alone tell of `c`. The marker
+    /// A town whose 법정동 9999920101 became 9999910101, which the numbers of `a` and `b` tell and the codes alone tell of `c`. The marker
     /// of `b` still says its former number, `c` was renumbered by itself (lot 9 before) and `d` has no marker.
-    #[test]
-    fn a_whole_lots_deal_is_at_the_place_that_had_the_number() -> anyhow::Result<()> {
-        let contract = index_contract()?;
-        let connection = Connection::open_in_memory()?;
-        empty_inputs(&connection, &contract)?;
+    pub fn town(connection: &Connection, contract: &IndexContract) -> anyhow::Result<()> {
+        empty_inputs(connection, contract)?;
         let of = |table: &str| Source::Local.of(table);
         connection.execute_batch(&format!(
             "INSERT INTO {codes} BY NAME SELECT '9999920101' AS code, '9999910101' AS current_code, 'current' AS status, 1 AS hops; \
@@ -163,6 +173,14 @@ mod tests {
             deals = of(&contract.deals_by_year.source)?,
             factory = contract.deals_by_year.kinds["factory"],
         ))?;
+        Ok(())
+    }
+
+    #[test]
+    fn a_whole_lots_deal_is_at_the_place_that_had_the_number() -> anyhow::Result<()> {
+        let contract = index_contract()?;
+        let connection = Connection::open_in_memory()?;
+        town(&connection, &contract)?;
         let dir = tempfile::tempdir()?;
         let written = write_mapped(&connection, &contract, dir.path())?;
         let counts: Vec<_> = written

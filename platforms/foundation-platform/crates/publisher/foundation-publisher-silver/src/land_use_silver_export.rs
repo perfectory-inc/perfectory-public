@@ -2,7 +2,7 @@
 //!
 //! Seven lanes share this module: the D155 per-parcel land-use plan attribute CSV (`silver.land_use_plan`), the LMIS zone code table
 //! (`silver.land_use_zone_code`), and the D151 per-parcel official land price CSV (`silver.land_individual_price`), plus the named
-//! AL_D195 CSV (`silver.land_characteristic`) and AL_D003 forest ledger CSV (`silver.land_forest_ledger`), and the AL_D157 event
+//! AL_D195 CSV (`silver.land_characteristic`) and AL_D003 forest ledger CSV (`silver.land_forest_register`), and the AL_D157 event
 //! timeline and AL_D006 land rights, and the AL_D401 land ownership (`silver.land_ownership`), and the AL_D171 register of brokerage
 //! offices (`silver.real_estate_broker_office`) and the AL_D172 roster of their people (`silver.real_estate_broker_member`). Either
 //! end may be a local path or an R2 object key; an R2 source is read by ranged request. The member is made UTF-8 by `encoding_rs` into
@@ -25,9 +25,10 @@ use chrono::Utc;
 use foundation_outbox::{object_storage::WorkStoreSettings, R2ObjectStorage};
 use foundation_publisher_core::lakehouse_data_commit::{row_account::UNREAD_VALUES, Cells};
 use lakehouse_domain::{
-    LakehouseColumn, LakehouseTableContract, SILVER_LAND_CHARACTERISTIC, SILVER_LAND_FOREST_LEDGER,
-    SILVER_LAND_INDIVIDUAL_PRICE, SILVER_LAND_OWNERSHIP, SILVER_LAND_RIGHT_REGISTRATION,
-    SILVER_LAND_TRANSFER_HISTORY, SILVER_LAND_USE_PLAN, SILVER_LAND_USE_ZONE_CODES,
+    LakehouseColumn, LakehouseTableContract, SILVER_LAND_CHARACTERISTIC,
+    SILVER_LAND_FOREST_REGISTER, SILVER_LAND_INDIVIDUAL_PRICE, SILVER_LAND_OWNERSHIP,
+    SILVER_LAND_RIGHT_REGISTRATION, SILVER_LAND_TRANSFER, SILVER_LAND_USE_PLAN,
+    SILVER_LAND_USE_ZONE_CODES,
 };
 use serde_json::json;
 
@@ -272,7 +273,7 @@ const LAND_CHARACTERISTIC_LANE: Lane = Lane {
 
 const LAND_FOREST_LANE: Lane = Lane {
     env_prefix: "FOUNDATION_PLATFORM_LAND_FOREST",
-    contract: &SILVER_LAND_FOREST_LEDGER,
+    contract: &SILVER_LAND_FOREST_REGISTER,
     expected_header: &[
         "고유번호",
         "법정동코드",
@@ -322,7 +323,7 @@ const LAND_FOREST_LANE: Lane = Lane {
 
 const LAND_TRANSFER_LANE: Lane = Lane {
     env_prefix: "FOUNDATION_PLATFORM_LAND_TRANSFER",
-    contract: &SILVER_LAND_TRANSFER_HISTORY,
+    contract: &SILVER_LAND_TRANSFER,
     expected_header: &[
         "고유번호",
         "법정동코드",
@@ -643,9 +644,7 @@ pub fn export_command(command: &str) -> Option<ExportCommand> {
         "export-land-use-zone-area-silver-handoff" => {
             return Some(ExportCommand {
                 env_prefix: crate::land_use_zone_area_silver_export::ENV_PREFIX,
-                table: lakehouse_domain::SILVER_LAND_USE_ZONE_AREA
-                    .table_name
-                    .as_str(),
+                table: lakehouse_domain::SILVER_REGULATION_ZONE.table_name.as_str(),
                 handoff_suffix: crate::land_use_zone_area_silver_export::HANDOFF_SUFFIX,
                 member_matches: crate::land_use_zone_area_silver_export::converts_member,
                 reads_every_member: false,

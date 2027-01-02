@@ -3,7 +3,7 @@
 A Gold versions build whose job commits as it goes (collect_lane.cut_into_sido) writes each 시도 of its
 tables in a commit of its own, and records what each 시도 was built from (foundation_publisher_core partition_states).
 Its tables are partitioned by 시도 (the contract's collect.sido_partitions, one list), so a 시도 that moved is built
-alone.
+alone. So are the sections of the land document (collect_lane.sections), whose files' list records the same.
 
 A run builds the 시도 Dagster names on it, one partition or a range of them (collect_lane.PARTITION_RANGE_TAGS): the
 build reads the nation once and commits each. Whoever asks for every 시도 asks for one run (collect_lane.in_one_run), a
@@ -67,13 +67,17 @@ def environment(lane, partitions, sido="", request=""):
             **({f"{lane['env_prefix']}_REQUEST": request} if request else {})}
 
 
-def refused(job_id, report, partitions):
-    """The 시도 of the run whose rows its build refused (kind_versions_build `hold`), going on with the others. A run of
-    refused ones alone has nothing its contract step would publish and name them after: it ends here, by a rule, for the
-    same rows are refused again."""
-    held = {each["sido"]: each["why"] for each in (report.summary or {}).get("held") or []} if partitions else {}
-    if held and held.keys() >= set(partitions):
-        raise collect_lane.RunFailed(f"{job_id}: " + "; ".join(held.values()), report._replace(outcome=collect_lane.STOPPED))
+def refused(job_id, report, partitions, assets):
+    """The (asset, 시도) of the run whose rows its command refused, going on with the others: every table's of a 시도 a build
+    held (kind_versions_build `hold`), or a document's section in one (land_sections_sync). `assets`: {asset: the section it
+    is, None of a table}. A run of refused ones alone has nothing its contract step would publish and name them after: it
+    ends here, by a rule, for the same rows are refused again."""
+    said = {(each.get("section"), each["sido"]): each["why"] for each in (report.summary or {}).get("held") or []}
+    held = {(asset, sido): said[section, sido] for asset, section in assets.items() for sido in partitions
+            if (section, sido) in said}
+    if held and len(held) == len(assets) * len(partitions):
+        raise collect_lane.RunFailed(f"{job_id}: " + "; ".join(dict.fromkeys(held.values())),
+                                     report._replace(outcome=collect_lane.STOPPED))
     return set(held)
 
 

@@ -5,13 +5,10 @@
 //! classification, dates, and area, but carries no administrative location at all. Rather than let
 //! a producer paper over that with an empty string, an [`IndustrialComplexBronzeRawRow`] owns an
 //! [`IndustrialComplexAddress`] by value: there is no row shape that can exist without a sourced
-//! address text and its provenance.
+//! address text.
 //!
-//! What the address may leave out is the administrative code. Region is not a requirement of this
-//! pipeline today, and for one complex in 1,442 no source states a current district code at all;
-//! the row writes `null` for `sido_code`, `sigungu_code`, and `primary_bjdong_code` rather than a
-//! blank or a zero, and only [`IndustrialComplexAddress::try_new_without_administrative_code`]
-//! produces that shape.
+//! What the address may leave out is the administrative code: a complex whose source states none has
+//! `null` for `sido_code`, `sigungu_code`, and `primary_bjdong_code` rather than a blank or a zero.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -117,242 +114,59 @@ const COMPLEX_DEVELOPMENT_STAGE_LABELS_OBSERVED: &[(&str, &str)] = &[
     ("보상중", "compensating"),     // 37 rows
 ];
 
-/// How precise the administrative code an address source supplied actually is.
+/// Administrative location of one industrial complex, as an external address source states it.
 ///
-/// Korean legal-division codes are ten digits whatever they name: a city/county/district code is
-/// the five-digit district followed by five zeros, and an eup/myeon/dong code fills all ten. Both
-/// pass `^[0-9]{10}$`, so a shape check alone cannot tell them apart, and a sigungu code written
-/// into a field named `primary_bjdong_code` is a lie the format cannot catch. Carrying the
-/// granularity makes the difference part of the value instead of part of the reader's assumption.
-///
-/// This is not a data defect to be fixed later. An industrial complex is a polygon over many
-/// eup/myeon/dong and sometimes over several provinces — `서울특별시 구로구 구로동, 금천구 가산동
-/// 일원, 인천광역시 부평구 청천동 …` is one complex — so for most complexes there is no single
-/// legal-dong to name.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum IndustrialComplexAddressGranularity {
-    /// The code names a city/county/district (`sigungu`); its last five digits are zeros.
-    Sigungu,
-    /// The code names an eup/myeon/dong (`bjdong`); its last five digits are not all zeros.
-    LegalDong,
-}
-
-impl IndustrialComplexAddressGranularity {
-    /// Returns the stable wire value used in the injected address resolution.
-    #[must_use]
-    pub const fn wire_name(self) -> &'static str {
-        match self {
-            Self::Sigungu => "sigungu",
-            Self::LegalDong => "legal_dong",
-        }
-    }
-
-    /// Parses a wire value from the injected address resolution.
-    ///
-    /// # Errors
-    /// Returns [`IndustrialComplexBronzeRawPlanError::InvalidAddress`] for any other value. There
-    /// is deliberately no default: a resolution that does not say how precise its code is has not
-    /// said what the code means.
-    pub fn from_wire(value: &str) -> Result<Self, IndustrialComplexBronzeRawPlanError> {
-        match value.trim() {
-            "sigungu" => Ok(Self::Sigungu),
-            "legal_dong" => Ok(Self::LegalDong),
-            other => Err(IndustrialComplexBronzeRawPlanError::InvalidAddress(
-                format!(
-                "administrative_code_granularity must be \"sigungu\" or \"legal_dong\": {other:?}"
-            ),
-            )),
-        }
-    }
-
-    /// Returns whether a ten-digit administrative code has this granularity's shape.
-    #[must_use]
-    fn matches_code(self, administrative_code: &str) -> bool {
-        let names_a_dong = !administrative_code.ends_with("00000");
-        match self {
-            Self::Sigungu => !names_a_dong,
-            Self::LegalDong => names_a_dong,
-        }
-    }
-}
-
-/// A ten-digit administrative code together with what it actually names.
-///
-/// Private fields and one validating constructor, so holding a value of this type is evidence that
-/// the code was checked: ten ASCII digits, a district prefix that is not all zeros, and a shape
-/// that agrees with the declared granularity.
-#[derive(Clone, Debug, Eq, PartialEq)]
-struct SourcedAdministrativeCode {
-    code: String,
-    granularity: IndustrialComplexAddressGranularity,
-}
-
-impl SourcedAdministrativeCode {
-    fn try_new(
-        code: &str,
-        granularity: IndustrialComplexAddressGranularity,
-    ) -> Result<Self, IndustrialComplexBronzeRawPlanError> {
-        let code = code.trim();
-        if code.len() != 10 || !code.bytes().all(|byte| byte.is_ascii_digit()) {
-            return Err(IndustrialComplexBronzeRawPlanError::InvalidAddress(
-                format!("administrative_code must be exactly 10 ASCII digits: {code:?}"),
-            ));
-        }
-        // `0000000000` is ten ASCII digits and ends in five zeros, so both checks below would pass
-        // it and the row would carry `sido_code` `00` — a filler that reads as a real province.
-        // No Korean district code starts with `00`, so an all-zero district prefix is not a code
-        // that was found anywhere; it is one that was made up in place of `null`.
-        if code[0..SIGUNGU_CODE_LEN].bytes().all(|byte| byte == b'0') {
-            return Err(IndustrialComplexBronzeRawPlanError::InvalidAddress(
-                format!(
-                    "administrative_code {code:?} has an all-zero district prefix, which names no \
-                     district; an unknown location is null, not a zero code"
-                ),
-            ));
-        }
-        // The shape check is what makes the granularity evidence rather than a label. A sigungu
-        // code declared `legal_dong` would otherwise put five zeros into the dong position and
-        // read downstream as "dong 00000 of this district".
-        if !granularity.matches_code(code) {
-            return Err(IndustrialComplexBronzeRawPlanError::InvalidAddress(
-                format!(
-                    "administrative_code {code:?} does not have {} granularity: a sigungu code \
-                     ends in five zeros and a legal-dong code does not",
-                    granularity.wire_name()
-                ),
-            ));
-        }
-        Ok(Self {
-            code: code.to_owned(),
-            granularity,
-        })
-    }
-}
-
-/// Administrative location of one industrial complex, proven by an external address source.
-///
-/// The fields are private and the only constructors validate every one of them, so a value of this
-/// type is evidence that a location was sourced. `sido_code` and `sigungu_code` are derived from
-/// the administrative code rather than accepted separately, which is the same derivation the
-/// Catalog handoff uses and leaves no way to inject three mutually inconsistent codes.
-///
-/// The administrative code itself is optional and the address text is not. A complex whose official
-/// address text every source publishes but whose district code no source states is representable —
-/// [`Self::try_new_without_administrative_code`] is the only way to build one, and the resulting
-/// row writes `null` for all three code columns. There is no constructor that accepts a blank or
-/// zero code, so "unknown" cannot be spelled as a value.
-///
-/// [`Self::primary_bjdong_code`] returns `Option` because a sigungu-granularity source has not
-/// named a legal dong. That is the whole point: the only way to put a value in the
-/// `primary_bjdong_code` column is to hold a code that actually names one.
+/// The fields are private and the only constructor validates them. `sido_code` and `sigungu_code`
+/// are derived from the administrative code rather than accepted separately, which leaves no way to
+/// inject three mutually inconsistent codes.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct IndustrialComplexAddress {
-    administrative_code: Option<SourcedAdministrativeCode>,
+    administrative_code: Option<String>,
     address_text: String,
-    source_dataset: String,
-    source_record_id: String,
 }
 
 impl IndustrialComplexAddress {
-    /// Builds a validated address whose source named an administrative code.
+    /// Builds a validated address; `None` is a source that states no administrative code.
     ///
     /// # Errors
-    /// Returns [`IndustrialComplexBronzeRawPlanError::InvalidAddress`] when the administrative code
-    /// is not exactly ten ASCII digits, when its district prefix is all zeros, when the code's
-    /// shape contradicts the declared granularity, or when the address text or either provenance
-    /// field is blank.
+    /// Returns [`IndustrialComplexBronzeRawPlanError::InvalidAddress`] when a stated administrative
+    /// code is not exactly ten ASCII digits or has an all-zero district prefix, or when the address
+    /// text is blank.
     pub fn try_new(
-        administrative_code: &str,
-        granularity: IndustrialComplexAddressGranularity,
+        administrative_code: Option<&str>,
         address_text: &str,
-        source_dataset: &str,
-        source_record_id: &str,
-    ) -> Result<Self, IndustrialComplexBronzeRawPlanError> {
-        let administrative_code =
-            SourcedAdministrativeCode::try_new(administrative_code, granularity)?;
-        Self::build(
-            Some(administrative_code),
-            address_text,
-            source_dataset,
-            source_record_id,
-        )
-    }
-
-    /// Builds a validated address whose source published the words but no administrative code.
-    ///
-    /// The absence has to be stated by calling this constructor rather than by passing something
-    /// empty to [`Self::try_new`]: an argument that could be blank is an argument a caller can
-    /// leave blank by accident, and the whole point is that "we do not know" is a different fact
-    /// from any code.
-    ///
-    /// # Errors
-    /// Returns [`IndustrialComplexBronzeRawPlanError::InvalidAddress`] when the address text or
-    /// either provenance field is blank. The address text stays required: this loosening is about
-    /// the region codes, not about locations nobody published at all.
-    pub fn try_new_without_administrative_code(
-        address_text: &str,
-        source_dataset: &str,
-        source_record_id: &str,
-    ) -> Result<Self, IndustrialComplexBronzeRawPlanError> {
-        Self::build(None, address_text, source_dataset, source_record_id)
-    }
-
-    fn build(
-        administrative_code: Option<SourcedAdministrativeCode>,
-        address_text: &str,
-        source_dataset: &str,
-        source_record_id: &str,
     ) -> Result<Self, IndustrialComplexBronzeRawPlanError> {
         Ok(Self {
-            administrative_code,
+            administrative_code: administrative_code
+                .map(require_administrative_code)
+                .transpose()?,
             address_text: require_address_part("address_text", address_text)?,
-            source_dataset: require_address_part("address_source_dataset", source_dataset)?,
-            source_record_id: require_address_part("address_source_record_id", source_record_id)?,
         })
     }
 
     /// Returns the two-digit province/city code derived from the administrative code.
     #[must_use]
     pub fn sido_code(&self) -> Option<&str> {
-        self.administrative_code
-            .as_ref()
-            .map(|sourced| &sourced.code[0..2])
+        self.administrative_code.as_deref().map(|code| &code[0..2])
     }
 
     /// Returns the five-digit city/county/district code derived from the administrative code.
     #[must_use]
     pub fn sigungu_code(&self) -> Option<&str> {
         self.administrative_code
-            .as_ref()
-            .map(|sourced| &sourced.code[0..SIGUNGU_CODE_LEN])
+            .as_deref()
+            .map(|code| &code[0..SIGUNGU_CODE_LEN])
     }
 
-    /// Returns the ten-digit legal-dong code, or `None` when the source named only a district or
-    /// no code at all.
+    /// Returns the ten-digit legal-dong code, or `None` when the source named no code or only a
+    /// district: a district's code is ten digits too, and ends in five zeros.
+    ///
+    /// Most complexes lie over many eup/myeon/dong, so most have no single legal dong to name.
     #[must_use]
     pub fn primary_bjdong_code(&self) -> Option<&str> {
-        let sourced = self.administrative_code.as_ref()?;
-        match sourced.granularity {
-            IndustrialComplexAddressGranularity::LegalDong => Some(sourced.code.as_str()),
-            IndustrialComplexAddressGranularity::Sigungu => None,
-        }
-    }
-
-    /// Returns the ten-digit administrative code exactly as the source supplied it, when there was
-    /// one.
-    #[must_use]
-    pub fn administrative_code(&self) -> Option<&str> {
         self.administrative_code
-            .as_ref()
-            .map(|sourced| sourced.code.as_str())
-    }
-
-    /// Returns how precise [`Self::administrative_code`] is, when there is one.
-    #[must_use]
-    pub fn granularity(&self) -> Option<IndustrialComplexAddressGranularity> {
-        self.administrative_code
-            .as_ref()
-            .map(|sourced| sourced.granularity)
+            .as_deref()
+            .filter(|code| !code.ends_with("00000"))
     }
 
     /// Returns the official address text.
@@ -360,22 +174,27 @@ impl IndustrialComplexAddress {
     pub const fn address_text(&self) -> &str {
         self.address_text.as_str()
     }
-
-    /// Returns the dataset the address was read from.
-    #[must_use]
-    pub const fn source_dataset(&self) -> &str {
-        self.source_dataset.as_str()
-    }
-
-    /// Returns the record id the address was read from inside [`Self::source_dataset`].
-    #[must_use]
-    pub const fn source_record_id(&self) -> &str {
-        self.source_record_id.as_str()
-    }
 }
 
-/// Injected `official_complex_code` to [`IndustrialComplexAddress`] resolution, with what the same
-/// ILIS source says of each complex's place in its tree.
+/// A ten-digit administrative code whose district prefix is not all zeros: no Korean district starts
+/// with `00`, so a zero code is a filler for a place nobody stated.
+fn require_administrative_code(code: &str) -> Result<String, IndustrialComplexBronzeRawPlanError> {
+    let code = code.trim();
+    if code.len() != 10 || !code.bytes().all(|byte| byte.is_ascii_digit()) {
+        return Err(IndustrialComplexBronzeRawPlanError::InvalidAddress(
+            format!("administrative_code must be exactly 10 ASCII digits: {code:?}"),
+        ));
+    }
+    if code[0..SIGUNGU_CODE_LEN].bytes().all(|byte| byte == b'0') {
+        return Err(IndustrialComplexBronzeRawPlanError::InvalidAddress(
+            format!("administrative_code {code:?} has an all-zero district prefix, which names no district"),
+        ));
+    }
+    Ok(code.to_owned())
+}
+
+/// Each `official_complex_code`'s [`IndustrialComplexAddress`], with what the same ILIS source says of
+/// each complex's place in its tree.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct IndustrialComplexAddressBook {
     entries: BTreeMap<String, IndustrialComplexAddress>,
@@ -389,11 +208,11 @@ impl IndustrialComplexAddressBook {
         Self::default()
     }
 
-    /// Records one resolution.
+    /// Records one complex's address.
     ///
     /// # Errors
     /// Returns [`IndustrialComplexBronzeRawPlanError::DuplicateAddress`] when the same
-    /// `official_complex_code` is resolved twice, because the second entry would silently win.
+    /// `official_complex_code` is given twice, because the second entry would silently win.
     pub fn insert(
         &mut self,
         official_complex_code: &str,
@@ -407,7 +226,7 @@ impl IndustrialComplexAddressBook {
         Ok(())
     }
 
-    /// Returns the resolution for one `official_complex_code`.
+    /// Returns the address of one `official_complex_code`.
     #[must_use]
     pub fn get(&self, official_complex_code: &str) -> Option<&IndustrialComplexAddress> {
         self.entries.get(official_complex_code)
@@ -425,13 +244,13 @@ impl IndustrialComplexAddressBook {
         self.hierarchy.get(official_complex_code)
     }
 
-    /// Returns the number of resolutions.
+    /// Returns the number of addresses.
     #[must_use]
     pub fn len(&self) -> usize {
         self.entries.len()
     }
 
-    /// Returns whether the address book holds no resolutions.
+    /// Returns whether the address book holds no addresses.
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
@@ -570,10 +389,10 @@ pub enum IndustrialComplexBronzeRawPlanError {
     #[error("invalid industrial-complex Bronze row: {0}")]
     InvalidInput(String),
     /// An injected address failed validation.
-    #[error("invalid industrial-complex address resolution: {0}")]
+    #[error("invalid industrial-complex address: {0}")]
     InvalidAddress(String),
-    /// The same `official_complex_code` was resolved twice by the address source.
-    #[error("duplicate industrial-complex address resolution for official_complex_code {0}")]
+    /// The address source gives the same `official_complex_code` twice.
+    #[error("duplicate industrial-complex address for official_complex_code {0}")]
     DuplicateAddress(String),
     /// The same `official_complex_code` appears twice in the Bronze source.
     #[error("duplicate industrial-complex source row for official_complex_code {0}")]
@@ -588,7 +407,7 @@ pub enum IndustrialComplexBronzeRawPlanError {
          not representable, so nothing was written"
     )]
     MissingAddresses {
-        /// Number of source rows with no resolution.
+        /// Number of source rows with no address.
         missing_count: usize,
         /// Number of source rows examined.
         row_count: usize,

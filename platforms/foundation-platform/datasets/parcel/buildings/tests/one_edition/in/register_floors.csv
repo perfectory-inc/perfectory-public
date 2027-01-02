@@ -1,10 +1,12 @@
-floor_row_id,mgm_bldrgst_pk,floor_kind,floor_number,floor_index,floor_display_ko,usage_name_raw,area_m2,row_state
-k1,f1,above_ground,1,1,지상 1층,공장,500,active
-k2,f1,above_ground,1,1,지상 1층,사무소,100,active
-k3,f1,above_ground,2,2,지상 2층,공장,250.25,active
-k4,f1,above_ground,2,2,지상 2층,공장,250.25,active
-k5,f1,basement,1,-1,지하 1층, ,0,active
-k6,f1,rooftop,1,,옥탑,계단실,20,active
-k7,f1,all_floors,,,,공장,,active
-k8,nobody,above_ground,1,1,지상 1층,공장,9,active
-k9,r1,above_ground,1,1,지상 1층,업무시설,33,active
+floor_row_id,mgm_bldrgst_pk,floor_kind,floor_number,floor_label_raw,usage_name_raw,area_m2,area_excluded_raw,row_state
+k1,f1,above_ground,1,1층,공장,500,,active
+k2,f1,above_ground,1,지상1층,사무소,100,,active
+k3,f1,above_ground,2,2층(증축),공장,250.25,,active
+k4,f1,above_ground,2,2층(증축),공장,250.25,,active
+k5,f1,basement,,지1층, ,0,,active
+k6,f1,rooftop,1,옥탑1층,계단실,20,,active
+k7,f1,all_floors,,,공장,,,active
+k8,nobody,above_ground,1,1층,공장,9,,active
+k9,r1,above_ground,1,1층,업무시설,33,,active
+k10,r1,rooftop,1,옥탑,계단실,5,1,active
+k11,r1,above_ground,3,2층,창고,0,,active

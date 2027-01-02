@@ -173,46 +173,6 @@ const LATEST: &[&str] = &[
     "ingested_at_utc",
 ];
 
-/// One row per 물건상세 read, failed reads included: the record the next run's detail frontier is
-/// computed from.
-pub const SILVER_COURT_AUCTION_ITEM_DETAIL: LakehouseTableContract = LakehouseTableContract {
-    table_name: crate::TableName::new("silver.court_auction_item_detail"),
-    layer: LakehouseLayer::Silver,
-    physical_format: LakehousePhysicalFormat::Parquet,
-    serving_role: LakehouseServingRole::Canonical,
-    current_row_predicate: None,
-    row_versions: LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
-        key: DETAIL_KEY,
-        newest_first: LATEST,
-        removal_column: None,
-        not_content: &[],
-        keep_ties: false,
-    }),
-    columns: with_load_columns!(
-        column("court_office_code", "string", true),
-        column("case_no", "string", true),
-        column("property_seq", "int", true),
-        column("requested_at_utc", "timestamp", true),
-        column("http_status", "int", false),
-        column("read_outcome", "string", true),
-        column("list_fingerprint", "string", false),
-        column("photo_count", "int", false),
-    ),
-    partition_spec: &[],
-    sort_order: DETAIL_KEY,
-    write_distribution: LakehouseWriteDistribution::Hash,
-    quality_gates: &[
-        "append_only",
-        "one row per 물건상세 read, failed reads included",
-        "(court_office_code, case_no, property_seq, source_snapshot_id, source_line_number) unique",
-    ],
-    load: LakehouseLoadUnit::Object {
-        column: "source_record_id",
-        object_prefix: None,
-        object_suffix_separator: None,
-    },
-};
-
 /// A case's photos, one row per content hash, as the 물건상세 lists them; the bytes live once in the
 /// shared content-addressed media store.
 pub const SILVER_COURT_AUCTION_ITEM_PHOTO: LakehouseTableContract = LakehouseTableContract {
@@ -586,48 +546,7 @@ pub const SILVER_COURT_AUCTION_CODE: LakehouseTableContract = LakehouseTableCont
     load: OBJECT_LOAD,
 };
 
-const CASE_DOCUMENT_READ_KEY: &[&str] =
-    &["court_office_code", "case_no", "document", "asked_round"];
 const PER_CASE_ROUND: &[&str] = &["court_office_code", "case_no", "round_seq"];
-
-/// One row per 사건 문서 request (사건상세, 현황조사, 감정평가), failed reads included: the record the
-/// next run's case frontier is computed from.
-pub const SILVER_COURT_AUCTION_CASE_DOCUMENT_READ: LakehouseTableContract =
-    LakehouseTableContract {
-        table_name: crate::TableName::new("silver.court_auction_case_document_fetch_attempt"),
-        layer: LakehouseLayer::Silver,
-        physical_format: LakehousePhysicalFormat::Parquet,
-        serving_role: LakehouseServingRole::Canonical,
-        current_row_predicate: None,
-        row_versions: LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
-            key: CASE_DOCUMENT_READ_KEY,
-            newest_first: LATEST,
-            removal_column: None,
-            not_content: &[],
-            keep_ties: false,
-        }),
-        columns: with_load_columns!(
-            column("court_office_code", "string", true),
-            column("case_no", "string", true),
-            // The contract's role: case_detail, case_survey or case_appraisal.
-            column("document", "string", true),
-            // The round asked; 0 asks the newest.
-            column("asked_round", "int", true),
-            column("answered_round", "int", false),
-            column("requested_at_utc", "timestamp", true),
-            column("http_status", "int", false),
-            column("read_outcome", "string", true),
-            column("list_fingerprint", "string", false),
-        ),
-        partition_spec: &[],
-        sort_order: CASE_DOCUMENT_READ_KEY,
-        write_distribution: LakehouseWriteDistribution::Hash,
-        quality_gates: &[
-            "append_only",
-            "(court_office_code, case_no, document, asked_round, source_snapshot_id) unique",
-        ],
-        load: OBJECT_LOAD,
-    };
 
 /// A case's related and merged cases as the 사건상세 lists them (`dlt_rletReltCsLst`,
 /// `dlt_dpcnMrgTrnscsCsRlet`): one edition per case read whose list changed.
@@ -949,101 +868,6 @@ pub const SILVER_COURT_AUCTION_APPRAISAL_REPORT: LakehouseTableContract = Lakeho
     load: OBJECT_LOAD,
 };
 
-/// One row per 감정평가서 request, CAPTCHA skips and failures included.
-///
-/// The record the next run's report frontier reads (a recent `gone` is not asked again) and the
-/// count of CAPTCHAs the viewer asked. The newest row per round key is current.
-pub const SILVER_COURT_AUCTION_APPRAISAL_REPORT_READ: LakehouseTableContract =
-    LakehouseTableContract {
-        table_name: crate::TableName::new("silver.court_auction_appraisal_report_fetch_attempt"),
-        layer: LakehouseLayer::Silver,
-        physical_format: LakehousePhysicalFormat::Parquet,
-        serving_role: LakehouseServingRole::Canonical,
-        current_row_predicate: None,
-        row_versions: LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
-            key: APPRAISAL_REPORT_KEY,
-            newest_first: LATEST,
-            removal_column: None,
-            not_content: &[],
-            keep_ties: false,
-        }),
-        columns: with_load_columns!(
-            column("court_office_code", "string", true),
-            column("case_no", "string", true),
-            column("round_seq", "int", true),
-            column("appraisal_no", "string", true),
-            column("written_date", "date", true),
-            // stored, captcha, no_key, gone, not_stored or failed.
-            column("outcome", "string", true),
-            column("http_status", "int", false),
-            column("file_http_status", "int", false),
-            column("sha256", "string", false),
-            column("requested_at_utc", "timestamp", true),
-        ),
-        partition_spec: &[],
-        sort_order: APPRAISAL_REPORT_KEY,
-        write_distribution: LakehouseWriteDistribution::Hash,
-        quality_gates: &[
-            "append_only",
-            "(court_office_code, case_no, round_seq, appraisal_no, written_date, source_snapshot_id) unique",
-            "a CAPTCHA is recorded, never solved",
-        ],
-        load: OBJECT_LOAD,
-    };
-
-const SALE_SPECIFICATION_KEY: &[&str] =
-    &["court_office_code", "case_no", "item_seq", "document_id"];
-
-/// One row per 매각물건명세서 version asked, CAPTCHA skips and failures included.
-///
-/// A version is the specification's document id: the record the next run's frontier reads (a
-/// version stored or gone is not asked again, so the court's view log is written once per version).
-/// The PDF names people and lies under the collector's own prefix; no row carries a name. The
-/// newest row per version is current.
-pub const SILVER_COURT_AUCTION_SALE_SPECIFICATION_READ: LakehouseTableContract =
-    LakehouseTableContract {
-        table_name: crate::TableName::new("silver.court_auction_sale_specification_fetch_attempt"),
-        layer: LakehouseLayer::Silver,
-        physical_format: LakehousePhysicalFormat::Parquet,
-        serving_role: LakehouseServingRole::Canonical,
-        current_row_predicate: None,
-        row_versions: LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
-            key: SALE_SPECIFICATION_KEY,
-            newest_first: LATEST,
-            removal_column: None,
-            not_content: &[],
-            keep_ties: false,
-        }),
-        columns: with_load_columns!(
-            column("court_office_code", "string", true),
-            column("case_no", "string", true),
-            column("item_seq", "string", true),
-            column("document_id", "string", true),
-            column("spec_written_date", "date", false),
-            column("document_name", "string", false),
-            column("document_written_date", "date", false),
-            // stored, captcha, no_document, gone, not_stored or failed.
-            column("outcome", "string", true),
-            column("log_http_status", "int", false),
-            column("info_http_status", "int", false),
-            column("file_http_status", "int", false),
-            column("sha256", "string", false),
-            column("media_format", "string", false),
-            column("size_bytes", "long", false),
-            column("requested_at_utc", "timestamp", true),
-        ),
-        partition_spec: &[],
-        sort_order: SALE_SPECIFICATION_KEY,
-        write_distribution: LakehouseWriteDistribution::Hash,
-        quality_gates: &[
-            "append_only",
-            "(court_office_code, case_no, item_seq, document_id, source_snapshot_id) unique",
-            "a CAPTCHA is recorded, never solved",
-            "no column names a person",
-        ],
-        load: OBJECT_LOAD,
-    };
-
 /// A case's received filings (문건, `dlt_ofdocDtsLst`), one edition per case read whose list
 /// changed.
 ///
@@ -1300,48 +1124,6 @@ pub const SILVER_COURT_AUCTION_DIVIDEND_NOTICE: LakehouseTableContract = Lakehou
         "append_only",
         "(court_office_code, case_no, source_snapshot_id) unique",
         "no person's name",
-    ],
-    load: OBJECT_LOAD,
-};
-
-const DIVIDEND_OBJECT_KEY: &[&str] = &["court_office_code", "case_no", "object_seq"];
-
-/// A 배당요구종기공고 case's property (its 물건 list), newest per property.
-///
-/// The address, the use and the 등기 고유번호 (`registry_unique_no`, the key the land and building
-/// registers carry); asked once per case, so the collector's next frontier reads this table.
-pub const SILVER_COURT_AUCTION_DIVIDEND_OBJECT: LakehouseTableContract = LakehouseTableContract {
-    table_name: crate::TableName::new("silver.court_auction_dividend_property"),
-    layer: LakehouseLayer::Silver,
-    physical_format: LakehousePhysicalFormat::Parquet,
-    serving_role: LakehouseServingRole::Canonical,
-    current_row_predicate: None,
-    row_versions: LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
-        key: DIVIDEND_OBJECT_KEY,
-        newest_first: LATEST,
-        removal_column: None,
-        not_content: &[],
-        keep_ties: false,
-    }),
-    columns: with_load_columns!(
-        column("court_office_code", "string", true),
-        column("case_no", "string", true),
-        column("object_seq", "int", true),
-        column("registry_unique_no", "string", false),
-        column("list_kind_code", "string", false),
-        column("usage_name", "string", false),
-        column("register_record", "string", false),
-        column("lot_raw", "string", false),
-        column("building_name", "string", false),
-        column("building_unit_raw", "string", false),
-        column("print_address_raw", "string", false),
-    ),
-    partition_spec: &[],
-    sort_order: DIVIDEND_OBJECT_KEY,
-    write_distribution: LakehouseWriteDistribution::Hash,
-    quality_gates: &[
-        "append_only",
-        "(court_office_code, case_no, object_seq, source_snapshot_id) unique",
     ],
     load: OBJECT_LOAD,
 };

@@ -3,20 +3,18 @@
 //!
 //! Area rows attach to 전유부 rows by the provider's shared `mgm_bldrgst_pk`,
 //! so this plan performs no
-//! entity matching of its own: it preserves raw provider fields, derives the
-//! shared `unit_designation`, converts parcel identity, and types
-//! the 전유/공용 split plus the ㎡ area value.
+//! entity matching of its own: it preserves raw provider fields, converts parcel
+//! identity, and types the 전유/공용 split plus the ㎡ area value.
 
 use crate::building_register_row_identity::{
     natural_key_occurrences, natural_row_identity, NaturalKeyRank,
 };
 use chrono::{DateTime, Utc};
-use foundation_normalization_domain::{
-    building_register_unit_designation, normalize_building_register_floor, RawBuildingRegisterFloor,
-};
 use foundation_shared_kernel::pnu::SigunguCrosswalk;
 
-use crate::building_register_line::{RegisterLine, LOT_COLUMNS, MGM_BLDRGST_PK_INDEX};
+use crate::building_register_line::{
+    RegisterFloor, RegisterLine, LOT_COLUMNS, MGM_BLDRGST_PK_INDEX,
+};
 use crate::building_register_unit_silver_plan::{
     validate_pnu_block_invariant, BuildingRegisterUnitSilverPlanError,
 };
@@ -70,8 +68,7 @@ pub struct BuildingRegisterUnitAreaSourceRow {
     pub floor_type_name_raw: String,
     /// Raw 층번호.
     pub floor_number_raw: String,
-    /// Raw 층 표시명 (`4층` / `각층`); display echo only, never fed to the
-    /// floor normalizer.
+    /// Raw 층 표시명 (`4층` / `각층`); never read for the floor.
     pub floor_label_raw: String,
     /// Raw 전유공용구분 code (`1` 전유 / `2` 공용).
     pub area_kind_code_raw: String,
@@ -132,13 +129,11 @@ pub struct BuildingRegisterUnitAreaSilverRow {
     pub dong_name_raw: String,
     /// Raw 호명칭.
     pub unit_name_raw: String,
-    /// Whitespace-compacted raw 호명 — same designation rule as the unit table.
-    pub unit_designation: Option<String>,
     /// Canonical floor kind wire value.
     pub floor_kind: String,
     /// Signed floor position: above-ground positive, basement negative.
     pub floor_index: Option<i16>,
-    /// Canonical floor number when accepted.
+    /// 층번호 as a number; none where the register writes none.
     pub floor_number: Option<u16>,
     /// Raw 층 표시명 echo (`4층` / `각층`).
     pub floor_label_raw: String,
@@ -311,8 +306,7 @@ pub fn unit_area_key_rank(
 }
 
 /// Typed 전유/공용 split from the provider code (`1` 전유 / `2` 공용), cross-checked
-/// against the provider name — the same standard the floor normalizer applies to
-/// its code/name pair. A non-empty name that disagrees with the code refuses to
+/// against the provider name. A non-empty name that disagrees with the code refuses to
 /// guess; an empty name trusts the code.
 fn area_kind_wire(area_kind_code_raw: &str, area_kind_name_raw: &str) -> &'static str {
     let from_code = match area_kind_code_raw {
@@ -353,12 +347,7 @@ fn build_area_silver_row(
     occurrence: u32,
     input: &BuildingRegisterUnitAreaSilverRowsInput<'_>,
 ) -> Result<BuildingRegisterUnitAreaSilverRow, BuildingRegisterUnitSilverPlanError> {
-    let floor = normalize_building_register_floor(RawBuildingRegisterFloor {
-        floor_type_code: &record.floor_type_code_raw,
-        floor_type_name: &record.floor_type_name_raw,
-        floor_number: &record.floor_number_raw,
-        floor_label: None,
-    });
+    let floor = RegisterFloor::read(&record.floor_type_code_raw, &record.floor_number_raw);
     let area_kind = area_kind_wire(&record.area_kind_code_raw, &record.area_kind_name_raw);
     let area_m2 = parse_area_m2(&record.area_m2_raw);
 
@@ -389,10 +378,9 @@ fn build_area_silver_row(
         register_parcel_key: record.register_parcel_key.clone(),
         dong_name_raw: record.dong_name_raw.clone(),
         unit_name_raw: record.unit_name_raw.clone(),
-        unit_designation: building_register_unit_designation(&record.unit_name_raw),
-        floor_kind: floor.kind.wire_name().to_owned(),
-        floor_index: floor.floor_index,
-        floor_number: floor.floor_number,
+        floor_kind: floor.kind.to_owned(),
+        floor_index: floor.index,
+        floor_number: floor.number,
         floor_label_raw: record.floor_label_raw.clone(),
         area_kind: area_kind.to_owned(),
         area_kind_name_raw: record.area_kind_name_raw.clone(),
@@ -611,7 +599,6 @@ mod tests {
         );
         assert_eq!(row.area_kind, "exclusive");
         assert_eq!(row.area_m2, Some(42.125));
-        assert_eq!(row.unit_designation.as_deref(), Some("SYNTHETIC-UNIT-416"));
         assert_eq!(row.floor_kind, "above_ground");
         assert_eq!(row.floor_index, Some(4));
         assert_eq!(row.floor_number, Some(4));
@@ -670,7 +657,6 @@ mod tests {
         let row = &rows[0];
         assert_eq!(row.area_kind, "common");
         assert_eq!(row.area_m2, Some(30.108));
-        assert_eq!(row.unit_designation, None);
         assert_eq!(row.floor_kind, "all_floors");
         assert_eq!(row.usage_detail_raw, "계단실,복도,펌프실");
         assert_eq!(row.normalization_status, "accepted");
@@ -756,7 +742,6 @@ mod tests {
         assert_eq!(value["register_parcel_key"], "9999900301001710000");
         assert_eq!(value["area_kind"], "exclusive");
         assert_eq!(value["area_m2"], 42.125);
-        assert_eq!(value["unit_designation"], "SYNTHETIC-UNIT-416");
         assert_eq!(value["normalization_status"], "accepted");
         assert_eq!(value["valid_from_utc"], "2099-12-31T00:00:00Z");
         let record: JsonMap<String, JsonValue> = serde_json::from_str(&jsonl)?;
@@ -765,8 +750,9 @@ mod tests {
             .iter()
             .map(|column| column.name)
             // the removal column is the release compare's, never a source row's;
-            // the part is the writer's, never the row's
-            .filter(|name| !matches!(*name, "row_state" | "source_part_id"))
+            // the part is the writer's, never the row's; nothing writes the designation any
+            // more, and the table drops it in the next deployment
+            .filter(|name| !matches!(*name, "row_state" | "source_part_id" | "unit_designation"))
             .collect::<std::collections::BTreeSet<_>>();
         assert_eq!(
             record

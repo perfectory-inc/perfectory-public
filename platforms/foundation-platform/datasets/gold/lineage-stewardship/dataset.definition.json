@@ -93,7 +93,7 @@
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "platforms/foundation-platform/crates/lakehouse/lakehouse-domain/src/land_transfer_history.rs",
+        "platforms/foundation-platform/crates/lakehouse/lakehouse-domain/src/land_transfer.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/land_transfer_relation_stage.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/lineage_stewardship_lane.rs"
       ],
@@ -117,18 +117,6 @@
       "title": "필지 계보 도출 실행 표지",
       "description": "계보 도출 한 번이 묶음(판 쌍 × 나중 판의 시도)마다 남기는 표지: 규칙 판, 실행 ID, 시각, 행 수(0 포함). 행을 쌓은 뒤에 쓴다. 읽는 쪽은 묶음마다 가장 새 표지 가운데 그 행이 계보에 다 있는 것의 실행이 내놓은 행만 읽고, 그 실행이 0행이면 그 묶음에는 링크가 없다(parcel_lineage_stage::current_lineage). 스케줄은 가장 새 표지의 규칙 판으로 묶음을 쥔다.",
       "status": "implemented",
-      "owner": "foundation-platform",
-      "evidence_refs": [
-        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
-      ],
-      "catalog": "lakekeeper"
-    },
-    {
-      "id": "gold-lineage-review-queue",
-      "type": "gold_table",
-      "title": "스튜어드 검토 큐(판을 쌓는 표)",
-      "description": "짓는 레인도 읽는 코드도 없다. 검토할 목록은 직원 DB 하나에만 있다. 앞서 지은 줄이 남아 있어 표의 모양만 적어 둔다.",
-      "status": "contract_only",
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
@@ -264,7 +252,7 @@
       ]
     },
     {
-      "from": "silver-land-transfer-history",
+      "from": "silver-land-transfer",
       "to": "silver-land-transfer-relation",
       "relation": "feeds",
       "status": "implemented",
@@ -490,16 +478,6 @@
         "run-lineage-review-queue"
       ],
       "description": "이 원천의 현재 행 가운데 pnu 가 없는 것을 (이유, 법정동 코드)마다 place_reference unit 항목으로 만든다(DuckDB). 그 원천이 움직였을 때만 그 원천의 항목을 다시 짓고, 근거가 같은 항목은 행을 그대로 둔다."
-    },
-    {
-      "from": "silver-parcel-lineage",
-      "to": "gold-lineage-review-queue",
-      "relation": "feeds",
-      "status": "disabled",
-      "via": [
-        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
-      ],
-      "description": "멈춤: 짓던 레인이 없어졌다."
     }
   ],
   "aws_jobs": [
@@ -509,7 +487,7 @@
       "started_by": "inputs",
       "description": "The parcel lineage on AWS: the publisher's run-lineage-stewardship with STEPS=lineage builds silver.land_transfer_relation (the relation lines of the land transfer history) when the history or its rules moved, derives silver.parcel_lineage per sido group within its deadline from the official links alone (rules v3) and folds the steward decisions into it. What it leaves open is lineage_review_queue's.",
       "pipeline_graph_edges": [
-        "silver-land-transfer-history-to-silver-land-transfer-relation",
+        "silver-land-transfer-to-silver-land-transfer-relation",
         "silver-parcel-boundary-to-silver-parcel-lineage",
         "silver-legal-dong-code-change-to-silver-parcel-lineage",
         "silver-land-transfer-relation-to-silver-parcel-lineage",

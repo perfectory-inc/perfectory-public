@@ -47,6 +47,8 @@ Worker다. 브라우저는 PNU만 알고, 현재 서빙 세대는 R2 의 serving
 - **지금 싣지 않는 것**(계약 `public_closing`, `src/closed.ts`): 닫힌 파일·문서·레인을 R2 의 비공개 파일 하나에서 읽는다. 쓰는 것은
   닫기 레인(`close-public`)뿐이고 정본은 Bronze 의 `perfectory__public_closing`(닫으라고, 열라고 한 것마다 파일 하나)이다. 닫힌 문서와 레인은 403, 파일은 404 이고 사본을 두지 않는다. 사건 때문에 닫힌
   자리는 목록의 `section_packs.closed_revision` 이 그 사건을 닫은 판에 닿으면 저절로 열린다: 굽기가 그 사건이 빠진 표로 구웠다는 뜻이다.
+- **사람의 번호**(`src/whole-number.ts`): 사람을 적는 갈래(계약 `public_closing.lanes_that_wait`)의 문서는 처음 읽을 때 한 번 풀어 보고, 주민등록번호 열세 자리가
+  다 있으면 닫힌 문서와 같이 403 으로 답한다. 모양은 `config/personal-data.contract.json` 의 것이다.
 - 번호가 통째로 바뀐 동(`src/renumbered.ts`): 물은 번호의 문서가 없으면 그 동의 다른 번호로 구운 문서를 준다. 동의 다른 번호는
   장소 API 의 `/v1/regions:lookup` 이 공식 1:1 변경에서만 답하고 엣지가 하루 둔다. 뒤 9자리는 그대로다. 다른 동의 묶음은 이름이
   맞아도 답이 되지 않는다(`pack_of_another_dong` 기록). 번호로 담긴 묶음(형식 1)에만 쓰고, 그 형식과 함께 지운다.
@@ -102,7 +104,6 @@ Worker다. 브라우저는 PNU만 알고, 현재 서빙 세대는 R2 의 serving
 - 모든 503 은 원인을 `Foundation-Outage`(계약 `read_path.outage_header`)에 적는다: `manifest-unavailable`,
   `manifest-invalid`, `no-section-packs`, `r2-unavailable`, `pack-inconsistent`, `edition-unavailable`, `unexpected`. 감시와 카나리아는
   실패를 `http-503:<원인>` 으로 기록한다(2026-10-18 감시의 503 한 건은 원인이 남지 않았다).
-- 다시 짓는 동안 닫은 레인은 `lane.ts` 의 `PAUSED` 에 적힌 묶음 번호까지 403 에 `Foundation-Outage: paused`, `no-store` 로 답하고, 그다음 번호로 통째로 구운 것부터 바로 낸다. 404 는 "없음"이라는 뜻이라 쓰지 않는다.
 - 모든 답은 자기를 만든 버전 id 를 계약 `version_header`(`Foundation-Worker-Version`)에 적는다. 값은 버전
   메타데이터 바인딩(`version_metadata_binding`)에서 오고, 카나리아 단계가 고정 읽기의 도달을 이것으로 센다.
 - PNU 부재(툼스톤 포함)는 CORS 헤더를 포함한 404 `public, max-age=60`이다. "없음"도 서빙 상태의 답이라 공유 캐시가 문서를 두는 만큼(manifest 캐시와 같은 1분) 둔다. 웹은 이를 `BuildingNotServedError`로 구분한다.
@@ -148,7 +149,7 @@ corepack pnpm@12.21.0 run build:check
 ## 어느 파일을 내주는가
 
 `media/display/` 의 그림은 `src/originals.json` 에 없으면 내준다. 서류(PDF·HWP·HWPX)는 거꾸로 `src/documents.json` 에 있는 것만
-내준다. 아무도 적지 않은 서류는 새로 들어와도 닫혀 있다. 지금 적힌 것은 산업단지 고시에서 떼어 낸 쪽이다. 새로 떼어 낸 쪽은
+내준다. 아무도 적지 않은 서류는 새로 들어와도 닫혀 있다. 지금 적힌 것은 산업단지 고시에서 떼어 낸 쪽과, 기관이 공개한 경매·공매·고시의 서류다. 새로 떼어 낸 쪽은
 `industrial_complex_edge_export` 를 돌리기 전에 여기에 더한다.
 
 ## 서류 파일 하나 내리기

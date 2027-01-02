@@ -179,7 +179,7 @@ SELECT pnu, parcel_id_for(pnu, '{to_date}') AS parcel_id FROM registry_new
 WHERE pnu NOT IN (SELECT successor_pnu FROM registry_carried);
 -- A vanished PNU closes only on evidence: a lineage link at
 -- evidence_weak or stronger that names it as a predecessor, or its absence from the land and forest
--- ledger (`silver.land_forest_ledger`), the official register a closed parcel leaves (202610 ->
+-- ledger (`silver.land_forest_register`), the official register a closed parcel leaves (202610 ->
 -- 202611: 6 of the 5,813 parcels an official link closed are still in it, 99.8% of the lots they went
 -- to are). One the ledger still holds and no such link names is missing from the edition, not
 -- ended: it writes nothing and keeps its current id, so a later edition that holds the PNU again

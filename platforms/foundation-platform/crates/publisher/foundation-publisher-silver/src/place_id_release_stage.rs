@@ -42,8 +42,8 @@ use std::{
 use anyhow::{ensure, Context};
 use duckdb::Connection;
 use lakehouse_domain::{
-    LakehouseTableContract, PLACE_ID_BRIDGE_UNKNOWN_START, SILVER_LAND_FOREST_LEDGER,
-    SILVER_LAND_TRANSFER_HISTORY,
+    LakehouseTableContract, PLACE_ID_BRIDGE_UNKNOWN_START, SILVER_LAND_FOREST_REGISTER,
+    SILVER_LAND_TRANSFER,
 };
 
 use crate::{
@@ -71,9 +71,9 @@ pub const LINEAGE_SOURCE: lakehouse_domain::TableName = crate::parcel_lineage_st
 pub const LINEAGE_RUN_SOURCE: lakehouse_domain::TableName =
     crate::parcel_lineage_stage::LINEAGE_RUN_TABLE;
 /// The land and forest ledger, which tells a former number another lot was given since.
-pub const LEDGER_SOURCE: lakehouse_domain::TableName = SILVER_LAND_FOREST_LEDGER.table_name;
+pub const LEDGER_SOURCE: lakehouse_domain::TableName = SILVER_LAND_FOREST_REGISTER.table_name;
 /// The land transfer history, which tells a split or a merge no edition we hold saw.
-pub const HISTORY_SOURCE: lakehouse_domain::TableName = SILVER_LAND_TRANSFER_HISTORY.table_name;
+pub const HISTORY_SOURCE: lakehouse_domain::TableName = SILVER_LAND_TRANSFER.table_name;
 /// The unit of the parcel ids.
 pub const PARCEL_UNIT: &str = "parcel";
 /// The unit of the 읍면동 ids.
@@ -402,12 +402,12 @@ pub fn load_former_numbers(connection: &Connection, source: &Source<'_>) -> anyh
         )
     };
     let history = rows(
-        &SILVER_LAND_TRANSFER_HISTORY,
+        &SILVER_LAND_TRANSFER,
         &["pnu", "reason_code", "moved_at"],
         "pnu IN (SELECT pnu FROM former_ends)",
     )?;
     let ledger = rows(
-        &SILVER_LAND_FOREST_LEDGER,
+        &SILVER_LAND_FOREST_REGISTER,
         &["pnu", "data_reference_date"],
         "pnu IN (SELECT pnu FROM former_found)",
     )?;

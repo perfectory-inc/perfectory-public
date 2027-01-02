@@ -58,16 +58,14 @@ use utoipa::OpenApi;
 
 pub use building_sites::{BuildingSite, BuildingSites, SiteLot};
 pub use complex_deals::InsideDeals;
-pub use deal_map::{
-    CellDeals, DealCell, DealParcels, DealRegionLevel, DealRegionsResponse, RegionDeals,
-};
 pub use deal_regions::{DealRegion, RegionChoice};
-pub use deals::{
-    AreaPrice, Deal, DealKind, DealsResponse, PriceBasis, SoldPart, YearDeals, ZoneDeals,
-    ZoneGroup, ZoneGroupDeals,
-};
+pub use deals::{Deal, DealsResponse};
 pub use factory_points::{
     IndustriesResponse, IndustryDivision, IndustryRegion, IndustryRegionsResponse, PopularIndustry,
+};
+pub use foundation_contracts::deals::{
+    AreaPrice, CellDeals, DealCell, DealKind, DealParcels, DealRegionLevel, DealRegionsResponse,
+    PriceBasis, RegionDeals, SoldPart, YearDeals, ZoneDeals, ZoneGroup, ZoneGroupDeals,
 };
 pub use foundation_contracts::factories::{FactoryPoints, Industry};
 pub use init::{init, InitSettings};
@@ -687,10 +685,14 @@ pub fn router(state: AppState) -> Router {
 )]
 struct DataApiDocument;
 
-/// The `OpenAPI` document the routes declare.
-#[must_use]
-pub fn openapi_document() -> utoipa::openapi::OpenApi {
-    DataApiDocument::openapi()
+/// The `OpenAPI` document the routes declare, with what each section of a parcel says ([`parcel::sections`]).
+///
+/// # Errors
+/// A section's folder says what the routes do not answer.
+pub fn openapi_document() -> anyhow::Result<serde_json::Value> {
+    let mut document = serde_json::to_value(DataApiDocument::openapi())?;
+    parcel::sections::describe(&mut document)?;
+    Ok(document)
 }
 
 /// The routes answered from the serving files in the work store, kept on the edition in service.

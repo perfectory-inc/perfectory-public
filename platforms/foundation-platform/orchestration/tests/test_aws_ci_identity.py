@@ -156,7 +156,7 @@ def resolve(text: str, stack_dir: pathlib.Path, environment: str | None = None) 
         if split:
             return value(split.group(1)).split("/")[int(split.group(2))]
         # An instance's value of a map local (`local.lane_role_suffix[each.key]`) varies as `each.*` does.
-        if expression.startswith("each.") or re.fullmatch(r"local\.\w+\[each\.key\]", expression):
+        if expression.startswith("each.") or re.fullmatch(r"local\.\w+\[each\.key\](\.\w+)?", expression):
             return "*"
         path = expression.split(".")
         if path[0] != "local":

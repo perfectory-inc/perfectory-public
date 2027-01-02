@@ -8,7 +8,10 @@
   with the run and stands in no file here, so a question is no release (the publisher's lakehouse_ask.rs locks DuckDB to
   the tables named). With `keep`, a name, their answers stay as Parquet files of the work store until its lifecycle takes
   them, and the log says how many rows each has; a question reads one as `kept('<name>/<number of its question>')`, and
-  so what a lane left under the same prefix. `tables` may be left out then.
+  so what a lane left under the same prefix. With `served`, names of the datasets customers read
+  (crates/technical/foundation-serving-files), a question reads their files as `served."<dataset>"`, or as
+  `served."<dataset>/<start>"` those of the keys that begin so: of the edition being built, or of the one in service
+  while none is. `tables` may be left out then.
 - `compare`: two editions of a table, as COMPARED names them, held key against key: how many rows say otherwise in each
   column of the data contract. `where` keeps the rows of one area.
 
@@ -28,8 +31,9 @@ from foundation_dagster import collect_lane, contract_rules, deals_comparison
 
 NAME = "contract_check"
 OP = f"{NAME}_judge"
-ASKING = ("tables", "questions", "keep", "compare", "where")
+ASKING = ("tables", "questions", "keep", "served", "compare", "where")
 KEPT = re.compile(r"[a-z0-9][a-z0-9-]{0,40}")
+SERVED = re.compile(r"[a-z]+(-[a-z]+)*(/[0-9a-f-]+)?")
 # An edition of a table: what its readers read, or what it held at a snapshot (a rebuild's, before it is published).
 COMPARED = re.compile(r"([a-z0-9_]+\.[a-z0-9_]+)(?:@(\d+))?")
 # The texts an answer may hold: a name the question gave, a code of up to five digits, a day. A lot's number, a person's
@@ -63,7 +67,7 @@ def run_config(lane, args):
     if given in ({"compare"}, {"compare", "where"}):
         tables, question = comparison(args["compare"], args.get("where", "TRUE"))
         asked = {"tables": tables, "questions": [question]}
-    elif "questions" in given and given <= {"tables", "questions", "keep"}:
+    elif "questions" in given and given <= {"tables", "questions", "keep", "served"}:
         questions = args["questions"]
         if not isinstance(questions, list) or not questions or not all(isinstance(each, str) and each.strip() for each in questions):
             raise ValueError("questions is a list of SELECTs")
@@ -73,10 +77,14 @@ def run_config(lane, args):
             if not isinstance(args["keep"], str) or not KEPT.fullmatch(args["keep"]):
                 raise ValueError("keep is a name of small letters, digits and hyphens")
             asked["keep"] = args["keep"]
+        if "served" in given:
+            if not isinstance(args["served"], list) or not all(isinstance(each, str) and SERVED.fullmatch(each) for each in args["served"]):
+                raise ValueError("served is a list of datasets, each its name or its name/the start of its keys")
+            asked["served"] = args["served"]
     elif given == {"tables"}:
         asked = {"tables": named(args["tables"], writers(), "with a data contract that a lane writes")}
     else:
-        raise ValueError(f"{NAME} takes tables, or questions with or without tables and keep, or compare with or without where")
+        raise ValueError(f"{NAME} takes tables, or questions with or without tables, keep and served, or compare with or without where")
     return {"ops": {OP: {"config": asked}}}
 
 
@@ -143,14 +151,15 @@ def lines(answers):
     return kept, refused
 
 
-def ask(tables, questions, platform, parameters, keep=None, principal=None, program=None):
-    """The publisher's answers to `questions` of `tables`, read as `principal` (the checks' reader), kept under `keep`."""
+def ask(tables, questions, platform, parameters, keep=None, principal=None, program=None, served=()):
+    """The publisher's answers to `questions` of `tables` and of the files `served` names, read as `principal` (the checks'
+    reader), kept under `keep`."""
     program = program or os.environ.get("FOUNDATION_PLATFORM_PUBLISHER_BIN", collect_lane.PUBLISHER)
     with tempfile.TemporaryDirectory(prefix=f"{NAME}-") as work:
         answers = pathlib.Path(work) / "answers.jsonl"
         subprocess.run([program, "lakehouse-ask", "--answers", str(answers)], text=True, check=True,
                        input=json.dumps({"tables": tables, "questions": questions, "rows": platform[NAME]["answer_rows"],
-                                         "folder": platform[NAME]["kept_prefix"], "keep": keep}),
+                                         "folder": platform[NAME]["kept_prefix"], "keep": keep, "served": list(served)}),
                        env=collect_lane.unblank({
                            **os.environ, **collect_lane.engine_log_environment(),
                            **collect_lane.run_catalog_client(parameters, principal or platform["checks"]["catalog_principal"]),
@@ -199,14 +208,16 @@ def contract_check_job(platform, latest_of):
         return refused
 
     @op(name=OP, pool=NAME, config_schema={"tables": [str], "questions": Field([str], is_required=False),
-                                                    "keep": Field(str, is_required=False)})
+                                                    "keep": Field(str, is_required=False),
+                                                    "served": Field([str], is_required=False)})
     def judge_or_ask(context):
         import boto3
 
         parameters = boto3.client("ssm", region_name=platform["region"])
         tables, questions = context.op_config["tables"], context.op_config.get("questions")
         if questions:
-            kept, refused = lines(ask(tables, questions, platform, parameters, context.op_config.get("keep")))
+            kept, refused = lines(ask(tables, questions, platform, parameters, context.op_config.get("keep"),
+                                      served=context.op_config.get("served", ())))
             for line in kept:
                 context.log.info(f"{NAME}: " + json.dumps(line, ensure_ascii=False))
         else:

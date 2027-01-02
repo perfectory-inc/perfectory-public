@@ -5,8 +5,8 @@ lacks one, its commit. A lane cut into 시도 is asked for all of them in one ru
 version, `past` the older editions a person named for it, `asked` what a person closes or opens, `alone` starts the lane's
 last job alone, and `fails` says that it must. `before` are the rows a reader finds before it, and `unmet` the checks by
 which a run that ended well says what it waits for. `asks` are what a person asks after it (contract_check.py): the tables
-named, and each question with the rows of its answer, none when it must be refused, or the name their answers are kept under
-(`keep`)."""
+named, or the files of `served`, and each question with the rows of its answer, none when it must be refused, or the name
+their answers are kept under (`keep`)."""
 
 import json
 import os
@@ -77,7 +77,7 @@ def answered(job_id, asks):
 
     return [None if "error" in answer else answer["rows"] for each in asks for answer in contract_check.ask(
         each["tables"], [question for question, _ in each["questions"]], collect_lane.contract(), boto3.client("ssm"),
-        each.get("keep"), principal=job_id)]
+        each.get("keep"), principal=job_id, served=each.get("served", ()))]
 
 
 def jobs(job_id, lane, instance, alone):

@@ -6,7 +6,7 @@
 //! parcel or its listed candidates. A parcel gone since (merged, divided) is a candidate and no place: a deal on it stays
 //! unplaced (`placed.sql`).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use anyhow::{ensure, Context as _};
 use lakehouse_domain::industrial_complex_lakehouse_contracts;
@@ -27,7 +27,7 @@ pub const CODE_VERSION: &str = "10";
 /// The 실거래 Silver.
 pub const RT_SOURCE: lakehouse_domain::TableName =
     lakehouse_domain::SILVER_REAL_TRANSACTION.table_name;
-/// Each code's resolution the crosswalk is read from (SSOT item 1).
+/// Each code's resolution (SSOT item 1).
 pub const CODE_CURRENT_SOURCE: lakehouse_domain::TableName =
     crate::place_identity_stage::CODE_CURRENT_TABLE;
 /// The code snapshots an address is looked up in.
@@ -44,7 +44,7 @@ pub const OWNERSHIP_SOURCE: lakehouse_domain::TableName =
     lakehouse_domain::SILVER_LAND_OWNERSHIP.table_name;
 /// The 토지이동이력: a parcel's 지목 and area over the days each held.
 pub const LAND_HISTORY_SOURCE: lakehouse_domain::TableName =
-    lakehouse_domain::SILVER_LAND_TRANSFER_HISTORY.table_name;
+    lakehouse_domain::SILVER_LAND_TRANSFER.table_name;
 /// The building registers' 부속지번: a register's site is its main parcel and these.
 pub const SUB_PARCEL_SOURCE: lakehouse_domain::TableName =
     lakehouse_domain::SILVER_BUILDING_REGISTER_SUB_PARCEL.table_name;
@@ -69,38 +69,12 @@ pub const PNU_INPUTS: [(&str, &str); 5] = [
     (LAND_HISTORY_SOURCE.as_str(), "land_history"),
     (SUB_PARCEL_SOURCE.as_str(), "sub_parcels"),
 ];
-/// The key a 법정동 name is looked up by, the one rule for both sides.
-///
-/// Both the code list's full names (`address_code_table_from`) and a deal's address (`deals.sql`,
-/// `lots.sql`, `api_pages`) are keyed by it. A full-width parenthesis is read as `(`/`)`, the whitespace before and inside a parenthesis is
-/// dropped, and every other run of whitespace (Unicode's, so a no-break or ideographic space too) is
-/// one space: the list writes a 리 two places share with its hanja, `가리(加)`, where MOLIT writes
-/// `가리 (加)` (W121g 2026-12-10: 3,736 deals rejected as not found).
-pub const ADDRESS_KEY_MACRO: &str = "CREATE OR REPLACE MACRO rt_address_key(a) AS \
-    trim(regexp_replace(regexp_replace(regexp_replace( \
-      replace(replace(coalesce(a, ''), '（', '('), '）', ')'), \
-      '[\\s\\pZ]*\\([\\s\\pZ]*', '(', 'g'), '[\\s\\pZ]+\\)', ')', 'g'), '[\\s\\pZ]+', ' ', 'g'))";
-
-/// A deal's 본번 as the provider wrote it, and the group of lots it can name.
-///
-/// `rt_lot_number`: the 본번 (`312`, from the provider's column, else from its 지번 text) or its mask
-/// (`3**`); empty for a 지번 that names none. `deals.sql` and `masked.sql` both read it.
-///
-/// `rt_lot_group`: a 법정동, 산 or not, and the 본번's number of digits and first digit. A mask keeps
-/// both, so every parcel a masked deal may be placed on is in the deal's own group: that is what a
-/// build of the changed deals alone reads (`real_transaction_versions_stage`). `rt_pnu_lot_group` is a
-/// PNU's. The 법정동 is the caller's: its current code.
-pub const LOT_MACROS: &str = "CREATE OR REPLACE MACRO rt_lot_number(jibun, bon) AS \
-      CASE WHEN contains(coalesce(jibun, ''), '*') \
-           THEN regexp_extract(trim(jibun), '^(산\\s*)?([1-9]\\d*\\*+)$', 2) \
-           WHEN coalesce(TRY_CAST(regexp_extract(trim(coalesce(bon, '')), '^\\d+$') AS INTEGER), 0) > 0 \
-           THEN CAST(TRY_CAST(trim(bon) AS INTEGER) AS VARCHAR) \
-           ELSE coalesce(CAST(TRY_CAST(regexp_extract(trim(coalesce(jibun, '')), \
-             '^(산\\s*)?(\\d{1,4})(?:-(\\d{1,4}))?$', 2) AS INTEGER) AS VARCHAR), '') END; \
-    CREATE OR REPLACE MACRO rt_lot_group(dong, mountain, lot) AS \
-      CASE WHEN lot <> '' THEN dong || mountain || length(lot) || left(lot, 1) END; \
-    CREATE OR REPLACE MACRO rt_pnu_lot_group(dong, pnu) AS \
-      rt_lot_group(dong, substr(pnu, 11, 1), CAST(TRY_CAST(substr(pnu, 12, 4) AS INTEGER) AS VARCHAR))";
+/// A deal's lot and the group of lots it can name (`lot.sql`), after the lot functions it reads them with.
+pub const LOT_MACROS: &str = concat!(
+    include_str!("../../../../datasets/functions/lot_of.sql"),
+    include_str!("../../../../datasets/functions/lot_pnu.sql"),
+    include_str!("real_transaction_placement_stage/lot.sql"),
+);
 
 /// `deals.sql`: the deals with their address codes, `row_id` and source PNU.
 pub const DEALS_SQL: &str = include_str!("real_transaction_placement_stage/deals.sql");
@@ -145,124 +119,18 @@ fn count(connection: &duckdb::Connection, sql: &str) -> anyhow::Result<u64> {
     Ok(u64::try_from(value)?)
 }
 
-/// The code crosswalk as tables (`crosswalk`, `ambiguous`, `served_forms`): the one place-identity
-/// resolver's (`place_identity_stage::reference_from_current`), read back for the
-/// address codes from the code snapshot `names` and the codes' resolution `current`
-/// (`silver.legal_dong_code_current`'s columns).
-pub(crate) fn crosswalk_tables_from(
+/// What a deal's address and lot are read by: the place-identity reference over the code snapshot `names` and the
+/// codes' resolution `current` (`silver.legal_dong_code_current`'s columns), and the lot functions.
+pub(crate) fn address_tables(
     connection: &duckdb::Connection,
     names: &str,
     current: &str,
-) -> anyhow::Result<(BTreeMap<String, String>, BTreeSet<String>)> {
+) -> anyhow::Result<()> {
     connection.execute_batch(&format!(
         "CREATE OR REPLACE TEMP TABLE place_dong_names AS SELECT * FROM {names};"
     ))?;
     crate::place_identity_stage::reference_from_current(connection, current)?;
-    connection.execute_batch(
-        "CREATE OR REPLACE TABLE crosswalk AS SELECT old_code, current_code FROM place_remap;
-         CREATE OR REPLACE TABLE ambiguous AS SELECT code AS amb_code FROM place_ambiguous;
-         CREATE OR REPLACE TABLE served_forms AS
-           SELECT code10 AS _code10, form10 AS _form10, rank::INTEGER AS _rank FROM place_forms;",
-    )?;
-    let remap = connection
-        .prepare("SELECT old_code, current_code FROM crosswalk")?
-        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
-        .collect::<Result<BTreeMap<String, String>, _>>()?;
-    let ambiguous = connection
-        .prepare("SELECT amb_code FROM ambiguous")?
-        .query_map([], |row| row.get(0))?
-        .collect::<Result<BTreeSet<String>, _>>()?;
-    Ok((remap, ambiguous))
-}
-
-/// Full 법정동 name → code, from `(code, its name's address key, status)` rows of one code snapshot.
-///
-/// `rt_molit_real_transaction.dong_index` (the 실거래 load's own reading of a deal's 시군구 and 법정동
-/// names, not `address_pnu`'s): a current (`존재`) code wins over an abolished one, and a name two
-/// codes of the same standing share is left out. 시도·시군구 rows (`…00000`) are not 법정동s, nor is
-/// an 읍·면 with 리 under it (`…00` whose first eight digits a 리 code shares): its lots are its 리's,
-/// so an address that stops at it names no lot's 법정동 (`legal_dong_not_found`, coordinator 12-18).
-fn dong_index<'a>(
-    rows: impl IntoIterator<Item = (&'a str, &'a str, &'a str)>,
-) -> BTreeMap<String, String> {
-    let rows = rows
-        .into_iter()
-        .filter(|(code, _, _)| code.len() == 10 && code.bytes().all(|b| b.is_ascii_digit()))
-        .collect::<Vec<_>>();
-    let with_ri = rows
-        .iter()
-        .filter(|(code, _, _)| &code[8..] != "00")
-        .map(|(code, _, _)| &code[..8])
-        .collect::<BTreeSet<_>>();
-    let mut by_rank: BTreeMap<String, BTreeMap<u8, BTreeSet<&str>>> = BTreeMap::new();
-    for (code, name, status) in rows {
-        if &code[5..] == "00000" || (&code[8..] == "00" && with_ri.contains(&code[..8])) {
-            continue;
-        }
-        let rank = u8::from(status != crate::legal_dong_code_snapshot_stage::EXISTS);
-        by_rank
-            .entry(name.to_owned())
-            .or_default()
-            .entry(rank)
-            .or_default()
-            .insert(code);
-    }
-    by_rank
-        .into_iter()
-        .filter_map(|(key, ranks)| {
-            let codes = ranks.into_values().next()?;
-            (codes.len() == 1)
-                .then(|| (key, codes.into_iter().next().unwrap_or_default().to_owned()))
-        })
-        .collect()
-}
-
-/// `(address key, its code in the snapshot, its current code or None)` for every named 법정동: the code
-/// carried through the pairs in force; a code whose chain splits has no current code.
-fn address_codes(
-    index: &BTreeMap<String, String>,
-    remap: &BTreeMap<String, String>,
-    ambiguous: &BTreeSet<String>,
-) -> Vec<(String, String, Option<String>)> {
-    index
-        .iter()
-        .map(|(name, code)| {
-            let current =
-                (!ambiguous.contains(code)).then(|| remap.get(code).unwrap_or(code).clone());
-            (name.clone(), code.clone(), current)
-        })
-        .collect()
-}
-
-/// `address_codes` from the code snapshot `code_names` names (`region_cd`, `full_name`, `status`:
-/// the newest code snapshot).
-pub(crate) fn address_code_table_from(
-    connection: &duckdb::Connection,
-    code_names: &str,
-    remap: &BTreeMap<String, String>,
-    ambiguous: &BTreeSet<String>,
-) -> anyhow::Result<()> {
-    connection.execute_batch(ADDRESS_KEY_MACRO)?;
-    connection.execute_batch(LOT_MACROS)?;
-    let names: Vec<(String, String, String)> = connection
-        .prepare(&format!(
-            "SELECT region_cd, rt_address_key(full_name), coalesce(status, '') FROM {code_names}"
-        ))?
-        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
-        .collect::<Result<_, _>>()?;
-    let index = dong_index(
-        names
-            .iter()
-            .map(|(c, n, s)| (c.as_str(), n.as_str(), s.as_str())),
-    );
-    connection.execute_batch(
-        "CREATE OR REPLACE TABLE address_codes (_address VARCHAR, source_legal_dong VARCHAR, legal_dong VARCHAR);",
-    )?;
-    let mut appender = connection.appender("address_codes")?;
-    for (name, code, current) in address_codes(&index, remap, ambiguous) {
-        appender.append_row(duckdb::params![name, code, current])?;
-    }
-    Ok(())
+    Ok(connection.execute_batch(LOT_MACROS)?)
 }
 
 /// The newest code snapshot, whole, as [`code_tables_into`] leaves it.
@@ -287,13 +155,7 @@ pub fn code_tables_into(
         names = source.of(LEGAL_DONG_SOURCE.as_str())?,
         current = source.of(CODE_CURRENT_SOURCE.as_str())?,
     ))?;
-    address_tables(connection)
-}
-
-/// Leaves the crosswalk, the codes that split and the address codes, of the tables [`code_tables_into`] leaves.
-pub(crate) fn address_tables(connection: &duckdb::Connection) -> anyhow::Result<()> {
-    let (remap, ambiguous) = crosswalk_tables_from(connection, CODE_NAMES, CODE_CURRENT)?;
-    address_code_table_from(connection, CODE_NAMES, &remap, &ambiguous)
+    address_tables(connection, CODE_NAMES, CODE_CURRENT)
 }
 
 /// Leaves `place_numbers` ([`door_sql`]): the places of the numbers the relations `written` hold in their `pnu`.
@@ -395,8 +257,7 @@ pub fn candidates_from(
     code_names: &str,
     code_current: &str,
 ) -> anyhow::Result<Scoring> {
-    let (remap, ambiguous) = crosswalk_tables_from(connection, code_names, code_current)?;
-    address_code_table_from(connection, code_names, &remap, &ambiguous)?;
+    address_tables(connection, code_names, code_current)?;
     for (table, number, lot) in REGISTERS {
         connection.execute_batch(&crate::kind_versions_stage::fill(
             REGISTERS_SQL,
@@ -493,7 +354,7 @@ fn log_tiers(connection: &duckdb::Connection, most: u32) -> anyhow::Result<()> {
            FROM deals LEFT JOIN (SELECT row_id, any_value(place_tier) AS tier,
                                         max(place_candidate_count) AS candidates FROM inferred GROUP BY row_id)
              USING (row_id)
-           WHERE contains(rt_lot_number(jibun_raw, bonbun), '*')
+           WHERE lot_of(jibun_raw).masked IS NOT NULL
          )
          SELECT dataset_slug, count(*), count(*) FILTER (WHERE tier = '{LINKED}'),
                 count(*) FILTER (WHERE tier = '{SOLE}'), count(*) FILTER (WHERE tier = '{CANDIDATE}'),
@@ -891,151 +752,6 @@ pub fn permit_rows_into(
         table,
         rows,
     )
-}
-
-#[cfg(test)]
-mod address_tests {
-    //! The 실거래 load's address rule (`rt_molit_real_transaction.dong_index`), case for case.
-    use super::*;
-
-    fn map(rows: &[(&str, &str)]) -> BTreeMap<String, String> {
-        rows.iter()
-            .map(|(a, b)| ((*a).to_owned(), (*b).to_owned()))
-            .collect()
-    }
-
-    #[test]
-    fn a_current_code_wins_and_a_shared_name_is_left_out() {
-        let index = dong_index([
-            ("9999910100", "Synth City Eastgu Adong", "존재"),
-            ("9999910200", "Synth City Eastgu Adong", "폐지"),
-            ("9999910300", "Synth City Eastgu Bdong", "존재"),
-            ("9999910400", "Synth City Eastgu Bdong", "존재"),
-            ("9999900000", "Synth City Eastgu", "존재"),
-            ("99999103", "Short", "존재"),
-        ]);
-        assert_eq!(index, map(&[("Synth City Eastgu Adong", "9999910100")]));
-    }
-
-    /// An 읍·면 with 리 under it holds no lot of its own: an address that stops at it finds no code,
-    /// its 리 and a 동 with nothing under it do.
-    #[test]
-    fn an_eup_or_myeon_with_ri_under_it_is_no_lot_holding_dong() {
-        let index = dong_index([
-            ("9999931000", "Synth City Synth Myeon", "존재"),
-            ("9999931021", "Synth City Synth Myeon Ari", "존재"),
-            ("9999910100", "Synth City Adong", "존재"),
-        ]);
-        assert_eq!(
-            index,
-            map(&[
-                ("Synth City Adong", "9999910100"),
-                ("Synth City Synth Myeon Ari", "9999931021"),
-            ])
-        );
-    }
-
-    /// The key, as `DuckDB` renders it for `source`.
-    fn key(connection: &duckdb::Connection, source: Option<&str>) -> anyhow::Result<String> {
-        Ok(connection.query_row("SELECT rt_address_key(?)", [source], |row| row.get(0))?)
-    }
-
-    /// One rule for both sides (W121g 2026-12-10): the list's `가리(加)` and MOLIT's `가리 (加)` are
-    /// one key, and so is every other spacing or width of the same name.
-    #[test]
-    fn the_address_key_reads_a_name_the_same_however_it_is_spaced() -> anyhow::Result<()> {
-        let connection = duckdb::Connection::open_in_memory()?;
-        connection.execute_batch(ADDRESS_KEY_MACRO)?;
-        for (source, expected) in [
-            (
-                "Synth Do Synth City Ari(坪沙)",
-                "Synth Do Synth City Ari(坪沙)",
-            ),
-            (
-                "Synth Do Synth City Ari (坪沙)",
-                "Synth Do Synth City Ari(坪沙)",
-            ),
-            (
-                "Synth Do Synth City Ari（平沙）",
-                "Synth Do Synth City Ari(平沙)",
-            ),
-            (
-                "Synth Do Synth City Ari \u{3000}（ 平沙 ）",
-                "Synth Do Synth City Ari(平沙)",
-            ),
-            (
-                "  Synth\tDo\u{a0}Synth   City\u{3000}Ari  ",
-                "Synth Do Synth City Ari",
-            ),
-            (
-                "Synth Do Synth City Ari (坪沙) 1",
-                "Synth Do Synth City Ari(坪沙) 1",
-            ),
-        ] {
-            assert_eq!(key(&connection, Some(source))?, expected, "{source:?}");
-        }
-        assert_eq!(key(&connection, None)?, "");
-        Ok(())
-    }
-
-    /// The code list's side is keyed by the same macro: a 리 two places share, written with its hanja
-    /// and a space, finds its own code, not the other's.
-    #[test]
-    fn a_source_name_with_a_spaced_hanja_finds_its_code() -> anyhow::Result<()> {
-        let connection = duckdb::Connection::open_in_memory()?;
-        connection.execute_batch(
-            "CREATE TABLE code_names (region_cd VARCHAR, full_name VARCHAR, status VARCHAR);
-             INSERT INTO code_names VALUES
-               ('9999925331', 'Synth Do Synth City Synth Eup Ari(坪沙)', '존재'),
-               ('9999925332', 'Synth Do Synth City Synth Eup Ari(平沙)', '존재');",
-        )?;
-        address_code_table_from(
-            &connection,
-            "code_names",
-            &BTreeMap::new(),
-            &BTreeSet::new(),
-        )?;
-        for (source, code) in [
-            ("Synth Do Synth City Synth Eup Ari (坪沙)", "9999925331"),
-            ("Synth Do  Synth City Synth Eup Ari（平沙）", "9999925332"),
-        ] {
-            let found: Vec<String> = connection
-                .prepare(
-                    "SELECT source_legal_dong FROM address_codes WHERE _address = rt_address_key(?)",
-                )?
-                .query_map([source], |row| row.get(0))?
-                .collect::<Result<_, _>>()?;
-            assert_eq!(found, vec![code.to_owned()], "{source:?}");
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn an_address_takes_its_current_code_through_the_pairs_in_force() {
-        let index = map(&[
-            ("A", "9999910100"),
-            ("B", "9999920100"),
-            ("C", "9999930100"),
-        ]);
-        let remap = map(&[("9999910100", "9999940100")]);
-        let ambiguous = BTreeSet::from(["9999920100".to_owned()]);
-        assert_eq!(
-            address_codes(&index, &remap, &ambiguous),
-            vec![
-                (
-                    "A".to_owned(),
-                    "9999910100".to_owned(),
-                    Some("9999940100".to_owned())
-                ),
-                ("B".to_owned(), "9999920100".to_owned(), None),
-                (
-                    "C".to_owned(),
-                    "9999930100".to_owned(),
-                    Some("9999930100".to_owned())
-                ),
-            ]
-        );
-    }
 }
 
 #[cfg(test)]

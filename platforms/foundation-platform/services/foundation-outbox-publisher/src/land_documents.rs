@@ -5,12 +5,22 @@ use std::collections::BTreeMap;
 
 use foundation_publisher_silver::{dataset_folders, dataset_stage::DocumentFile};
 use foundation_serving_files::{
-    datasets::PARCEL,
+    datasets::{PARCEL, PARCEL_DAILY, UNIT, UNIT_PRICE},
     shape::{Section, PLACE},
 };
 
 /// The official source of where a land is.
 pub const MAP: &str = "연속지적도";
+
+/// What the files `file` is of are called.
+pub const fn dataset(file: DocumentFile) -> &'static str {
+    match file {
+        DocumentFile::Slow => PARCEL,
+        DocumentFile::Daily => PARCEL_DAILY,
+        DocumentFile::Unit => UNIT,
+        DocumentFile::UnitPrice => UNIT_PRICE,
+    }
+}
 
 /// The sections that go to `file`: those of the dataset folders and, of what seldom changes, where the land is.
 ///
@@ -44,12 +54,12 @@ pub fn sections(file: DocumentFile) -> anyhow::Result<BTreeMap<String, Section>>
 mod tests {
     use super::*;
 
+    /// Each section goes to one file, and every file has one.
     #[test]
     fn what_a_day_changes_lies_apart_from_where_a_land_is() -> anyhow::Result<()> {
-        let (slow, daily) = (
-            sections(DocumentFile::Slow)?,
-            sections(DocumentFile::Daily)?,
-        );
+        let [slow, daily, units, prices] = DocumentFile::ALL.map(sections);
+        let (slow, daily) = (slow?, daily?);
+        assert!(units?.keys().eq(["units"]) && prices?.keys().eq(["unit_prices"]));
         assert_eq!(slow[PLACE].sources, [MAP]);
         assert!(slow["land_register"].every_parcel && !slow["factories"].every_parcel);
         assert!(!slow["land_register"].other_sources.is_empty());

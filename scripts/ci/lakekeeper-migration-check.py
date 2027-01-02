@@ -145,15 +145,17 @@ def publishers(declaration: dict, platform: dict, contracts: set[str]) -> set[st
 
 
 def together(path: str, text: str, names: set[str], column: str) -> bool:
-    """Whether the file `path` says a table (one of `names`) and `column` together: in one read of a dataset.yaml, in a
-    SQL file, in a definition (the column a whole value) or in one top-level item of code that quotes the column."""
+    """Whether the file `path` says a table (one of `names`) and `column` together: in one read of a dataset.yaml or as
+    the table's own column there, in a SQL file, in a definition (the column a whole value) or in one top-level item of
+    code that quotes the column."""
     table = re.compile(rf"\b(?:{'|'.join(map(re.escape, names))})\b")
     if not table.search(text):
         return False
     if path.endswith(".yaml"):
         folder = yaml.safe_load(text)
-        return any(read.get("table") in names and column in read.get("columns", ())
-                   for part in (folder, *folder.get("steps", {}).values()) for read in part.get("reads", {}).values())
+        reads = (read for part in (folder, *folder.get("steps", {}).values()) for read in part.get("reads", {}).values())
+        return any(said.get("table") in names and column in (*said.get("columns", ()), *said.get("as_written", ()))
+                   for said in (folder, *reads))
     # Not part of a hyphened word, nor a key of a JSON text.
     word = re.compile(rf'(?<![\w-]){re.escape(column)}(?![\w-]|\\?"\s*:)')
     if path.endswith(".sql"):
@@ -277,7 +279,7 @@ def held_at(root: Path, base: str) -> set[str]:
             for definition in documents(directory, lambda name: name.endswith(".definition.json"))
             for asset in definition.get("assets", []) if asset.get("catalog") == "lakekeeper"} - {None}
     families = documents(FAMILIES, lambda name: name.startswith("hub-lane-family-") and name.endswith(".v1.json"))
-    held |= {f"silver.{lane.replace('-', '_')}" for family in families for lane in family["lanes"]}
+    held |= {entry.get("table", f"silver.{lane.replace('-', '_')}") for family in families for lane, entry in family["lanes"].items()}
     # A versioned table's current table is held with it, a family lane's too (declared_definitions.current_tables).
     return held | {contracts[table]["current_table"] for table in held if (contracts.get(table) or {}).get("current_table")}
 

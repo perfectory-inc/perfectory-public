@@ -640,7 +640,7 @@
         }
       },
       "by_pnu_lane_rule": {
-        "kind_line": "A data kind is one by_pnu_lanes line: host, kind, the host panel's section it is, and that section's content columns (a *_json field first, <name>:long for a count). gold_table names the table it bakes, whose contract is made from the line (lakehouse-domain by_pnu_kind.rs). Everything else follows from it: its build (its own producer: a dataset folder or a stage named in kind_versions_build/kinds.rs; what the host panel's document already holds is no kind of its own), and its lane below. documents_follow_lane may name another lane; it defaults to the host's.",
+        "kind_line": "A data kind is one by_pnu_lanes line: its host and its kind. Everything else follows from it by the rule below.",
         "purpose": "A by_pnu_lanes entry that names a host and a kind writes only what differs per lane; everything else is its host's gateway block with the kind inserted as a path segment before the last by-pnu segment of request_path.prefix, request_path.capabilities, object_key.root, object_key.manifest_object and object_key.manifest_history_dir, and before the last packs segment of section_packs.root; one documents section; request_path.accepted_queries empty; its document schema is its subject in the schema registry (contracts/schema-registry), declared in the lane's definition (published_schemas): the line states no version, and a document that gains, loses or renames a field is a new revision there. The Worker applies it (lane.ts resolveLane); these vectors hold it to it.",
         "test_vectors": [
           {
@@ -939,16 +939,7 @@
       },
       "areas_reason": "The top level of the lakehouse bucket holds zones only; every area is one prefix with its class (canonical: kept; derived: rebuilt from the canonical) and status (live, or retiring: what a move leaves until it is empty). A consumer's prefix lies in a live area (G1, scripts/catalog/declared_definitions.py).",
       "renames": {
-        "tables": {
-          "gold.map_edit_stale": "gold.stale_map_edit",
-          "silver.building_maintenance_regular_inspection_history": "silver.building_regular_inspection",
-          "silver.building_permit_road_ledger": "silver.building_permit_road_register",
-          "silver.building_permit_structure_ledger": "silver.building_permit_structure_register",
-          "silver.building_register_master": "silver.building_register_recap_title",
-          "silver.land_forest_ledger": "silver.land_forest_register",
-          "silver.land_transfer_history": "silver.land_transfer",
-          "silver.land_use_zone_area": "silver.regulation_zone"
-        },
+        "tables": {},
         "sources": {
           "codegokr__legal_dong_code_table": "codegokr__legal_dong_code",
           "courtauctiongokr__auction_appraisal_report": "courtauctiongokr__appraisal_report",

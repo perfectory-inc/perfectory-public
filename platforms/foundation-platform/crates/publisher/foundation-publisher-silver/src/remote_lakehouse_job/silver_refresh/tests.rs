@@ -527,7 +527,7 @@ fn a_contract_that_would_misload_its_lane_is_refused() -> anyhow::Result<()> {
 }
 
 /// Every lane compares its release with the table and appends only what changed: no lane appends or
-/// overwrites a release whole, and no reason excuses one. `silver.land_forest_ledger` rewrote 39.9M
+/// overwrites a release whole, and no reason excuses one. `silver.land_forest_register` rewrote 39.9M
 /// rows a week for about 5K changes, and the prices appended a whole national file
 /// of about 202M rows each month until 2026-12.
 #[test]
@@ -873,10 +873,9 @@ fn the_unit_export_reads_exactly_the_release_the_ledger_picked() -> anyhow::Resu
     Ok(())
 }
 
-/// The floors are one run of the floor and title ZIPs the ledger
-/// picked, exported without the host's ledger read or history witness and compared like the units.
+/// The floors are one run of the one ZIP the ledger picked, compared like the units.
 #[test]
-fn the_floor_export_reads_the_floor_and_title_the_ledger_picked() -> anyhow::Result<()> {
+fn the_floor_export_reads_the_zip_the_ledger_picked() -> anyhow::Result<()> {
     const FLOOR: &str = "hubgokr__building_register_floor_overview";
     let contract = Lane::named("building-register-floor").contract()?;
     assert_eq!(contract.kind, ExportKind::Floor);
@@ -884,11 +883,8 @@ fn the_floor_export_reads_the_floor_and_title_the_ledger_picked() -> anyhow::Res
     assert_eq!(contract.table, "silver.building_register_floor");
     assert!(!contract.compare_content.is_empty());
     let release = release::select(
-        &roles(&[("floor", FLOOR), ("title", TITLE)]),
-        &[
-            object(FLOOR, "20990720", None)?,
-            object(TITLE, "20990720", None)?,
-        ],
+        &roles(&[("floor", FLOOR)]),
+        &[object(FLOOR, "20990720", None)?],
     )?;
     let work = Path::new("/data/work");
     let env = env_map(execute::export_environment(
@@ -898,18 +894,11 @@ fn the_floor_export_reads_the_floor_and_title_the_ledger_picked() -> anyhow::Res
         |name: &str| format!("FOUNDATION_PLATFORM_BUILDING_REGISTER_FLOOR_SILVER_HANDOFF_{name}");
     assert_eq!(env[&key("SOURCE_SLUG")], FLOOR);
     assert_eq!(env[&key("SOURCE_OBJECT")], "OPN20990720SYNTHETIC.zip");
-    assert_eq!(env[&key("TITLE_SOURCE_SLUG")], TITLE);
-    assert_eq!(env[&key("TITLE_SOURCE_OBJECT")], "OPN20990720SYNTHETIC.zip");
     assert_eq!(env[&key("SOURCE_SNAPSHOT_ID")], "id-4");
     assert_eq!(env[&key("VALID_FROM_UTC")], "2099-07-01T00:00:00Z");
     assert_eq!(env[&key("OUTPUT_FORMAT")], "parquet");
     assert_eq!(env[&key("CHUNK_ROWS")], "250000");
     assert_eq!(Path::new(&env[&key("BRONZE_ROOT")]), work);
-    assert!(
-        env.keys()
-            .all(|name| !name.contains("VERIFY_BRONZE_LEDGER")),
-        "the ledger already chose the objects"
-    );
     Ok(())
 }
 

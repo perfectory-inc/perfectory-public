@@ -2,15 +2,13 @@
 //!
 //! 1. [`plan_in`] reads the Bronze objects of the export's inputs from
 //!    the ledger (it listed R2) and takes the newest landed object of each: the
-//!    profile workbook, the ILIS complex list and notice list, the ILIS detail of each complex the
-//!    list lacks (the newest per complex), and the V-World district boundary whose `.dbf` is the
-//!    district authority. When the table's commits record every one of them
+//!    profile workbook, the ILIS complex list, and the ILIS detail of each complex the list lacks
+//!    (the newest per complex). When the table's commits record every one of them
 //!    (`load_ingested_batch_objects`), under its key or a key it had before the Bronze epoch, nothing
 //!    is owed and nothing is fetched. Otherwise it fetches them into the run's directory under their
-//!    own keys (the lakehouse reader key), the layout the two builders read
+//!    own keys (the lakehouse reader key), the layout the export reads
 //!    (`bronze/source=<slug>/…`), and writes `plan.json`.
-//! 2. `build-industrial-complex-address-resolution` and `export-industrial-complex-bronze-raw-jsonl`
-//!    build the export from that directory, unchanged.
+//! 2. `export-industrial-complex-bronze-raw-jsonl` builds the export from that directory, unchanged.
 //! 3. [`load_from`] stages the export in `DuckDB`
 //!    (`foundation_publisher_silver::industrial_complex_silver_stage`) and appends the complexes that
 //!    are new or changed, in one commit that records every input object the table did not record
@@ -20,8 +18,8 @@
 //!    every commit. A run that re-derives under a new code version owes every input not recorded
 //!    under that version (`LedgerObject::is_owed`), so new code re-derives the same inputs.
 //!
-//! The whole input is one workbook of 1,442 complexes and four answers of a few megabytes and one
-//! 98 MB boundary archive: one pass, no regional split (the declared exception: kilobytes of rows).
+//! The whole input is one workbook of 1,442 complexes and a few answers of a few megabytes: one pass, no
+//! regional split (the declared exception: kilobytes of rows).
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -55,15 +53,15 @@ const PLAN_SCHEMA: &str = "foundation-platform.industrial_complex_silver_inputs.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct Input {
     pub(crate) source_slug: &'static str,
-    /// The object's file extension (`zip`, `json`): the builders look objects up by it.
+    /// The object's file extension (`zip`, `json`): the export looks objects up by it.
     pub(crate) extension: &'static str,
     /// Whether the source holds one object per complex (`complex=<code>` in its key), the newest of
     /// each taken, rather than one newest object.
     pub(crate) per_complex: bool,
 }
 
-/// What the export is built from (`build-industrial-complex-address-resolution` reads them all).
-pub(crate) const INPUTS: [Input; 5] = [
+/// What the export is built from.
+pub(crate) const INPUTS: [Input; 3] = [
     Input {
         source_slug: "vworldkr__industrial_complex_profile",
         extension: "zip",
@@ -75,19 +73,9 @@ pub(crate) const INPUTS: [Input; 5] = [
         per_complex: false,
     },
     Input {
-        source_slug: "industrylandorkr__industrial_complex_notice",
-        extension: "json",
-        per_complex: false,
-    },
-    Input {
         source_slug: "industrylandorkr__industrial_complex_detail",
         extension: "json",
         per_complex: true,
-    },
-    Input {
-        source_slug: "vworldkr__boundary_sigungu",
-        extension: "zip",
-        per_complex: false,
     },
 ];
 
@@ -139,7 +127,7 @@ pub(crate) fn newest<'a>(
     Ok(chosen.into_values().collect())
 }
 
-/// Where a key lands in the run's directory: under its own key, the layout the builders read.
+/// Where a key lands in the run's directory: under its own key, the layout the export reads.
 fn mirror_path(root: &Path, key: &str) -> anyhow::Result<PathBuf> {
     ensure!(
         key.starts_with("bronze/source=")
@@ -213,18 +201,12 @@ async fn plan_in(work: &Path) -> anyhow::Result<()> {
         }
         objects.push(json!({"source_slug": slug, "object_key": key}));
     }
-    let boundary = chosen
-        .iter()
-        .find(|(slug, _)| *slug == "vworldkr__boundary_sigungu")
-        .map(|(_, object)| object.key.clone())
-        .context("no district boundary was chosen")?;
     let plan = json!({
         "schema_version": PLAN_SCHEMA,
         "table": TABLE,
         "owed": owed,
         "unrecorded": unrecorded,
         "bronze_root": "bronze-root",
-        "sigungu_authority": format!("bronze-root/{boundary}"),
         "objects": objects,
     });
     write_json_file(&work.join("plan.json"), &plan)?;
@@ -255,11 +237,10 @@ pub(crate) fn planned_keys(plan: &Value) -> anyhow::Result<Vec<String>> {
     Ok(keys.into_iter().collect())
 }
 
-/// The AWS lane's one command: the host script's four steps in one process over one
-/// run directory, then the outcome line (`unchanged` when every input is recorded or no complex changed).
+/// The AWS lane's one command: the steps in one process over one run directory, then the outcome line (`unchanged` when every input is recorded or no complex changed).
 ///
 /// # Errors
-/// As the four steps.
+/// As the steps.
 pub(crate) async fn run_lane() -> anyhow::Result<()> {
     let work = PathBuf::from(settings::required(LANE_OUTPUT_ENV)?).join("run");
     match std::fs::remove_dir_all(&work) {
@@ -278,21 +259,9 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
         foundation_publisher_core::pipes::outcome("unchanged", Some(&summary));
         return Ok(());
     }
-    let authority = plan["sigungu_authority"]
-        .as_str()
-        .context("the plan names no sigungu authority")?;
-    let bronze = work.join("bronze-root");
-    let resolution = work.join("address-resolution.jsonl");
     let export = work.join("export.jsonl");
-    crate::industrial_complex_address_resolution_build::run_in(
-        &bronze,
-        &work.join(authority),
-        &resolution,
-        &work.join("address-resolution-summary.json"),
-    )?;
     crate::industrial_complex_bronze_raw_jsonl_export::run_in(
-        &bronze,
-        &resolution,
+        &work.join("bronze-root"),
         &export,
         &work.join("export-summary.json"),
     )?;

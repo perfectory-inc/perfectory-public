@@ -79,7 +79,11 @@ pub fn changed_for_test(
     stage: &dyn KindVersionsStage,
     connection: &Connection,
 ) -> anyhow::Result<u64> {
-    targets_from_spools(stage, connection, &test_spool_dir()?, &every_spool(stage))
+    let dir = test_spool_dir()?;
+    place_door::leave_moved_places(connection, &dir, true)?;
+    let mut compared = every_spool(stage);
+    compared.push(place_door::OTHER_NUMBERS.to_owned());
+    targets_from_spools(stage, connection, &dir, &compared)
 }
 
 /// Reads two states of the connection's local tables as a partial run does, and loads the new one.

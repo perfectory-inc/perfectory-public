@@ -35,6 +35,7 @@ import time
 from dagster import AssetCheckKey, AssetKey, DagsterRunStatus, RunRequest, RunsFilter, SkipReason, sensor
 
 from foundation_dagster import alerts
+from foundation_dagster import code_change
 from foundation_dagster import collect_lane
 from foundation_dagster import instigators
 from foundation_dagster import january_preview
@@ -175,8 +176,10 @@ def sensors(loads, assets, platform, job_list, declaration, steps, parted):
     def above(job_id):
         return set(collect_lane.producers(job_id, platform, job_list, declaration))
 
-    versions = {each.node_def.name: set(each.code_versions_by_key.values()) for each in assets
-                if getattr(each, "node_def", None) and each.node_def.name in loads}
+    lanes = collect_lane.lanes_here(platform)
+    versions = {name: {now for now, _ in code_change.together(
+                    lanes[name], [(version, None) for version in each.code_versions_by_key.values()])}
+                for each in assets if getattr(each, "node_def", None) and (name := each.node_def.name) in loads}
     versions |= {job_id: {collect_lane.files_version(tile_lane.PARTITION_SHAPE)} for job_id in steps if job_id not in loads}
     approvals = approved(platform, versions)
     if not approvals:
@@ -190,7 +193,6 @@ def sensors(loads, assets, platform, job_list, declaration, steps, parted):
         if job_id in approvals:  # changed code: every stage, from the first
             approvals[first[job_id]] = approvals.pop(job_id)
     plan = keys(approvals, upstream, set(jobs))
-    lanes = collect_lane.lanes_here(platform)
     whole = collect_lane.in_one_run(platform, lanes, job_list)
     partitions |= {job_id: sido_partitions.codes(platform) for job_id in plan if job_id in loads
                    and job_id not in whole and collect_lane.cut_into_sido(job_id, lanes[job_id], job_list)}

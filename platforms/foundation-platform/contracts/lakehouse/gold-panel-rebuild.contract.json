@@ -16,7 +16,13 @@
       "columns": {
         "meaning": "What the source calls a column; an entry of a `columns` mapping says it, for readers and the catalog.",
         "unit": "The unit of a column's numbers, for readers; elsewhere a `unit` says how a table is loaded or cut, and is hashed.",
-        "codes": "Where the names of a column's codes are: another column, a list of the source's, or the codes with their names."
+        "codes": "Where the names of a column's codes are: another column, a list of the source's, or the codes with their names.",
+        "range": "What a column can mean: the table keeps a value out of it as written, so it moves the lanes that are given the column, by its own place in the folder (code_versions._ranges), and not the one that writes the table.",
+        "step": "The file of the step that sets a column beside another table: a lane that is given the column names the file itself, and the one that writes the table runs none of it."
+      },
+      "properties": {
+        "title": "What a field of a document is called; an entry of a `properties` mapping (a section's `value`) says it, for the schema's readers.",
+        "x-unit": "The unit of a field's numbers, for the schema's readers."
       },
       "fields": {
         "vworld-parcel-source-objects.json": {

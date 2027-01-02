@@ -13,13 +13,18 @@
         "gold-place-id-registry-to-serving-edition",
         "parcel-place-files-to-serving-edition",
         "search-name-index-to-serving-edition",
+        "deal-year-files-to-serving-edition",
         "nearby-facility-file-to-serving-edition",
         "factory-point-file-to-serving-edition",
         "industrial-complex-edge-documents-to-serving-edition",
         "parcel-tiles-to-serving-edition",
         "admin-tiles-to-serving-edition",
         "complex-tiles-to-serving-edition",
-        "zoning-overlay-tiles-to-serving-edition"
+        "zoning-overlay-tiles-to-serving-edition",
+        "parcel-document-to-serving-edition",
+        "parcel-daily-document-to-serving-edition",
+        "parcel-units-to-serving-edition",
+        "parcel-unit-prices-to-serving-edition"
       ],
       "expected_outcome": {
         "changes_within_hours": null,
@@ -72,6 +77,16 @@
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/search_name_index_sync/tables.rs"
       ],
       "description": "지역의 이름과 옮겨 간 코드, 산업단지의 경계와 단지가 걸친 법정동, 도로의 건물번호를 그 판의 파일로 낸다."
+    },
+    {
+      "from": "deal-year-files",
+      "to": "serving-edition",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/deals_sync/edition.rs"
+      ],
+      "description": "토지, 상업·업무, 공장·창고의 거래를 지금 쓰는 법정동 코드로, 산업단지마다, 지도 칸마다, 지역마다의 값으로 그 판의 파일로 낸다."
     },
     {
       "from": "nearby-facility-file",
@@ -142,6 +157,46 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-tiles/src/lakehouse_tile_bake_assets.rs"
       ],
       "description": "규제 구역 지도의 칸과 그 조각의 목록을 그 판의 파일로 낸다."
+    },
+    {
+      "from": "parcel-document",
+      "to": "serving-edition",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/technical/foundation-serving-files/src/customer.rs"
+      ],
+      "description": "갈래마다 지은 줄 백 개를 손님의 길로 묻고, 받은 답이 그 줄과 같은지 견준다."
+    },
+    {
+      "from": "parcel-daily-document",
+      "to": "serving-edition",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/technical/foundation-serving-files/src/customer.rs"
+      ],
+      "description": "갈래마다 지은 줄 백 개를 손님의 길로 묻고, 받은 답이 그 줄과 같은지 견준다."
+    },
+    {
+      "from": "parcel-units",
+      "to": "serving-edition",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/technical/foundation-serving-files/src/customer.rs"
+      ],
+      "description": "갈래마다 지은 줄 백 개를 손님의 길로 묻고, 받은 답이 그 줄과 같은지 견준다."
+    },
+    {
+      "from": "parcel-unit-prices",
+      "to": "serving-edition",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/technical/foundation-serving-files/src/customer.rs"
+      ],
+      "description": "갈래마다 지은 줄 백 개를 손님의 길로 묻고, 받은 답이 그 줄과 같은지 견준다."
     }
   ]
 }

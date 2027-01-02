@@ -9,9 +9,7 @@ monthly AS (
     mgm_bldrgst_pk AS register_pk,
     valid_from_utc AS month,
     pnu,
-    stated_floor_area(
-      floor_area_m2, building_area_m2, coalesce(ground_floor_count, 0) + coalesce(basement_floor_count, 0)
-    ) AS floor_area_m2,
+    nullif(floor_area_m2, 0) AS floor_area_m2,
     nullif(trim(purpose_name_raw), '') AS purpose_name,
     nullif(trim(structure_name_raw), '') AS structure_name,
     nullif(ground_floor_count, 0) AS stories,

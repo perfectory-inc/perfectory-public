@@ -7,7 +7,8 @@
 //!
 //! A field the sources say two things of, or give a text that is no number or date, stays empty, and the row names it in
 //! its column `disagrees` or `unread`. The names are counted here ([`SectionRows::empty`]) and written nowhere: a customer
-//! reads "not known" either way. A value all of whose fields are empty is no value: its row is dropped here, so no SQL
+//! reads "not known" either way. So are those of the columns the SQL is given empty, their values out of range
+//! ([`crate::dataset_columns`]). A value all of whose fields are empty is no value: its row is dropped here, so no SQL
 //! has to remember that either.
 
 use std::{collections::BTreeMap, path::Path};
@@ -20,9 +21,10 @@ use serde_json::{json, Value};
 
 use super::{parsed, DatasetStage, Definition};
 use crate::{
+    dataset_columns::ODD,
     duckdb_parquet_stage::{each_json_row, open_engine},
     kind_versions_parts::build_in_parts,
-    kind_versions_stage::{fill, sql_dir, KindVersionsStage},
+    kind_versions_stage::{fill, sql_dir, KindVersionsStage, RowSet},
 };
 
 /// The column of the value: the JSON text a document's file holds for the place.
@@ -112,14 +114,24 @@ fn end_orders(node: &mut Value) {
     }
 }
 
-/// The file of a document a section goes to: what a day changes lies apart from what seldom does.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+/// The files a section goes to: what a day changes lies apart from what seldom does, and what a land may have thousands of
+/// from both.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd)]
 #[serde(rename_all = "snake_case")]
 pub enum DocumentFile {
-    /// What a month or a year changes.
+    /// The land's document: what a month or a year changes.
     Slow,
-    /// What a day changes.
+    /// The land's document of what a day changes.
     Daily,
+    /// The land's units.
+    Unit,
+    /// The prices of the units, by building.
+    UnitPrice,
+}
+
+impl DocumentFile {
+    /// Every one.
+    pub const ALL: [Self; 4] = [Self::Slow, Self::Daily, Self::Unit, Self::UnitPrice];
 }
 
 /// What a folder says of its section beside the SQL.
@@ -135,8 +147,8 @@ pub struct Section {
     pub other_sources: BTreeMap<String, String>,
     /// Whether the source has a row of every lot.
     pub every_parcel: bool,
-    /// The JSON Schema of the value.
-    value: Value,
+    /// The JSON Schema of the value. Every field its objects name is there, one without a value null.
+    pub value: Value,
     schema: jsonschema::Validator,
 }
 
@@ -176,13 +188,45 @@ fn sources_of(
 }
 
 /// What a 시도 of a section came to.
-#[derive(Debug, Eq, PartialEq)]
+#[derive(Debug, Default, Eq, PartialEq)]
 pub struct SectionRows {
     /// How many rows its file has.
     pub rows: u64,
     /// How many places leave each field empty, by why: `disagrees` when the sources say two things of it, `unread` when
-    /// they say what is no number or date.
+    /// they say what is no number or date. Of `odd`, a value out of its range, it is the column of an input,
+    /// `<input>.<column>`.
     pub empty: BTreeMap<&'static str, BTreeMap<String, u64>>,
+}
+
+/// Writes to `file` what [`DatasetStage::section_rows`] does of a 시도 none of whose places changed: no row.
+///
+/// # Errors
+/// `DuckDB` cannot write it.
+pub fn no_rows(connection: &Connection, file: &Path) -> anyhow::Result<()> {
+    Ok(connection.execute_batch(&format!(
+        "COPY (SELECT NULL::VARCHAR AS key, NULL::VARCHAR AS value, NULL::BOOLEAN AS other_source WHERE false) \
+         TO '{}' (FORMAT parquet);",
+        sql_dir(file)?
+    ))?)
+}
+
+/// `schema` with every field of its objects required and, when `alone`, no other let in. The SQL gives an object whole, so
+/// a field that is missing or unsaid is a mistake of the folder's SQL or of its `value`.
+fn whole(schema: &Value, alone: bool) -> Value {
+    let mut said = schema.clone();
+    if let Some(fields) = schema["properties"].as_object() {
+        said["required"] = fields.keys().cloned().collect();
+        for (name, field) in fields {
+            said["properties"][name] = whole(field, alone);
+        }
+        if alone {
+            said["additionalProperties"] = false.into();
+        }
+    }
+    if let Some(items) = schema.get("items") {
+        said["items"] = whole(items, alone);
+    }
+    said
 }
 
 /// Whether the value `schema` tells of has the field `name`.
@@ -215,7 +259,7 @@ impl Section {
             );
         }
         let (sources, other_sources) = sources_of(definition).with_context(|| title.clone())?;
-        let schema = jsonschema::validator_for(value)
+        let schema = jsonschema::validator_for(&whole(value, true))
             .map_err(|error| anyhow::anyhow!("{title}: its value is no JSON Schema: {error}"))?;
         Ok(Self {
             title,
@@ -223,7 +267,7 @@ impl Section {
             sources,
             other_sources,
             every_parcel: definition.every_parcel,
-            value: value.clone(),
+            value: whole(value, false),
             schema,
         })
     }
@@ -307,6 +351,29 @@ impl DatasetStage {
         &self.section
     }
 
+    /// How many places have each column of an input empty, its value out of range: of all, or of the `targets`.
+    fn odd(&self, connection: &Connection, all: bool) -> anyhow::Result<BTreeMap<String, u64>> {
+        let of = if all {
+            ""
+        } else {
+            "SEMI JOIN targets USING (place_id)"
+        };
+        let mut found = BTreeMap::new();
+        let told = |set: &&RowSet| set.columns.iter().any(|(_, column)| *column == ODD);
+        for input in self.reads.iter().filter(told) {
+            let input = input.name;
+            let mut statement = connection.prepare(&format!(
+                "SELECT '{input}.' || field, count(DISTINCT place_id)::UBIGINT \
+                 FROM (SELECT place_id, unnest({ODD}) AS field FROM {input} {of}) GROUP BY field"
+            ))?;
+            let fields = statement
+                .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+                .collect::<Result<BTreeMap<String, u64>, _>>()?;
+            found.extend(fields);
+        }
+        Ok(found)
+    }
+
     /// Builds the section of the places born in `sido`, as `load_region` left them, and writes its rows to the Parquet
     /// file `file`: `key` (the 동 the place was born in, the place, then its `member`), in whose order they lie, `value`
     /// and `other_source`.
@@ -337,10 +404,11 @@ impl DatasetStage {
             twice == 0,
             "{title}: 시도 {sido} has {twice} values more than places"
         );
-        let empty = EMPTY_FOR
+        let mut empty = EMPTY_FOR
             .into_iter()
             .map(|why| Ok((why, section.empty_for(connection, why)?)))
-            .collect::<anyhow::Result<_>>()?;
+            .collect::<anyhow::Result<BTreeMap<_, _>>>()?;
+        empty.insert(ODD, self.odd(connection, whole)?);
         connection.execute_batch(&format!("DELETE FROM built WHERE {NOTHING};"))?;
         section.hold(connection)?;
         for check in self.result_checks() {

@@ -1,6 +1,6 @@
 # 땅에 놓이는 호실. 땅 하나의 호실이 모두 한 문서에 담기고, 저마다 어느 건물의 것인지 말한다.
 title: 호실
-file: slow
+file: unit
 contracts:
   building_unit_handoff: contracts/lakehouse/building-unit-handoff.json
 steps:
@@ -17,9 +17,7 @@ steps:
           - mgm_bldrgst_pk
           - building_mgm_bldrgst_pk
           - dong_name_raw
-          - unit_label_ko
           - unit_name_raw
-          - unit_number
           - floor_kind
           - floor_number
           - floor_index
@@ -31,14 +29,22 @@ steps:
           - normalization_application_id
       areas:
         table: silver.building_register_unit_area
-        columns: [mgm_bldrgst_pk, area_row_id, area_kind, area_m2, usage_name_raw, structure_name_raw]
+        columns:
+          - mgm_bldrgst_pk
+          - area_row_id
+          - area_kind
+          - area_m2
+          - usage_name_raw
+          - structure_name_raw
+          - floor_kind
+          - floor_number
+          - floor_index
     sql: units.sql
     columns:
       - unit_pk
       - register_pk
       - dong_name
       - ho_name
-      - unit_number
       - floor_kind
       - floor_number
       - floor_index
@@ -50,6 +56,7 @@ functions:
   catalog_id: datasets/functions/catalog_id.sql
   checked_register: datasets/functions/checked_register.sql
   evidenced_building: datasets/functions/evidenced_building.sql
+  floor_label: datasets/functions/floor_label.sql
   written_twice: datasets/functions/written_twice.sql
 value:
   type: array
@@ -62,7 +69,7 @@ value:
         description: 비었으면 대장이 어느 건물인지 말하지 않은 호실이다.
         type: [string, "null"]
       dong_name: {title: 동명칭, type: [string, "null"]}
-      ho_name: {title: 호명칭, type: [string, "null"]}
+      ho_name: {title: 호명칭, description: 대장에 적힌 그대로., type: [string, "null"]}
       floor_kind:
         title: 층구분
         description: 지상 above_ground, 지하 basement, 옥탑 rooftop, 각층 all_floors, 복수층의 아래와 위 multi_floor_lower·multi_floor_upper.
@@ -70,7 +77,10 @@ value:
         enum: [above_ground, basement, rooftop, all_floors, multi_floor_lower, multi_floor_upper, unknown, null]
       floor_number: {title: 층번호, type: [integer, "null"]}
       floor_index: {title: 층의 높이, description: 지하는 음수다. 층으로 세지 않는 옥탑과 각층은 비운다., type: [integer, "null"]}
-      floor_label: {title: 층, type: [string, "null"]}
+      floor_label:
+        title: 층
+        description: 전유부가 층번호를 안 적은 호실은 가장 넓은 전용 부분의 층이다.
+        type: [string, "null"]
       exclusive_area_m2: {title: 전용면적, type: [number, "null"], x-unit: ㎡}
       usage_name: {title: 가장 넓은 전용 부분의 용도, type: [string, "null"]}
       structure_name: {title: 가장 넓은 전용 부분의 구조, type: [string, "null"]}

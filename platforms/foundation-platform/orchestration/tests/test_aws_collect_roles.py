@@ -44,8 +44,9 @@ def handoff_prefixes():
             found[table] = document["handoff_prefix"] + "/"
     # The HUB family lanes' source contracts are derived in Rust (lakehouse-domain hub_lane_family.rs source_document).
     for path in sorted((PLATFORM / "contracts" / "lakehouse").glob("hub-lane-family-*.v1.json")):
-        for lane in json.loads(path.read_text(encoding="utf-8"))["lanes"]:
-            found["silver." + lane.replace("-", "_")] = "work/hubgokr__" + lane.replace("-", "_") + "/"
+        for lane, entry in json.loads(path.read_text(encoding="utf-8"))["lanes"].items():
+            snake = lane.replace("-", "_")
+            found[entry.get("table", f"silver.{snake}")] = f"work/hubgokr__{snake}/"
     return found
 
 
@@ -109,14 +110,16 @@ class ALaneRoleReachesOnlyItsOwn(unittest.TestCase):
         [content] = moves["content"]
         self.assertEqual((content["sid"], content["actions"]), ("MoveWhatItWrites", ["glue:GetTable", "glue:UpdateTable"]))
         self.assertIn("statement.value", references(content["resources"]))
-        self.assertIn("local.lane_changes_named", references(moves["for_each"]))
+        self.assertIn("each.value.changes", references(moves["for_each"]))
+        self.assertIn("local.lane_changes_named", str(body("local.lane_reads")))
         [files] = statements("data.aws_iam_policy_document.lane_files").values()
         self.assertEqual((files["sid"], files["actions"]), ("AddFilesToItsOwn", ["s3:AbortMultipartUpload", "s3:PutObject"]))
         self.assertIn("local.lane_folders", references(body("data.aws_iam_policy_document.lane_files")["for_each"]))
         # Every lane's are the declaration's word, as at the Lakekeeper catalog.
-        self.assertEqual(references(document["for_each"]), ["local.lakekeeper_lanes"])
+        self.assertEqual(references(document["for_each"]), ["local.lane_reads"])
+        self.assertIn("local.lakekeeper_lanes", str(body("local.lane_reads")))
         rights = {right for grants in collect_lane.lakekeeper_declaration()["lanes"].values() for right in grants}
-        spoken = str(document) + str(body("local.lane_changes"))
+        spoken = str(body("local.lane_reads")) + str(body("local.lane_changes"))
         self.assertEqual({right for right in rights if f".{right}, []" not in spoken}, set(), "a right no role is given")
 
     def test_both_roles_a_lane_has_take_its_own_tables_rights(self) -> None:

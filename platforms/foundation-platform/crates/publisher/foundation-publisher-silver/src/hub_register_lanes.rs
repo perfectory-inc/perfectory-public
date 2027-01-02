@@ -57,7 +57,7 @@ lanes! {
     ENERGY_GAS = SILVER_BUILDING_ENERGY_MONTHLY_GAS,
         include_str!("../../../../datasets/silver/building-energy-monthly-gas/hub-building-energy-monthly-gas-source-objects.json");
     /// 건축물 정기점검이력.
-    MAINTENANCE_REGULAR_INSPECTION = SILVER_BUILDING_MAINTENANCE_REGULAR_INSPECTION_HISTORY,
+    MAINTENANCE_REGULAR_INSPECTION = SILVER_BUILDING_REGULAR_INSPECTION,
         include_str!("../../../../datasets/silver/building-maintenance-regular-inspection-history/hub-building-maintenance-regular-inspection-history-source-objects.json");
     /// 건축인허가 부설주차장, keyed by row.
     PERMIT_ANNEX_PARKING = SILVER_BUILDING_PERMIT_ANNEX_PARKING,
@@ -84,7 +84,7 @@ lanes! {
     PERMIT_SITE_LOCATION = SILVER_BUILDING_PERMIT_SITE_LOCATION,
         include_str!("../../../../datasets/silver/building-permit-site-location/hub-building-permit-site-location-source-objects.json");
     /// 공작물관리대장, keyed by row.
-    PERMIT_STRUCTURE_LEDGER = SILVER_BUILDING_PERMIT_STRUCTURE_LEDGER,
+    PERMIT_STRUCTURE_LEDGER = SILVER_BUILDING_PERMIT_STRUCTURE_REGISTER,
         include_str!("../../../../datasets/silver/building-permit-structure-ledger/hub-building-permit-structure-ledger-source-objects.json");
     /// 건축인허가 가설건축물, keyed by row.
     PERMIT_TEMPORARY_BUILDING = SILVER_BUILDING_PERMIT_TEMPORARY_BUILDING,
@@ -92,11 +92,8 @@ lanes! {
     /// apartment-price.
     APARTMENT_PRICE = SILVER_BUILDING_REGISTER_APARTMENT_PRICE,
         include_str!("../../../../datasets/silver/building-register-apartment-price/hub-building-register-apartment-price-source-objects.json");
-    /// exclusive-unit.
-    EXCLUSIVE_UNIT = SILVER_BUILDING_REGISTER_EXCLUSIVE_UNIT,
-        include_str!("../../../../datasets/silver/building-register-exclusive-unit/hub-building-register-exclusive-unit-source-objects.json");
     /// 총괄표제부.
-    REGISTER_MASTER = SILVER_BUILDING_REGISTER_MASTER,
+    REGISTER_MASTER = SILVER_BUILDING_REGISTER_RECAP_TITLE,
         include_str!("../../../../datasets/silver/building-register-master/hub-building-register-master-source-objects.json");
     /// 부속지번, two PNUs a row.
     REGISTER_SUB_PARCEL = SILVER_BUILDING_REGISTER_SUB_PARCEL,

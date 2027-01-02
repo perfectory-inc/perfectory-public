@@ -25,18 +25,6 @@
     "reader_pins": {
       "reason": "whatever reads a snapshot older than the window pins it with an Iceberg tag of its own, made where the data it depends on is committed, released by its own rule; everything else gets the 30 days. Netflix and Iceberg's own documentation keep long-lived references the same way (tags, `max-ref-age-ms`). Expiry never removes a tagged snapshot. A tag marked `walks_main_back_to_it` also keeps every `main` snapshot from the head back to it, because its reader walks that chain; a table listed under `required_on` expires nothing until it carries the tag. The readers are the code: every read of a snapshot by id takes a lakehouse_infrastructure::SnapshotPin, which says what keeps it (the run's head, one of these tags, or nothing and what happens once it is gone), and a tag a pin names is checked against these keys while compiling (reader_tag!, SSOT program item 11).",
       "tags": {
-        "served-": {
-          "prefix": true,
-          "made_by": "crates/publisher/foundation-publisher-by-pnu/src/by_pnu_serving_pins.rs pin (every by-PNU publish, before its manifest is written)",
-          "released_by": "release_older, once a newer publish of the lane is live",
-          "reader": "by_pnu_panel_delta.py: the change set from the snapshot the served manifest reflects"
-        },
-        "baking-": {
-          "prefix": true,
-          "made_by": "by_pnu_serving_pins.rs pin_bake (every export shard, before it reads the snapshot the bake pinned)",
-          "released_by": "release_behind_live, at the lane's next publish: the generation is then served (and its snapshot holds a served- tag) or abandoned",
-          "reader": "the by-PNU exports finishing a generation at its pinned Gold snapshot"
-        },
         "foundation-gold-input-": {
           "prefix": true,
           "made_by": "gold_incremental.retain_input_snapshots, after each Gold producer commit, on every Silver input",
@@ -61,7 +49,7 @@
           "reader": "every reader, once a person takes them back to that edition (lakehouse-release before)"
         }
       },
-      "retired": [],
+      "retired": ["monthly-", "yearly-"],
       "retired_reason": "How the names begin of the tags no rule makes any more. A deployment's reconcile takes them off every table (lakehouse_catalog_reconcile.rs), and what they kept then expires by the rule above."
     }
   },

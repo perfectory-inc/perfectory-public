@@ -81,16 +81,16 @@ fn the_content_is_what_no_load_and_no_build_stamps() -> anyhow::Result<()> {
             .ok_or_else(|| anyhow::anyhow!("no contract of {table}"))
     };
     assert_eq!(
-        named("gold.parcel_register_master")?,
+        named("gold.parcel_real_transaction")?,
         [
             "pnu",
-            "register_masters_json",
-            "register_master_total",
+            "real_transaction_json",
+            "transaction_total",
             "place_id",
             "place_unit"
         ]
     );
-    let silver = named("silver.building_register_master")?;
+    let silver = named("silver.building_register_recap_title")?;
     assert!(silver.contains(&"mgmt_key") && !silver.contains(&"ingested_at_utc"));
     Ok(())
 }

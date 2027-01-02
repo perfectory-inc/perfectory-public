@@ -116,9 +116,13 @@ LAKEKEEPER_PROD = "platforms/foundation-platform/config/lakekeeper-prod.contract
 SECTION_FOLDERS = f"{DATASETS}/parcel"
 SECTION_YAML = "dataset.yaml"
 SECTION_TITLE = re.compile(r"^title: (.+)$", re.M)
-SECTION_FILE = re.compile(r"^file: (slow|daily)$", re.M)
+SECTION_FILE = re.compile(r"^file: (slow|daily|unit|unit_price)$", re.M)
 SECTION_TABLE = re.compile(r"^\s+table: ((?:silver|gold)\.\w+)$", re.M)
-SECTION_SURFACES = {"slow": "parcel-document", "daily": "parcel-daily-document"}
+SECTION_SURFACES = {"slow": "parcel-document", "daily": "parcel-daily-document", "unit": "parcel-units",
+                    "unit_price": "parcel-unit-prices"}
+# What every section reads besides its folder's tables: where the lands are and by which numbers the sources know them.
+SECTION_DOOR = ("gold-place-id-registry", "gold-place-number", "silver-legal-dong-code-current")
+SECTION_DOOR_VIA = "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_door.rs"
 SILVER_REFRESH = "run-silver-refresh"
 FAMILY_LANE = "hub-lane-family"
 
@@ -869,20 +873,47 @@ def definition_files(root):
 
 
 def section_definitions(root):
-    """The sections of the land document: each is a surface fed by the tables its folder reads, and feeds its file."""
+    """The sections of the land document: each is a surface fed by the tables its folder reads, and feeds its file. One job
+    makes them all, each an asset of its own (collect_lane.sections)."""
     assets, dependencies = [], []
     for path in sorted((root / SECTION_FOLDERS).glob(f"*/{SECTION_YAML}")):
         text, via = path.read_text(encoding="utf-8"), [path.relative_to(root).as_posix()]
         section = f"parcel-section-{kebab(path.parent.name)}"
-        tables = [kebab(table.replace(".", "-")) for table in sorted(set(SECTION_TABLE.findall(text)))]
-        # `partial`: the SQL is built and tested, the lane that writes the file is not there yet.
+        tables = {kebab(table.replace(".", "-")) for table in SECTION_TABLE.findall(text)}
         assets.append({"id": section, "type": "serving_surface", "title": f"필지 {SECTION_TITLE.search(text)[1]}",
-                       "description": "필지 문서의 갈래 하나. 폴더의 SQL 이 읽는 표의 지금 줄에서 셈한다.", "status": "partial",
+                       "description": "필지 문서의 갈래 하나. 폴더의 SQL 이 읽는 표의 지금 줄에서 셈한다.", "status": "implemented",
                        "owner": "foundation-platform", "evidence_refs": via, "surface_kind": "r2_baked_documents"})
-        dependencies += [{"from": source, "to": target, "relation": "feeds", "status": "partial", "via": via}
-                         for source, target in [*((table, section) for table in tables),
-                                                (section, SECTION_SURFACES[SECTION_FILE.search(text)[1]])]]
-    return {"definition": DEFINITION, "group": "parcel-sections", "assets": assets, "dependencies": dependencies}
+        dependencies += [{"from": source, "to": target, "relation": "feeds", "status": "implemented", "via": by}
+                         for source, target, by in [
+                             *((table, section, via) for table in sorted(tables)),
+                             *((table, section, [SECTION_DOOR_VIA]) for table in SECTION_DOOR if table not in tables),
+                             (section, SECTION_SURFACES[SECTION_FILE.search(text)[1]], via)]]
+    return {
+        "definition": DEFINITION,
+        "group": "parcel-sections",
+        "assets": assets,
+        "dependencies": dependencies,
+        "aws_jobs": [{
+            "id": "land_sections_sync",
+            "dagster_group": "gold",
+            "started_by": "inputs",
+            # Each 시도's files are put as it is made; what a run that died left unmade is still owed.
+            "commits": "as_it_goes",
+            "description": (
+                f"What the sources say of every land, the {len(assets)} sections of {SECTION_FOLDERS}: the publisher's "
+                "sync-land-sections makes each section asked for from the rows its tables hold now and puts it into the "
+                "land documents beside the others, a 시도 at a time. Of a section whose tables did not move nothing is "
+                "written; of one whose did, the lands that changed; of one whose code did, every land. A section that "
+                "cannot be made, or that far fewer lands would have, stays as it was with the day it had, and the others "
+                "go on. `changed` when any document changed."),
+            "pipeline_graph_edges": [f"{each['from']}-to-{each['to']}" for each in dependencies],
+            "expected_outcome": {
+                "changes_within_hours": None,
+                "no_change_bound_reason": "Each section changes when its own sources do, some in a day and some in a year. "
+                                          "That none is behind its tables is the asset reconciler's lag.",
+            },
+        }],
+    }
 
 
 def read_definitions(root):
@@ -895,12 +926,13 @@ def read_definitions(root):
         definition = read_json(path)
         definition.pop("$schema", None)
         definitions[group] = definition
-    for group, definition in family_definitions(root / FAMILY_CONTRACTS).items():
+    definitions["parcel-sections"] = section_definitions(root)
+    read = {edge["from"] for definition in definitions.values() for edge in definition.get("dependencies", ())}
+    for group, definition in family_definitions(root / FAMILY_CONTRACTS, read).items():
         if group in definitions:
             raise DefinitionError(f"{group}{SUFFIX}: a HUB family lane's definition is derived from its family "
                                   "file entry; remove the file")
         definitions[group] = definition
-    definitions["parcel-sections"] = section_definitions(root)
     return platform, with_table_names(definitions, table_ids(root))
 
 
@@ -932,8 +964,9 @@ def crosswalk_reads(target, status):
                        "it.",
     }]
 
-def family_definitions(contracts):
-    """group -> the definitions the HUB family files make.
+def family_definitions(contracts, read=frozenset()):
+    """group -> the definitions the HUB family files make; `read` are the nodes some other definition reads: a lane's
+    table is only a contract while nothing does.
 
     Each lane is a group of its own: its Silver table (asset) and the edge from the building HUB source
     (dependency). The family is one more group, `silver-refresh-hub-lane-family`: the one Silver
@@ -951,19 +984,21 @@ def family_definitions(contracts):
         files.append(f"{FAMILY_CONTRACTS}/{path.name}")
         for lane, entry in sorted(family["lanes"].items()):
             snake = lane.replace("-", "_")
-            edges.append(f"source-building-hub-bulk-to-silver-{lane}")
-            edges.append(f"silver-legal-dong-code-change-to-silver-{lane}")
-            edges.extend(f"{crosswalk_input}-to-silver-{lane}" for crosswalk_input in CROSSWALK_INPUTS)
+            node = kebab(entry.get("table", f"silver.{snake}").replace(".", "-"))
+            edges.append(f"source-building-hub-bulk-to-{node}")
+            edges.append(f"silver-legal-dong-code-change-to-{node}")
+            edges.extend(f"{crosswalk_input}-to-{node}" for crosswalk_input in CROSSWALK_INPUTS)
             estimates.append(entry["first_run"]["estimate_seconds"])
-            definitions[f"silver-{lane}"] = {
+            table, carried = (("implemented", "implemented") if node in read else ("contract_only", "partial"))
+            definitions[node] = {
                 "definition": DEFINITION,
-                "group": f"silver-{lane}",
+                "group": node,
                 "assets": [{
-                    "id": f"silver-{lane}",
+                    "id": node,
                     "type": "silver_table",
                     "title": entry["title"],
                     "description": entry["description"],
-                    "status": "contract_only",
+                    "status": table,
                     "owner": "foundation-platform",
                     "evidence_refs": [f"{FAMILY_CONTRACTS}/{path.name}", family["decision"]],
                     # B2 of the Basin move: the family's tables and its run on AWS.
@@ -971,9 +1006,9 @@ def family_definitions(contracts):
                 }],
                 "dependencies": [{
                     "from": "source-building-hub-bulk",
-                    "to": f"silver-{lane}",
+                    "to": node,
                     "relation": "feeds",
-                    "status": "partial",
+                    "status": carried,
                     "via": [
                         f"export-{lane}-silver-handoff",
                         "run-silver-refresh",
@@ -987,15 +1022,14 @@ def family_definitions(contracts):
                     # A read only its code named until W109f: the export composes each PNU through
                     # the 시군구 crosswalk of the code change table (sigungu_crosswalk.rs).
                     "from": "silver-legal-dong-code-change",
-                    "to": f"silver-{lane}",
+                    "to": node,
                     "relation": "feeds",
-                    # As the lane's source edge: its table is a contract until the family run lands it.
-                    "status": "partial",
+                    "status": carried,
                     "via": ["platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/sigungu_crosswalk.rs"],
                     "description": ("The export composes each PNU through the 시군구 crosswalk of "
                                     "silver.legal_dong_code_change, proven against its history since the "
                                     "build."),
-                }, *crosswalk_reads(f"silver-{lane}", "partial")],
+                }, *crosswalk_reads(node, carried)],
             }
     if not edges:
         return definitions

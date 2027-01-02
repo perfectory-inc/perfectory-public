@@ -3,9 +3,9 @@
 --   10  "산 12-3번에서 등록전환"        registration_conversion_from: the 임야대장 lot it came from
 --   11  "12-3번으로 등록전환되어 말소"    registration_conversion_to: the 토지대장 lot it became
 --   43  "(산 )12-3에서 지번변경"         jibun_change_from: the number it had
--- The other parcel is in the same 법정동: its PNU is the row's 법정동 code, the ledger digit (2 for
--- 산, else 1) and the 본번·부번 padded to four digits. A sentence of another form, or a 본번 of 0
--- or a number past four digits, is `unparsed`: kept with its sentence, counted per reason code, never
+-- The other parcel is in the same 법정동: its PNU is the row's 법정동 code and the lot
+-- (datasets/functions/lot_of.sql, lot_pnu.sql). A sentence of another form, or of a lot no parcel can have,
+-- is `unparsed`: kept with its sentence, counted per reason code, never
 -- guessed. Split and merge sentences are not read (their links are shelved).
 -- Parameters, each named in braces where it is used: history (the history at its pin, in its
 -- contract's columns), history_removal and removal (the history's and this table's removal
@@ -37,36 +37,26 @@ SELECT pnu, transfer_history_seq, reason_code, reason, moved_at,
          WHEN '11' THEN 'registration_conversion_to'
          ELSE 'jibun_change_from'
        END AS relation_kind,
-       CASE reason_code
-         WHEN '10' THEN regexp_extract(trim(reason), '^(산) ?([0-9]{1,4})(-([0-9]{1,4}))?번에서 등록전환$',
-                                       ['mountain', 'main', 'dash', 'sub'])
-         WHEN '11' THEN regexp_extract(trim(reason), '^()([0-9]{1,4})(-([0-9]{1,4}))?번으로 등록전환되어 말소$',
-                                       ['mountain', 'main', 'dash', 'sub'])
-         ELSE regexp_extract(trim(reason), '^(산)? ?([0-9]{1,4})(-([0-9]{1,4}))?에서 지번변경$',
-                             ['mountain', 'main', 'dash', 'sub'])
-       END AS form
+       -- 등록전환 takes a 임야대장 lot (산) to the 토지대장.
+       lot_of(CASE reason_code
+         WHEN '10' THEN regexp_extract(trim(reason), '^(산.+)번에서 등록전환$', 1)
+         WHEN '11' THEN regexp_extract(trim(reason), '^([^산].*)번으로 등록전환되어 말소$', 1)
+         ELSE regexp_extract(trim(reason), '^(.+)에서 지번변경$', 1)
+       END) AS lot
 FROM ({history_current})
 WHERE reason_code IN ('10', '11', '43');
 
 CREATE OR REPLACE TEMP TABLE relation_lines AS
-WITH numbered AS (
-  SELECT *, TRY_CAST(nullif(form.main, '') AS INTEGER) AS main_number,
-         coalesce(TRY_CAST(nullif(form.sub, '') AS INTEGER), 0) AS sub_number,
-         form.mountain = '산' AS mountain
-  FROM relation_read
-), judged AS (
-  SELECT *, coalesce(main_number BETWEEN 1 AND 9999, false) AS parsed FROM numbered
+WITH judged AS (
+  SELECT *, lot_pnu(left(pnu, 10), lot) AS related_pnu FROM relation_read
 )
 SELECT pnu, transfer_history_seq, reason_code, relation_kind,
-       CASE WHEN parsed THEN
-         (CASE WHEN mountain THEN '산' ELSE '' END) || main_number::VARCHAR
-         || (CASE WHEN sub_number > 0 THEN '-' || sub_number::VARCHAR ELSE '' END)
+       CASE WHEN related_pnu IS NOT NULL THEN
+         (CASE WHEN lot.mountain THEN '산' ELSE '' END) || lot.main::VARCHAR
+         || (CASE WHEN lot.sub > 0 THEN '-' || lot.sub::VARCHAR ELSE '' END)
        END AS related_jibun,
-       CASE WHEN parsed THEN
-         left(pnu, 10) || (CASE WHEN mountain THEN '2' ELSE '1' END)
-         || lpad(main_number::VARCHAR, 4, '0') || lpad(sub_number::VARCHAR, 4, '0')
-       END AS related_pnu,
-       CASE WHEN parsed THEN 'parsed' ELSE 'unparsed' END AS parse_status,
+       related_pnu,
+       CASE WHEN related_pnu IS NOT NULL THEN 'parsed' ELSE 'unparsed' END AS parse_status,
        reason, moved_at,
        '{build}' AS source_record_id,
        CAST(NULL AS BIGINT) AS source_line_number,

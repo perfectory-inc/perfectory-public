@@ -22,15 +22,17 @@ use serde_json::Value;
 
 use self::section::wholly_ordered;
 pub(crate) use self::section::ROWS_A_GROUP;
-pub use self::section::{DocumentFile, Section, SectionRows};
+pub use self::section::{no_rows, DocumentFile, Section, SectionRows};
 use crate::{
+    dataset_columns::{Column, Held, Tables, ODD},
+    dataset_folders::tables,
     duckdb_parquet_stage::{open_engine, with_contract_columns},
     input_source::Source,
     kind_versions_stage::{
         current_rows_query, elapsed, fill, input_places_check, is_plain, KindVersionsStage,
         ResultCheck, RowSet, BASE_SUFFIX, PLACES_SOURCE,
     },
-    place_door::{CODES_SOURCE, DOOR, DOOR_NAMES, NUMBERS_SOURCE},
+    place_door::{self, CODES_SOURCE, DOOR, DOOR_NAMES, NUMBERS_SOURCE},
     row_fold::changed_keys_sql,
 };
 
@@ -67,6 +69,9 @@ pub(crate) struct Definition {
     pub(crate) key: Vec<String>,
     /// How the table is built.
     pub(crate) split: Option<Split>,
+    /// What its columns can mean, by name ([`crate::dataset_columns`]).
+    #[serde(default)]
+    pub(crate) columns: BTreeMap<String, Column>,
     /// Each input by the name the SQL reads it under.
     #[serde(default)]
     pub(crate) reads: BTreeMap<String, Read>,
@@ -122,14 +127,19 @@ impl Definition {
         let section = read.value.is_some();
         ensure!(
             section == read.table.is_empty()
-                && section == read.split.is_none()
+                && section == (read.split.is_none() && read.columns.is_empty())
                 && section == read.title.is_some()
                 && section == read.file.is_some()
                 && (section
                     || (read.other_sources.is_empty()
                         && !read.every_parcel
                         && read.reads.values().all(|read| read.source.is_none()))),
-            "a folder writes a table, by its split, or gives a section of a document by its title, file and value"
+            "a folder writes a table, by its split, says what a table's columns mean, or gives a section of a document by \
+             its title, file and value"
+        );
+        ensure!(
+            section || read.split.is_some() || read.every_read().next().is_none(),
+            "a folder that only says what its table's columns mean reads nothing"
         );
         ensure!(
             read.reads.values().all(|read| !read.every_version),
@@ -148,14 +158,14 @@ impl Definition {
             columns: BTreeMap<String, BTreeSet<String>>,
         }
         let Words { columns } = serde_json::from_str(words).context(PERSON_NAME_WORDS)?;
-        let of_steps = self.steps.values().flat_map(|step| step.reads.values());
         let mut named = BTreeSet::new();
-        for read in self.reads.values().chain(of_steps) {
+        for read in self.every_read() {
             let table = read.table.as_deref().unwrap_or_default();
             let Some(held) = columns.get(table) else {
                 continue;
             };
-            for column in read.columns.iter().filter(|column| held.contains(*column)) {
+            let columns = read.columns.iter().chain(&read.as_written);
+            for column in columns.filter(|column| held.contains(*column)) {
                 ensure!(
                     read.lookup.is_none(),
                     "{table}.{column} may name a person: no lookup reads it"
@@ -164,6 +174,12 @@ impl Definition {
             }
         }
         Ok(named)
+    }
+
+    /// Its inputs and its steps'.
+    pub(crate) fn every_read(&self) -> impl Iterator<Item = &Read> {
+        let of_steps = self.steps.values().flat_map(|step| step.reads.values());
+        self.reads.values().chain(of_steps)
     }
 }
 
@@ -189,8 +205,12 @@ pub(crate) struct Read {
     pub(crate) table: Option<String>,
     /// The Bronze source the lines are of, by its ledger's slug: only a table cut by object reads one.
     pub(crate) bronze: Option<String>,
+    /// Those to show: one with a range is given empty where its value is out of it.
     #[serde(default)]
     pub(crate) columns: Vec<String>,
+    /// Those read whatever their range, to ask whether two rows are of one thing.
+    #[serde(default)]
+    pub(crate) as_written: Vec<String>,
     /// The official name of the source it is of, by which a document says whose word a value is and as of which day: on one
     /// input of each source of a section, the one whose as-of day is the source's.
     pub(crate) source: Option<String>,
@@ -200,6 +220,17 @@ pub(crate) struct Read {
     /// alone: only a step's, to tell what changed from one to the next.
     #[serde(default)]
     pub(crate) every_version: bool,
+}
+
+impl Read {
+    /// Its columns to show that have a range.
+    pub(crate) fn held<'a>(&self, tables: &'a Tables) -> BTreeMap<&'static str, &'a Held> {
+        let table = self.table.as_deref().unwrap_or_default();
+        let held = tables.get(table).into_iter().flatten();
+        held.filter(|(column, _)| self.columns.iter().any(|shown| shown == *column))
+            .map(|(column, held)| (*column, held))
+            .collect()
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -243,8 +274,17 @@ struct Step {
 struct StepInput {
     name: String,
     table: &'static str,
-    columns: Vec<&'static str>,
+    given: Given,
     every_version: bool,
+}
+
+/// What an input gives the SQL of its table's row `m`.
+#[derive(Debug)]
+struct Given {
+    /// The table's columns it takes.
+    reads: Vec<&'static str>,
+    /// Each column the SQL reads, after the expression that is it.
+    columns: Vec<(String, &'static str)>,
 }
 
 /// A small table of no parcel, shaped once a read.
@@ -510,12 +550,18 @@ impl DatasetStage {
     ///
     /// # Errors
     /// Refuses a definition that is no section's, an unknown field, a table or column no contract holds, an input name SQL
-    /// cannot read or a step shares, a lookup whose key no parcel's rows hold, and a SQL file the folder lacks or that
-    /// reads what the definition does not give it ([`reads_only`]).
+    /// cannot read or a step shares, a lookup whose key no parcel's rows hold or that reads a column with a range, and a
+    /// SQL file the folder lacks or that reads what the definition does not give it ([`reads_only`]).
     pub fn of(definition: &str, files: &[(&str, &'static str)]) -> anyhow::Result<Self> {
         let definition = Definition::read(definition)?;
         let hidden = hidden_of(&definition, files)?;
         let section = Section::of(&definition)?;
+        let tables = tables()?;
+        let ranges: Vec<_> = definition
+            .every_read()
+            .flat_map(|read| read.held(tables).into_values())
+            .map(|held| format!("SELECT {}", held.out))
+            .collect();
         let Definition {
             reads,
             contracts,
@@ -541,22 +587,23 @@ impl DatasetStage {
                 !steps.contains_key(&name),
                 "{name} is both an input and a step"
             );
-            let (source, columns) = columns_of(&read)?;
+            let (source, given) = given_by(&read, &hidden, tables, None)?;
             if let Some(definition) = read.lookup {
-                lookups.push(lookup_of(name, source, columns, definition, &file)?);
+                lookups.push(lookup_of(name, source, given.reads, definition, &file)?);
             } else if source == PLACES_SOURCE.as_str() {
                 ensure!(
-                    columns.is_empty() && parcels.is_none(),
+                    given.reads.is_empty() && parcels.is_none(),
                     "{name}: the served parcels are read once, by their pnu alone"
                 );
                 parcels = Some(name);
             } else {
-                rows.push(row_set(name, source, columns, &hidden));
+                rows.push(row_set(name, source, given));
             }
         }
         let mut made = Vec::new();
         for (name, definition) in steps {
-            let (step, set) = step_of(&name, definition, &held, &file).with_context(|| name)?;
+            let (step, set) =
+                step_of(&name, definition, &hidden, tables, &held, &file).with_context(|| name)?;
             made.push(step);
             rows.push(set);
         }
@@ -574,6 +621,7 @@ impl DatasetStage {
         let hides = (!hidden.is_empty()).then_some("SELECT names_a_person('')");
         let every_sql = made.iter().map(|step| step.sql.as_str());
         let every_sql = every_sql.chain([sql]).chain(hides);
+        let every_sql = every_sql.chain(ranges.iter().map(String::as_str));
         let functions = functions_of(&functions, &literals, &given, every_sql, &file, "")?;
         let mut sql = sql.to_owned();
         for sql in made.iter_mut().map(|step| &mut step.sql).chain([&mut sql]) {
@@ -685,6 +733,42 @@ fn keys_are_held(lookups: &[Lookup], rows: &[RowSet]) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// The table of `read`, and what it gives the SQL: a column empty where it names a person, of one `hidden` names, or
+/// where its value is out of range, and then the names of the latter ([`ODD`]). `step` is the SQL file of the step that
+/// reads it.
+fn given_by(
+    read: &Read,
+    hidden: &BTreeSet<String>,
+    tables: &Tables,
+    step: Option<&str>,
+) -> anyhow::Result<(&'static str, Given)> {
+    let (table, reads) = columns_of(read)?;
+    let held = read.held(tables);
+    ensure!(
+        read.lookup.is_none() || held.is_empty(),
+        "{table}: a lookup is given its rows as they are, and no column with a range"
+    );
+    let (mut columns, mut odd) = (Vec::new(), Vec::new());
+    for column in &reads {
+        let mut given = shown(hidden, table, column, format!("m.{column}"));
+        if let Some(Held { out, step: by }) = held.get(column) {
+            ensure!(
+                by.is_none() || by.as_deref() == step,
+                "{table}.{column} is set beside another table by {by:?}: that step reads it, or it is read as written"
+            );
+            given = format!("CASE WHEN {out} THEN NULL ELSE {given} END");
+            odd.push(format!("CASE WHEN {out} THEN '{column}' END"));
+        }
+        columns.push((given, *column));
+    }
+    if !odd.is_empty() {
+        let names = odd.join(", ");
+        let names = format!("[each FOR each IN [{names}] IF each IS NOT NULL]");
+        columns.push((names, ODD));
+    }
+    Ok((table, Given { reads, columns }))
+}
+
 /// The table `read` names and the columns it reads, each held by its contract.
 pub(crate) fn columns_of(read: &Read) -> anyhow::Result<(&'static str, Vec<&'static str>)> {
     let table = read
@@ -693,9 +777,16 @@ pub(crate) fn columns_of(read: &Read) -> anyhow::Result<(&'static str, Vec<&'sta
         .filter(|_| read.bronze.is_none())
         .context("an input here is a table, not a Bronze source")?;
     let source = contract(table)?;
+    ensure!(
+        read.columns
+            .iter()
+            .all(|column| !read.as_written.contains(column)),
+        "{table}: a column is read either to show or as written"
+    );
     let columns = read
         .columns
         .iter()
+        .chain(&read.as_written)
         .map(|wanted| {
             source
                 .columns
@@ -708,10 +799,13 @@ pub(crate) fn columns_of(read: &Read) -> anyhow::Result<(&'static str, Vec<&'sta
     Ok((source.table_name.as_str(), columns))
 }
 
-/// The step `name` and the row set the dataset's SQL reads of it; `contracts` are the rows of the contract files.
+/// The step `name` and the row set the dataset's SQL reads of it. Its inputs are given as [`given_by`] says; `contracts`
+/// are the rows of the contract files.
 fn step_of(
     name: &str,
     definition: StepDefinition,
+    hidden: &BTreeSet<String>,
+    tables: &Tables,
     contracts: &BTreeMap<String, String>,
     file: &impl Fn(&str) -> anyhow::Result<&'static str>,
 ) -> anyhow::Result<(Step, RowSet)> {
@@ -723,11 +817,15 @@ fn step_of(
             read.lookup.is_none() && !read.columns.is_empty() && !contracts.contains_key(&name),
             "{name}: a step reads a table's rows, by the columns it names, under a name no contract has"
         );
-        let (table, columns) = columns_of(&read)?;
+        let (table, given) = given_by(&read, hidden, tables, Some(&definition.sql))?;
+        ensure!(
+            read.held(tables).is_empty() || definition.columns.iter().any(|column| column == ODD),
+            "{name}: a value out of range is counted, so the step returns the {ODD} it is given"
+        );
         inputs.push(StepInput {
             name,
             table,
-            columns,
+            given,
             every_version: read.every_version,
         });
     }
@@ -746,11 +844,21 @@ fn step_of(
         );
     }
     let view = kept(format!("{name}_step"));
-    let columns = definition.columns.into_iter().map(kept).collect();
+    let reads: Vec<_> = definition.columns.into_iter().map(kept).collect();
+    let columns = reads.iter().map(|column| (format!("m.{column}"), *column));
+    let columns = columns.collect();
+    let door = place_door::TABLES.iter().map(|table| table.as_str());
+    let of_door = door.filter(|_| follows);
     let set = RowSet {
-        prepared: Some(inputs.iter().map(|input| input.table).collect()),
+        prepared: Some(
+            inputs
+                .iter()
+                .map(|input| input.table)
+                .chain(of_door)
+                .collect(),
+        ),
         distinct: true,
-        ..row_set(name.to_owned(), view, columns, &BTreeSet::new())
+        ..row_set(name.to_owned(), view, Given { reads, columns })
     };
     let contracts = contracts.values().cloned().collect();
     Ok((
@@ -812,24 +920,14 @@ fn kept(name: String) -> &'static str {
     Box::leak(name.into_boxed_str())
 }
 
-fn row_set(
-    name: String,
-    source: &'static str,
-    columns: Vec<&'static str>,
-    hidden: &BTreeSet<String>,
-) -> RowSet {
+fn row_set(name: String, source: &'static str, given: Given) -> RowSet {
+    let Given { reads, mut columns } = given;
+    columns.retain(|(_, column)| *column != "pnu");
     RowSet {
         name: kept(name),
         source,
-        columns: columns
-            .iter()
-            .filter(|column| **column != "pnu")
-            .map(|column| {
-                let read = shown(hidden, source, column, format!("m.{column}"));
-                (read, *column)
-            })
-            .collect(),
-        reads: columns,
+        columns,
+        reads,
         prepared: None,
         distinct: false,
     }
@@ -841,15 +939,18 @@ impl KindVersionsStage for DatasetStage {
     }
 
     fn inputs(&self) -> Vec<&'static str> {
-        let mut inputs = vec![PLACES_SOURCE.as_str()];
-        for table in self.reads.iter().flat_map(RowSet::inputs) {
-            // Two steps may read one table.
-            if !inputs.contains(table) {
+        let of_rows = self.reads.iter().flat_map(RowSet::inputs).copied();
+        let tables = std::iter::once(PLACES_SOURCE.as_str())
+            .chain(of_rows)
+            .chain(self.lookups.iter().map(|lookup| lookup.source))
+            .chain([NUMBERS_SOURCE.as_str(), CODES_SOURCE.as_str()]);
+        let mut inputs = Vec::new();
+        for table in tables {
+            // Two steps may read one table, and one that follows the door reads its tables.
+            if !inputs.contains(&table) {
                 inputs.push(table);
             }
         }
-        inputs.extend(self.lookups.iter().map(|lookup| lookup.source));
-        inputs.extend([NUMBERS_SOURCE.as_str(), CODES_SOURCE.as_str()]);
         inputs
     }
 
@@ -882,7 +983,7 @@ impl KindVersionsStage for DatasetStage {
             for input in &step.inputs {
                 let of = (input.table, input.every_version);
                 let (named, readers) = tables.entry(of).or_default();
-                named.extend(&input.columns);
+                named.extend(&input.given.reads);
                 *readers += usize::from(read_now);
             }
         }
@@ -960,18 +1061,13 @@ impl KindVersionsStage for DatasetStage {
             let mut given = inputs
                 .iter()
                 .map(|input| {
-                    let columns: Vec<_> = input
-                        .columns
-                        .iter()
-                        .map(|column| {
-                            let text = (*column).to_owned();
-                            let read = shown(&self.hidden, input.table, column, text);
-                            format!("{read} AS {column}")
-                        })
+                    let columns = input.given.columns.iter();
+                    let columns: Vec<_> = columns
+                        .map(|(given, column)| format!("{given} AS {column}"))
                         .collect();
                     let rows = step_table(input.table, input.every_version);
                     format!(
-                        "{} AS (SELECT {} FROM {rows}{suffix})",
+                        "{} AS (SELECT {} FROM {rows}{suffix} m)",
                         input.name,
                         columns.join(", ")
                     )

@@ -1,6 +1,6 @@
 //! The relation lines of the land movement history in `DuckDB`.
 //!
-//! `silver.land_transfer_relation` holds one row per current event of `silver.land_transfer_history`
+//! `silver.land_transfer_relation` holds one row per current event of `silver.land_transfer`
 //! whose reason sentence names the other parcel of an official link: 등록전환 (10, 11) and 지번변경
 //! (43), read from their fixed forms (`relations.sql`). A build reads the history at one pin, once,
 //! and compares its lines with the table's current rows (`silver_changes`): it appends the lines
@@ -12,7 +12,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{ensure, Context};
-use lakehouse_domain::{SILVER_LAND_TRANSFER_HISTORY, SILVER_LAND_TRANSFER_RELATION};
+use lakehouse_domain::{SILVER_LAND_TRANSFER, SILVER_LAND_TRANSFER_RELATION};
 
 use crate::{
     duckdb_parquet_stage::{with_contract_columns, DuckDbParquetStage},
@@ -20,6 +20,11 @@ use crate::{
 };
 
 const RELATIONS_SQL: &str = include_str!("land_transfer_relation_stage/relations.sql");
+/// The functions it reads a lot by.
+const LOT_SQL: &str = concat!(
+    include_str!("../../../../datasets/functions/lot_of.sql"),
+    include_str!("../../../../datasets/functions/lot_pnu.sql"),
+);
 /// The history's columns the lines are read from.
 const HISTORY_COLUMNS: [&str; 5] = [
     "pnu",
@@ -32,7 +37,7 @@ const HISTORY_COLUMNS: [&str; 5] = [
 /// The table the lines are built into.
 pub const RELATION_TABLE: lakehouse_domain::TableName = SILVER_LAND_TRANSFER_RELATION.table_name;
 /// The table they are read from.
-pub const HISTORY_TABLE: lakehouse_domain::TableName = SILVER_LAND_TRANSFER_HISTORY.table_name;
+pub const HISTORY_TABLE: lakehouse_domain::TableName = SILVER_LAND_TRANSFER.table_name;
 /// The temp table a build leaves: the rows to append.
 pub const APPENDED: &str = "land_transfer_relation_appended";
 
@@ -89,11 +94,12 @@ pub fn stage_relations(
     let snapshot = history_snapshot.to_string();
     ensure!(!build_id.contains('\''), "a build id holds a quote");
     let connection = stage.connection();
-    let history_removal = silver_changes::removal_column(&SILVER_LAND_TRANSFER_HISTORY)
+    connection.execute_batch(LOT_SQL)?;
+    let history_removal = silver_changes::removal_column(&SILVER_LAND_TRANSFER)
         .context("the land movement history keeps removal markers")?;
     let removal = silver_changes::removal_column(&SILVER_LAND_TRANSFER_RELATION)
         .context("the relation lines keep removal markers")?;
-    let history_current = SILVER_LAND_TRANSFER_HISTORY
+    let history_current = SILVER_LAND_TRANSFER
         .current_rows_sql_template()
         .context("the land movement history keeps versions per key")?
         .replace("{columns}", &HISTORY_COLUMNS.join(", "))
@@ -107,7 +113,7 @@ pub fn stage_relations(
                 .replace("{removal}", removal)
                 .replace(
                     "{history}",
-                    &with_contract_columns(connection, &SILVER_LAND_TRANSFER_HISTORY, history)?,
+                    &with_contract_columns(connection, &SILVER_LAND_TRANSFER, history)?,
                 )
                 .replace("{build}", &build_id)
                 .replace("{snapshot}", &snapshot)

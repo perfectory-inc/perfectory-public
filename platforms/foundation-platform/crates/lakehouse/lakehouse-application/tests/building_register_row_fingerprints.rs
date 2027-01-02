@@ -6,7 +6,7 @@ use chrono::{DateTime, Utc};
 use foundation_shared_kernel::pnu::SigunguCrosswalk;
 use lakehouse_application::building_register_title_silver_plan as title;
 use lakehouse_application::{
-    build_building_register_floor_silver_handoff,
+    building_register_floor_silver_row_to_jsonl,
     building_register_unit_area_silver_part_row_to_jsonl,
     building_register_unit_area_silver_row_to_jsonl, building_register_unit_silver_row_to_jsonl,
     normalize_building_register_floor_silver_rows,
@@ -248,7 +248,6 @@ fn floor() -> anyhow::Result<String> {
         parse_building_register_floor_source_row_from_hub_bulk_text_line(&crosswalk, line, key, n)
     });
     let (valid_from_utc, ingested_at_utc) = stamps()?;
-    let mut rows = Vec::new();
     for row in normalized(&records, |records| {
         normalize_building_register_floor_silver_rows(&BuildingRegisterFloorSilverRowsInput {
             records,
@@ -258,14 +257,11 @@ fn floor() -> anyhow::Result<String> {
             ingested_at_utc,
         })
     }) {
-        match row {
-            Ok(row) => rows.push(row),
-            Err(refusal) => out.push(Err(refusal)),
-        }
+        out.push(match row {
+            Ok(row) => Ok(building_register_floor_silver_row_to_jsonl(&row)?),
+            Err(refusal) => Err(refusal),
+        });
     }
-    let handoff = build_building_register_floor_silver_handoff(&rows)?;
-    out.extend(handoff.jsonl.lines().map(|line| Ok(line.to_owned())));
-    out.push(Ok(format!("{:?}", handoff.quality_metrics)));
     Ok(fingerprint(&out))
 }
 
@@ -279,10 +275,10 @@ fn the_registers_write_the_rows_they_wrote() -> anyhow::Result<()> {
             ("floor", floor()?),
         ],
         [
-            ("unit", "588 rows, 14 refusals, 50770ef10b0c9ca9067bbac7ee7e5b9f5b979f9ecc2c4265637b953359aefa67".to_owned()),
-            ("unit area", "1176 rows, 14 refusals, f337c8814e5bc3ccfbb48e68d0e8c85cc52ba6a912ae2fcce456afc367b0a677".to_owned()),
+            ("unit", "588 rows, 14 refusals, 15bca1a033c9be68175ad34617c35df635590891888a3746b7d4c4dfee951158".to_owned()),
+            ("unit area", "1176 rows, 14 refusals, 2b75e8a0867fe5b812cfc6d6d21f7c42c88f7810cd454e98f885795e88feab51".to_owned()),
             ("title", "588 rows, 14 refusals, 166b40c9b9d3ef5175ca16f6356d42bd7beed6f478051f2909e6f44d14ab69e4".to_owned()),
-            ("floor", "589 rows, 14 refusals, 84e689d4e6539020962d26813dd19ae16edb463232f5b263b0cd2014fc38a99e".to_owned()),
+            ("floor", "588 rows, 14 refusals, e6a9337a5c903d8589abd6f8295ce112de668df3559d7a6bd0758e7cc8ca73e1".to_owned()),
         ]
     );
     Ok(())

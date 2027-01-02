@@ -4,7 +4,8 @@
 //! shows, the last the one it was born under); `tests/<case>/in/<input>.csv`, the rows of an input by the name the
 //! folder's SQL reads it under, as its table holds them; `tests/<case>/expect.jsonl`, the rows the section gives, each
 //! with its `member` when a place has several; and
-//! `tests/<case>/empty.json`, how many places leave each field empty and why, when any does.
+//! `tests/<case>/empty.json`, how many places leave each field empty and why, when any does: of `odd`, a value out of its
+//! column's range, the field is `<input>.<column>`.
 
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
@@ -180,7 +181,7 @@ impl Case {
     /// How many places leave each field empty, by why.
     fn empty(&self) -> anyhow::Result<Value> {
         let file = self.path.join("empty.json");
-        let mut empty = json!({"disagrees": {}, "unread": {}});
+        let mut empty = json!({"disagrees": {}, "odd": {}, "unread": {}});
         if file.exists() {
             let told: BTreeMap<String, Value> = serde_json::from_str(&fs::read_to_string(file)?)?;
             for (why, fields) in told {
@@ -456,6 +457,26 @@ fn a_sale_closes_at_every_place_whose_document_holds_it() -> anyhow::Result<()> 
     Ok(())
 }
 
+/// What a register wrote wrong is told once, beside its column: no section shows what another leaves empty.
+#[test]
+fn two_sections_that_show_one_column_say_the_same_of_it() -> anyhow::Result<()> {
+    let folder = Folder::of("parcel/buildings")?;
+    let mut told = Vec::new();
+    for case in &folder.cases {
+        for (path, field) in [
+            ("parcel/buildings", "/site/floor_area_m2"),
+            ("parcel/register_masters", "/records/0/total_floor_area_m2"),
+        ] {
+            let (given, _) = at_once(section(path)?, &folder, case)?;
+            let value = given["dropped"]["value"].as_str();
+            let value: Value = serde_json::from_str(value.context("a value is text")?)?;
+            told.push(value.pointer(field).cloned());
+        }
+    }
+    assert_eq!(json!(told), json!([Value::Null, Value::Null, 900.0, 900.0]));
+    Ok(())
+}
+
 /// A source writes a place's row under any number the place has had: one of another 시도, and one under a code its 동 had
 /// that the registry does not know.
 #[test]
@@ -528,6 +549,7 @@ fn a_folder_is_a_section_by_its_title_file_and_value_and_has_nothing_of_a_table(
         ("title:", "table: gold.search_name\ntitle:"),
         ("title:", "key: [place_id]\ntitle:"),
         ("title:", "split: whole\ntitle:"),
+        ("title:", "columns: {pnu: {range: [0, 1]}}\ntitle:"),
         ("title:", "other_sources: [ledgers]\ntitle:"),
         ("title:", "other_sources: [owners]\ntitle:"),
         ("    source: 토지소유\n", ""),
@@ -551,7 +573,7 @@ fn a_section_names_the_sources_of_its_values() -> anyhow::Result<()> {
     let ownership = sections["ownership"].section();
     assert_eq!(
         json!([ownership.sources, ownership.other_sources]),
-        json!([{"토지소유": "silver.land_ownership"}, {"토지(임야)대장": "silver.land_forest_ledger"}])
+        json!([{"토지소유": "silver.land_ownership"}, {"토지(임야)대장": "silver.land_forest_register"}])
     );
     Ok(())
 }
@@ -689,17 +711,17 @@ fn a_field_left_empty_is_counted_by_its_name_and_a_row_of_nothing_else_is_no_val
         (
             "count(*) AS people, NULL::VARCHAR AS kinds, ['kinds.name', NULL] AS disagrees",
             1,
-            Ok(json!({"disagrees": {"kinds.name": 1}, "unread": {}})),
+            Ok(json!({"disagrees": {"kinds.name": 1}, "odd": {}, "unread": {}})),
         ),
         (
             "NULL::INTEGER AS people, ['people', 'people'] AS unread, ['kinds'] AS disagrees",
             0,
-            Ok(json!({"disagrees": {"kinds": 1}, "unread": {"people": 1}})),
+            Ok(json!({"disagrees": {"kinds": 1}, "odd": {}, "unread": {"people": 1}})),
         ),
         (
             "NULL::INTEGER AS people, [NULL]::VARCHAR[] AS unread",
             0,
-            Ok(json!({"disagrees": {}, "unread": {}})),
+            Ok(json!({"disagrees": {}, "odd": {}, "unread": {}})),
         ),
         (
             "count(*) AS people, ['name'] AS disagrees",

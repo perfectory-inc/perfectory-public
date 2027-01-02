@@ -4,10 +4,38 @@ file: slow
 contracts:
   building_unit_handoff: contracts/lakehouse/building-unit-handoff.json
   person_name_words: config/person-name-words.contract.json
-reads:
+steps:
   titles:
-    table: silver.building_register_title
-    source: 건축물대장
+    reads:
+      titles:
+        table: silver.building_register_title
+        source: 건축물대장
+        columns:
+          - pnu
+          - mgm_bldrgst_pk
+          - register_kind_name_raw
+          - main_or_annex_kind
+          - dong_name_raw
+          - purpose_name_raw
+          - structure_name_raw
+          - floor_area_m2
+          - ground_floor_count
+          - basement_floor_count
+          - approval_year
+          - approval_date_raw
+          - indoor_mechanical_parking_count
+          - outdoor_mechanical_parking_count
+          - indoor_self_parking_count
+          - outdoor_self_parking_count
+          - building_coverage_ratio
+          - floor_area_ratio
+          - height_m
+          - passenger_elevator_count
+          - emergency_elevator_count
+      register_floors:
+        table: silver.building_register_floor
+        columns: [mgm_bldrgst_pk, area_m2, area_excluded_raw]
+    sql: datasets/silver/building-register-titles/beside_its_floors.sql
     columns:
       - mgm_bldrgst_pk
       - register_kind_name_raw
@@ -15,7 +43,6 @@ reads:
       - dong_name_raw
       - purpose_name_raw
       - structure_name_raw
-      - building_area_m2
       - floor_area_m2
       - ground_floor_count
       - basement_floor_count
@@ -30,17 +57,25 @@ reads:
       - height_m
       - passenger_elevator_count
       - emergency_elevator_count
+      - odd
   # 총괄표제부. 카드가 여럿인 땅도 있어 열쇠를 함께 읽는다.
   registers:
-    table: silver.building_register_master
-    columns:
-      - mgmt_key
-      - building_area_m2
-      - total_floor_area_m2
-      - parking_count
-      - building_coverage_ratio
-      - floor_area_ratio
-steps:
+    reads:
+      masters:
+        table: silver.building_register_recap_title
+        columns:
+          - pnu
+          - mgmt_key
+          - total_floor_area_m2
+          - parking_count
+          - building_coverage_ratio
+          - floor_area_ratio
+      titles:
+        table: silver.building_register_title
+        columns: [pnu, main_or_annex_kind]
+        as_written: [floor_area_m2]
+    sql: datasets/silver/building-register-master/beside_its_buildings.sql
+    columns: [mgmt_key, total_floor_area_m2, parking_count, building_coverage_ratio, floor_area_ratio, odd]
   floors:
     reads:
       titles:
@@ -53,8 +88,7 @@ steps:
           - floor_row_id
           - floor_kind
           - floor_number
-          - floor_index
-          - floor_display_ko
+          - floor_label_raw
           - usage_name_raw
           - area_m2
     sql: floors.sql
@@ -64,7 +98,9 @@ steps:
       - floor_kind
       - floor_number
       - floor_index
-      - floor_display_ko
+      - floor_label
+      - floor_name
+      - is_disputed
       - usage_name_raw
       - area_m2
   sewage:
@@ -76,7 +112,7 @@ steps:
         table: silver.building_register_sewage_facility
         columns: [mgm_bldrgst_pk, mode_cd_nm, unit_gb_cd_nm, capa_psper, capa_lube]
     sql: sewage.sql
-    columns: [register_pk, mode_cd_nm, unit_gb_cd_nm, capa_psper, capa_lube]
+    columns: [register_pk, mode_cd_nm, unit_gb_cd_nm, capa_psper, capa_lube, odd]
   # 세는 호실은 「호실」 갈래가 내는 호실이다.
   units:
     reads:
@@ -90,9 +126,7 @@ steps:
           - mgm_bldrgst_pk
           - building_mgm_bldrgst_pk
           - dong_name_raw
-          - unit_label_ko
           - unit_name_raw
-          - unit_number
           - floor_kind
           - floor_number
           - floor_index
@@ -104,16 +138,26 @@ steps:
           - normalization_application_id
       areas:
         table: silver.building_register_unit_area
-        columns: [mgm_bldrgst_pk, area_row_id, area_kind, area_m2, usage_name_raw, structure_name_raw]
+        columns:
+          - mgm_bldrgst_pk
+          - area_row_id
+          - area_kind
+          - area_m2
+          - usage_name_raw
+          - structure_name_raw
+          - floor_kind
+          - floor_number
+          - floor_index
     sql: datasets/parcel/units/units.sql
     columns: [unit_pk, register_pk, dong_name, ho_name, floor_label, exclusive_area_m2]
 functions:
   checked_register: datasets/functions/checked_register.sql
   evidenced_building: datasets/functions/evidenced_building.sql
+  floor_label: datasets/functions/floor_label.sql
   if_unread: datasets/functions/if_unread.sql
   names_a_person: datasets/functions/names_a_person.sql
   number_of: datasets/functions/number_of.sql
-  stated_floor_area: datasets/functions/stated_floor_area.sql
+  point_shifted: datasets/functions/point_shifted.sql
   written_twice: datasets/functions/written_twice.sql
 value:
   type: object
@@ -128,6 +172,11 @@ value:
           description: 건물마다의 연면적을 더한 것과 다르다. 부속건축물의 넓이는 주건축물의 것에 들어 있다.
           type: [number, "null"]
           x-unit: ㎡
+        floor_area_source:
+          title: 연면적의 출처
+          description: 총괄표제부가 적은 합계(site_register)인지, 주건축물마다의 표제부를 더한 값(main_buildings)인지.
+          type: [string, "null"]
+          enum: [site_register, main_buildings, null]
         parking_count: {title: 주차 수, type: [integer, "null"], x-unit: 대}
         building_coverage_ratio: {title: 건폐율, type: [number, "null"], x-unit: "%"}
         floor_area_ratio: {title: 용적률, type: [number, "null"], x-unit: "%"}
@@ -179,9 +228,16 @@ value:
                   description: 지상 above_ground, 지하 basement, 옥탑 rooftop, 각층 all_floors, 복수층의 아래와 위 multi_floor_lower·multi_floor_upper.
                   type: [string, "null"]
                   enum: [above_ground, basement, rooftop, all_floors, multi_floor_lower, multi_floor_upper, unknown, null]
-                floor_number: {title: 층번호, type: [integer, "null"]}
+                floor_number:
+                  title: 층번호
+                  description: 적힌 이름이 다른 층을 말하면 비운다.
+                  type: [integer, "null"]
                 floor_index: {title: 층의 높이, description: 지하는 음수다. 층으로 세지 않는 옥탑과 각층은 비운다., type: [integer, "null"]}
-                floor_display_ko: {title: 층, type: [string, "null"]}
+                floor_label: {title: 층, type: [string, "null"]}
+                floor_name:
+                  title: 층번호명
+                  description: 대장에 적힌 그대로. 동이나 증축처럼 층번호에 없는 말도 있다.
+                  type: [string, "null"]
                 usage_name: {title: 용도, type: [string, "null"]}
                 area_m2: {title: 넓이, type: [number, "null"], x-unit: ㎡}
           unit_count: {title: 호실 수, type: integer, x-unit: 호}

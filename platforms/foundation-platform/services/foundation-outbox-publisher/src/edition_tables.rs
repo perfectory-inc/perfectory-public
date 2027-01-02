@@ -5,12 +5,14 @@ use std::{collections::BTreeMap, path::Path};
 
 use anyhow::{ensure, Context as _};
 use chrono::Utc;
+use flate2::{write::GzEncoder, Compression};
 use foundation_publisher_core::serving_store::ServingStore;
 use foundation_publisher_silver::duckdb::Connection;
 use foundation_serving_files::{
     shape::{Built, Section},
     write::{Cut, Held, Part, Store, Writer},
 };
+use serde::Serialize;
 use serde_json::{json, Value};
 use tempfile::TempDir;
 
@@ -31,9 +33,9 @@ pub(crate) struct Table<'a> {
     pub(crate) edition: &'a str,
     /// The tables it is read from.
     pub(crate) of: Vec<&'a str>,
-    /// The official source its answers are said to be from, and the query of the day or the month whose state that tells;
-    /// none of what only helps to answer.
-    pub(crate) from: Option<(&'static str, &'static str)>,
+    /// The official sources its answers are said to be from, and the query of the day or the month whose state each tells,
+    /// which is none while it is not read; no source of what only helps to answer.
+    pub(crate) from: Vec<(&'static str, String)>,
     /// What it is made of.
     pub(crate) says: Says,
 }
@@ -120,6 +122,11 @@ impl<'a> Behind<'a> {
         behind.any(|(table, ..)| datasets.contains(&table.dataset))
     }
 
+    /// Leaves `dataset` as its edition has it, or has it not: nothing can be told of it yet.
+    pub(crate) fn leave(&mut self, dataset: &str) {
+        self.0.retain(|(table, ..)| table.dataset != dataset);
+    }
+
     /// Leaves what is told of each on the disk, under `work`.
     ///
     /// # Errors
@@ -142,11 +149,10 @@ impl<'a> Behind<'a> {
             };
             ensure!(rows > 0, "{dataset} has no row");
             let mut section = Section::default();
-            if let Some((source, day)) = table.from {
-                let day = connection.query_row(day, [], |row| row.get(0));
-                built
-                    .as_of
-                    .insert(source.to_owned(), day.with_context(writing)?);
+            for (source, day) in table.from {
+                let day = connection.query_row(&day, [], |row| row.get::<_, Option<String>>(0));
+                let day = day.with_context(writing)?;
+                built.as_of.extend(day.map(|day| (source.to_owned(), day)));
                 section.sources.push(source.to_owned());
             }
             let part = Part {
@@ -154,6 +160,7 @@ impl<'a> Behind<'a> {
                 whole: true,
                 rows: at,
                 built,
+                least: 0,
             };
             Ok(Given {
                 held,
@@ -186,6 +193,15 @@ impl<'a> Behind<'a> {
         connection.execute_batch(&format!("DETACH {FILE};"))?;
         Ok(spooled)
     }
+}
+
+/// Leaves in `folder` the finished answer `key`, gzipped as it is handed on.
+pub(crate) fn finish(folder: &Path, key: &str, answer: &impl Serialize) -> anyhow::Result<()> {
+    let file = std::fs::File::create(folder.join(key))?;
+    let mut file = GzEncoder::new(file, Compression::best());
+    serde_json::to_writer(&mut file, answer)?;
+    file.finish()?;
+    Ok(())
 }
 
 /// Writes the rows of `query` to the file `at`, and says how many they are.

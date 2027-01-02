@@ -39,10 +39,6 @@ const HAND_FILES: &[(&str, &str)] = &[
         crate::hub_register_lanes::APARTMENT_PRICE.contract,
     ),
     (
-        "hub-building-register-exclusive-unit-source-objects.json",
-        crate::hub_register_lanes::EXCLUSIVE_UNIT.contract,
-    ),
-    (
         "hub-building-permit-basis-outline-source-objects.json",
         crate::hub_register_lanes::PERMIT_BASIS.contract,
     ),
@@ -212,11 +208,11 @@ impl Lane {
             })
     }
 
-    /// The Silver table this lane writes, the one its contract must name: a family lane's is
-    /// `silver.<id>`, a hand lane's is its contract's.
+    /// The Silver table this lane writes, the one its contract must name: a family lane's is its
+    /// entry's, a hand lane's is its contract's.
     pub(in crate::remote_lakehouse_job) fn table(self) -> String {
         match self {
-            Self::Family(lane) => format!("silver.{}", lane.0.id.replace('-', "_")),
+            Self::Family(lane) => lane.0.table.table_name.to_string(),
             Self::Hand(lane) => lane.table.to_owned(),
         }
     }
@@ -321,8 +317,7 @@ pub(in crate::remote_lakehouse_job) enum ExportKind {
     Title,
     /// 전유부: local Parquet parts from the unit, title and basis ZIPs of one export day.
     Unit,
-    /// 층별개요: local Parquet parts from the floor and title ZIPs of one release (the title's floor
-    /// counts judge the floor numbers), compared like the units.
+    /// 층별개요: local Parquet parts from one staged ZIP, compared like the units.
     Floor,
     /// 전유공용면적: Parquet parts under a manifest from one staged ZIP, loaded part by part like the
     /// hub part lanes.
@@ -349,9 +344,6 @@ impl ExportKind {
             "export-building-register-floor-silver-handoff" => Self::Floor,
             "export-building-register-apartment-price-silver-handoff" => Self::HubParts {
                 env_prefix: foundation_shared_kernel::settings::prefixes::APARTMENT_PRICE,
-            },
-            "export-building-register-exclusive-unit-silver-handoff" => Self::HubParts {
-                env_prefix: foundation_shared_kernel::settings::prefixes::EXCLUSIVE_UNIT,
             },
             "export-building-permit-basis-outline-silver-handoff" => Self::HubParts {
                 env_prefix: foundation_shared_kernel::settings::prefixes::PERMIT_BASIS,
@@ -421,7 +413,7 @@ impl ExportKind {
             Self::Title => &["title"],
             Self::Unit => &["basis", "title", "unit"],
             Self::UnitArea => &["unit_area"],
-            Self::Floor => &["floor", "title"],
+            Self::Floor => &["floor"],
             Self::HubParts { .. } => &["source"],
             Self::Land { .. } => &[],
         }

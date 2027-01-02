@@ -844,10 +844,9 @@ impl IcebergRestCatalog {
         }))
     }
 
-    /// What orders a table's loads (`lakehouse_ingest.read_ingested_objects` and the snapshots
-    /// `unit_official_price.batch_commit_order` reads): every load identity `main` records with the
-    /// snapshot that appended it (its lineage's summaries, oldest first, then the durable copy), `main`'s
-    /// head, and every snapshot the metadata holds with its parent and commit instant.
+    /// What orders a table's loads: every load identity `main` records with the snapshot that appended
+    /// it (its lineage's summaries, oldest first, then the durable copy), `main`'s head, and every
+    /// snapshot the metadata holds with its parent and commit instant.
     ///
     /// Returns `Ok(None)` when the table does not exist.
     ///
@@ -951,6 +950,25 @@ impl IcebergRestCatalog {
                 )
                 .filter(|edition| !edition.is_empty())
                 .map(str::to_owned)
+                .collect()
+        }))
+    }
+
+    /// The properties of the table whose names begin with `prefix`, by the rest of their names.
+    /// Returns `Ok(None)` when the table does not exist.
+    ///
+    /// # Errors
+    ///
+    /// Returns `LakehouseError` when the catalog cannot be reached.
+    pub async fn load_properties_under(
+        &self,
+        table_name: lakehouse_domain::TableName,
+        prefix: &str,
+    ) -> Result<Option<BTreeMap<String, String>>, LakehouseError> {
+        Ok(self.load_table_response(table_name).await?.map(|payload| {
+            let properties = payload.metadata.properties.into_iter();
+            properties
+                .filter_map(|(name, value)| Some((name.strip_prefix(prefix)?.to_owned(), value)))
                 .collect()
         }))
     }

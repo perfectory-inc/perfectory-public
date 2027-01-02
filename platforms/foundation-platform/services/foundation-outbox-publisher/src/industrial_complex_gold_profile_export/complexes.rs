@@ -73,7 +73,7 @@ fn table<'a>(edition: &'a str, of: Vec<&'a str>) -> Table<'a> {
         dataset: COMPLEX,
         edition,
         of,
-        from: Some((SOURCE, "SELECT max(month) FROM complexes")),
+        from: vec![(SOURCE, "SELECT max(month) FROM complexes".to_owned())],
         says: Says::Rows(
             CUT,
             "SELECT key, summary, document FROM complexes ORDER BY key".to_owned(),
