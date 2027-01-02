@@ -5,7 +5,7 @@
 //! `silver.industrial_complex__current` pinned the head of 12-15 and found no `hierarchy_level`.
 //! The commit is applied here by iceberg-rust's own metadata builder, as the catalog applies it.
 
-use foundation_publisher_core::lakehouse_data_commit::reshape_start;
+use foundation_publisher_core::lakehouse_data_commit::{recolumned, reshape_start};
 use iceberg::{
     spec::{Schema, TableMetadata, TableMetadataBuilder, MAIN_BRANCH},
     table::Table,
@@ -112,6 +112,59 @@ async fn a_column_added_after_the_head_is_read_through_its_pin_once_the_head_is_
         reshape_start(&reshaped, MAIN_BRANCH).await?.is_none(),
         "reshaped once"
     );
+    Ok(())
+}
+
+/// A contract that loses two columns every row holds a value of: the rows written before are all read under the columns
+/// left, and the snapshot before the change still gives the two, which is the way back for as long as it is kept.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_rows_written_before_two_required_columns_go_are_read_after_it() -> anyhow::Result<()> {
+    const GONE: [&str; 2] = ["relation", "rules_version"];
+    let lineage = Lineage::new().await?;
+    let written_by = lineage.stage()?;
+    let rows = written_by.write(&lineage.shape, &lineage_rows("run-a", 0, 500), "run-a")?;
+    let (head, _, _) = appended(lineage.append(&[rows], "run-a", &[]).await?)?;
+    let ident = TableIdent::from_strs(["silver", "parcel_lineage"])?;
+    let written = lineage.catalog.load_table(&ident).await?;
+
+    let columns = written.metadata().current_schema().as_struct().fields();
+    let (gone, left): (Vec<_>, Vec<_>) = columns
+        .iter()
+        .cloned()
+        .partition(|field| GONE.contains(&field.name.as_str()));
+    assert!(gone.len() == 2 && gone.iter().all(|field| field.required));
+    let fewer = Schema::builder().with_fields(left).build()?;
+    let change = recolumned(&written, lineage.contract.table_name, fewer)?;
+    let fewer = after(
+        written.metadata(),
+        &serde_json::Value::Array(change.updates),
+    )?;
+    let fewer = table_of(&written, fewer, "fewer")?;
+    let reshape = reshape_start(&fewer, MAIN_BRANCH)
+        .await?
+        .context("the head was written under the older schema")?;
+    let reshaped = after(fewer.metadata(), &reshape.body()["updates"])?;
+    let reshaped = table_of(&fewer, reshaped, "reshaped")?;
+
+    let duckdb = reader()?;
+    let at = reshaped.metadata_location().context("a metadata file")?;
+    let now = reshape.start.snapshot_id;
+    assert_eq!(
+        pinned_count(&duckdb, at, now, "successor_pnu")?,
+        (500, 500),
+        "every row written before"
+    );
+    for column in GONE {
+        let refused = pinned_count(&duckdb, at, now, column)
+            .err()
+            .context("the column is gone")?;
+        assert!(refused.to_string().contains(column), "{refused}");
+        assert_eq!(
+            pinned_count(&duckdb, at, head.snapshot_id, column)?,
+            (500, 500),
+            "{column} in the snapshot before"
+        );
+    }
     Ok(())
 }
 
