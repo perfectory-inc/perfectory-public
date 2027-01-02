@@ -72,12 +72,11 @@ class TheNatInstance(unittest.TestCase):
 
     def test_a_saturated_way_out_alarms_at_a_share_of_its_type_s_own_baseline(self) -> None:
         # coordinator 2026-12-08: the first size sat at its baseline for an hour before a load failed, unseen.
-        alarm = body("aws_cloudwatch_metric_alarm.nat_saturated", BASE)
-        self.assertEqual((alarm["namespace"], alarm["metric_name"], alarm["statistic"], alarm["period"]),
-                         ("AWS/EC2", "NetworkOut", "Sum", 300))
+        watch = aws_stack.alarms(BASE)["nat_saturated"]["watch"]
         # By the group: the module's group is named by the module (ha_mode), so a replaced instance keeps the alarm.
-        self.assertEqual(alarm["dimensions"], {"AutoScalingGroupName": "${module.nat.name}"})
-        self.assertEqual(alarm["threshold"], "${local.nat_baseline_bytes_per_period * local.nat_saturated.percent / 100}")
+        self.assertEqual(watch["of"], {"namespace": "AWS/EC2", "metric": "NetworkOut", "statistic": "Sum", "period": 300,
+                                       "dimensions": {"AutoScalingGroupName": "${module.nat.name}"}})
+        self.assertEqual(watch["at_least"], "${local.nat_baseline_bytes_per_period * local.nat_saturated.percent / 100}")
         self.assertEqual(body("data.aws_ec2_instance_type.nat", BASE)["instance_type"], "${local.egress.nat.instance_type}")
         saturated = aws_stack.contract()["alarms"]["nat_saturated"]
         self.assertEqual(saturated["window_minutes"] % 5, 0, "whole 5-minute periods")

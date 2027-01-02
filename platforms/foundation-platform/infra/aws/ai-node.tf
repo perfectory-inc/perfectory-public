@@ -70,19 +70,19 @@ resource "aws_cloudwatch_log_group" "ai_node" {
 
 # Armed once the node reports (contract ai_node.registered). Silent: the agent's memory metric has had no sample for
 # silent_minutes, whatever stopped it (the node, its agent, its network, its credentials).
-resource "aws_cloudwatch_metric_alarm" "ai_node_silent" {
-  alarm_name          = "${local.project}-ai-node-silent"
-  alarm_description   = "The AI node (${local.ai_node.host}) has sent no metric for ${local.ai_node.alarms.silent_minutes} minutes."
-  namespace           = "CWAgent"
-  metric_name         = "mem_used_percent"
-  dimensions          = { host = local.ai_node.host }
-  statistic           = "SampleCount"
-  period              = 60
-  evaluation_periods  = local.ai_node.alarms.silent_minutes
-  datapoints_to_alarm = local.ai_node.alarms.silent_minutes
-  threshold           = 1
-  comparison_operator = "LessThanThreshold"
-  treat_missing_data  = "breaching"
+module "ai_node_silent" {
+  source = "../alarm"
+  name   = "${local.project}-ai-node-silent"
+  broken = "AI 노드(${local.ai_node.host})가 ${local.ai_node.alarms.silent_minutes}분째 아무 수도 안 보냄"
+  look   = "노드가 켜져 있는지, 그다음 CloudWatch 에이전트"
+  act    = "노드나 에이전트를 다시 켬"
+  told   = "morning"
+  watch = {
+    of      = { namespace = "CWAgent", metric = "mem_used_percent", dimensions = { host = local.ai_node.host }, statistic = "SampleCount", period = 60 }
+    under   = 1
+    periods = local.ai_node.alarms.silent_minutes
+    missing = "breaching"
+  }
 
   lifecycle {
     enabled = local.ai_node.registered
@@ -91,22 +91,37 @@ resource "aws_cloudwatch_metric_alarm" "ai_node_silent" {
 
 # One per file system the agent measures (the node's contract monitoring.disks): the root, and /data that holds the
 # containers and models (12-16: a dockerd log burst filled it with no alarm). Armed once the node reports, like the rest.
-resource "aws_cloudwatch_metric_alarm" "ai_node_disk" {
-  for_each            = local.ai_node.registered ? local.ai_node.alarms.disk_percent : {}
-  alarm_name          = "${local.project}-ai-node-${each.key == "/" ? "root" : trimprefix(each.key, "/")}-disk"
-  alarm_description   = "The AI node's file system ${each.key} is over ${each.value} % full."
-  namespace           = "CWAgent"
-  metric_name         = "disk_used_percent"
-  dimensions          = { host = local.ai_node.host, path = each.key, fstype = "ext4" }
-  statistic           = "Maximum"
-  period              = 300
-  evaluation_periods  = 2
-  threshold           = each.value
-  comparison_operator = "GreaterThanThreshold"
-  treat_missing_data  = "missing"
+module "ai_node_disk" {
+  source   = "../alarm"
+  for_each = local.ai_node.registered ? local.ai_node.alarms.disk_percent : {}
+  name     = "${local.project}-ai-node-${each.key == "/" ? "root" : trimprefix(each.key, "/")}-disk"
+  broken   = "AI 노드의 디스크 ${each.key} 가 ${each.value}% 넘게 참"
+  look     = "그 디스크에서 큰 폴더"
+  act      = "안 쓰는 모델과 이미지를 지움"
+  told     = "morning"
+  watch = {
+    of = {
+      namespace = "CWAgent", metric = "disk_used_percent", dimensions = { host = local.ai_node.host, path = each.key, fstype = "ext4" }
+      statistic = "Maximum", period = 300
+    }
+    over    = each.value
+    periods = 2
+    missing = "missing"
+  }
+}
+
+# Taken as they are, not made anew: one deploy later these go.
+moved {
+  from = aws_cloudwatch_metric_alarm.ai_node_silent
+  to   = module.ai_node_silent.aws_cloudwatch_metric_alarm.this
 }
 
 moved {
-  from = aws_cloudwatch_metric_alarm.ai_node_root_disk
-  to   = aws_cloudwatch_metric_alarm.ai_node_disk["/"]
+  from = aws_cloudwatch_metric_alarm.ai_node_disk["/"]
+  to   = module.ai_node_disk["/"].aws_cloudwatch_metric_alarm.this
+}
+
+moved {
+  from = aws_cloudwatch_metric_alarm.ai_node_disk["/data"]
+  to   = module.ai_node_disk["/data"].aws_cloudwatch_metric_alarm.this
 }

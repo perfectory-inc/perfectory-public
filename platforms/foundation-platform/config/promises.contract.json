@@ -1,4 +1,6 @@
 {
-  "$comment": "What we promise, once each: the code that keeps one or tells of one that is broken reads it here, and a limit is worked out of it, never written beside it. answers: good_percent of what visitors ask gets an answer that is no failure of ours, and fast_percent of it within write_ms (an API's, its longest kind) or page_ms (a page's).",
-  "answers": { "good_percent": 99.5, "fast_percent": 95, "write_ms": 1000, "page_ms": 1500 }
+  "$comment": "What we promise, once each: the code that keeps one or tells of one that is broken reads it here, and a limit is worked out of it, never written beside it. answers: good_percent of what visitors ask gets an answer that is no failure of ours, and fast_percent of it within write_ms (an API's, its longest kind) or page_ms (a page's). told: what can wait is told in one message each weekday from weekdays_from_hour; the words of an alarm that can begin with mark. ends: a key or a domain is told of days_before days before it ends; registries answers for the last labels IANA's list of registries leaves out.",
+  "answers": { "good_percent": 99.5, "fast_percent": 95, "write_ms": 1000, "page_ms": 1500 },
+  "told": { "weekdays_from_hour": 9, "timezone": "Asia/Seoul", "mark": "[morning] " },
+  "ends": { "days_before": [60, 30, 7], "registries": { "io": "https://rdap.identitydigital.services/rdap/" } }
 }

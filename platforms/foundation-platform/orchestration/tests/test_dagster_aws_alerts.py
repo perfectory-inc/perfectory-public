@@ -9,7 +9,9 @@ is read back. The message is AWS Chatbot's custom notification and carries no er
 (scripts/verify/foundation-dagster-observe.sh).
 """
 
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import pathlib
@@ -24,7 +26,7 @@ except ImportError:  # pragma: no cover - the default runner has no Dagster
     dagster = None
 
 # The lanes the runs here carry: a collector (it waits for its beat) and a load (its condition asks again).
-CONTRACT = {"dagster": {"automation": {"paused": False}}, "checks": {"code_changed": {}},
+CONTRACT = {"alarms": {"judging": {"says": "judged by"}}, "dagster": {"automation": {"paused": False}}, "checks": {"code_changed": {}},
             "collect": {"step_retry": {"max_retries": 2},
                         "lanes": {"x_collect": {"command": "collect-x", "beat": "x.json#/beat"},
                                   "x_load": {"command": "load-x", "started_by": "inputs"},
@@ -978,6 +980,25 @@ class AlarmsCarryNamesOnly(unittest.TestCase):
             saved = {"open": {}, "behind_read": hour + 60}
             self.alerts.judge_behind(self.instance, repository.asset_graph, saved, hour + 120)
             self.assertEqual(judged.call_count, 1, "a saved hour is judged once")
+
+    def test_each_sensor_says_it_judged_once_it_kept_where_it_got_to(self):
+        """The line `nobody_judges` counts: the sensors the contract names write it, and a tick that fails does not."""
+        from dagster import Definitions, build_sensor_context
+
+        repository = Definitions(assets=[]).get_repository_def()
+        named = json.loads((AWS.parents[1] / "config/aws-platform.contract.json").read_text(encoding="utf-8"))["alarms"]["judging"]
+        self.assertEqual(sorted(named["sensors"]), sorted(sensor.name for sensor in self.alerts.definitions().sensors))
+        for name in named["sensors"]:
+            for broken in (False, True):
+                context = build_sensor_context(instance=self.instance, repository_def=repository)
+                said = io.StringIO()
+                with self.subTest(name, broken=broken), contextlib.redirect_stdout(said):
+                    if broken:
+                        with mock.patch.object(type(context), "update_cursor", side_effect=OSError), self.assertRaises(OSError):
+                            getattr(self.alerts, name)(context)
+                    else:
+                        getattr(self.alerts, name)(context)
+                self.assertEqual(said.getvalue().count(f"{named['says']} {name}\n"), 0 if broken else 1)
 
     def test_the_location_loads_the_two_sensors(self):
         names = {sensor.name for sensor in self.alerts.definitions().sensors}

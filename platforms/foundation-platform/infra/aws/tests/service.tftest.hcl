@@ -82,15 +82,15 @@ run "a_service_with_a_door_has_its_three_alarms" {
     door = { front = "synthetic", paths = ["/v1/synthetic*"] }
   }
   assert {
-    condition     = aws_cloudwatch_metric_alarm.failing[0].threshold == 10
+    condition     = module.failing[0].alarm.threshold == 10
     error_message = "Ten times the failures the promise allows."
   }
   assert {
-    condition     = aws_cloudwatch_metric_alarm.slow[0].threshold == 2 && aws_cloudwatch_metric_alarm.slow[0].extended_statistic == "p90"
+    condition     = module.slow[0].alarm.threshold == 2 && module.slow[0].alarm.extended_statistic == "p90"
     error_message = "An API is slow by the promise's share and its longest kind."
   }
   assert {
-    condition     = aws_cloudwatch_metric_alarm.down[0].treat_missing_data == "breaching"
+    condition     = module.down[0].alarm.treat_missing_data == "breaching"
     error_message = "With no server registered there is no number, and that is no server."
   }
 }
@@ -101,7 +101,7 @@ run "a_service_with_no_door_has_none" {
     source = "../service"
   }
   assert {
-    condition     = length(concat(aws_cloudwatch_metric_alarm.failing, aws_cloudwatch_metric_alarm.slow, aws_cloudwatch_metric_alarm.down)) == 0
+    condition     = length(module.failing) + length(module.slow) + length(module.down) == 0
     error_message = "The load balancer counts nothing of it: its alarm of no server would ring for good."
   }
 }

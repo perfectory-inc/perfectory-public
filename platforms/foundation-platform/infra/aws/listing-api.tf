@@ -65,18 +65,28 @@ resource "aws_sqs_queue" "listing_photo_purge" {
   })
 }
 
-resource "aws_cloudwatch_metric_alarm" "listing_photo_purge_dead" {
-  alarm_name          = "${local.project}-listing-photo-purge-dead"
-  alarm_description   = "A listing photo's purge failed ${local.listing_photo_purge.max_receives} times: Cloudflare may still serve a photo no published listing names. Log group ${module.listing_api.log_group}."
-  namespace           = "AWS/SQS"
-  metric_name         = "ApproximateNumberOfMessagesVisible"
-  dimensions          = { QueueName = aws_sqs_queue.listing_photo_purge_dead.name }
-  statistic           = "Maximum"
-  period              = 300
-  evaluation_periods  = 1
-  threshold           = 0
-  comparison_operator = "GreaterThanThreshold"
-  treat_missing_data  = "notBreaching"
+module "listing_photo_purge_dead" {
+  source = "../alarm"
+  name   = "${local.project}-listing-photo-purge-dead"
+  broken = "내린 매물의 사진이 아직 보일 수 있음: 지우기가 ${local.listing_photo_purge.max_receives}번 실패함"
+  look   = "${module.listing_api.log_group} 와 큐 ${aws_sqs_queue.listing_photo_purge_dead.name}"
+  act    = "까닭을 고친 뒤 그 큐의 것을 다시 보냄"
+  told   = "slack"
+  watch = {
+    of = {
+      namespace  = "AWS/SQS", metric = "ApproximateNumberOfMessagesVisible"
+      dimensions = { QueueName = aws_sqs_queue.listing_photo_purge_dead.name }, statistic = "Maximum", period = 300
+    }
+    over    = 0
+    periods = 1
+    missing = "notBreaching"
+  }
+}
+
+# Taken as they are, not made anew: one deploy later these go.
+moved {
+  from = aws_cloudwatch_metric_alarm.listing_photo_purge_dead
+  to   = module.listing_photo_purge_dead.aws_cloudwatch_metric_alarm.this
 }
 
 # The task's own role: the API asks the R2 credential vendor for its photo keys through its own alias, and sends and

@@ -46,10 +46,10 @@ resource "aws_sns_topic_policy" "alarms" {
 
 # Every alarm's ALARM, and its OK after an ALARM, take this one way to Slack (contract alarms.route_reason): no alarm has
 # an action of its own. CloudWatch sends every state change of every alarm of the account to EventBridge and guarantees
-# it; this rule publishes a Chatbot custom notification (names, states and time only: the topic carries metadata only)
-# through its own role. It names no alarm and no stack: a new alarm is told from the day it is made. Left out are the
-# alarms Application Auto Scaling makes for itself (they scale, nobody acts on them) and, going into ALARM, the
-# near-limit alarms, whose contributor rule above names each service.
+# it; this rule publishes a Chatbot custom notification (the alarm's name, its own words, states and time only: the topic
+# carries metadata only) through its own role. It names no alarm and no stack: a new alarm is told from the day it is
+# made, one made by hand without words too. Left out are the alarms Application Auto Scaling makes for itself (they scale,
+# nobody acts on them) and those whose words say that the morning message tells them (../alarm).
 resource "aws_cloudwatch_event_rule" "alarm_state" {
   name        = "${local.contract.alarms.topic}-state"
   description = "An alarm of the account went into ALARM, or from ALARM to OK."
@@ -57,9 +57,11 @@ resource "aws_cloudwatch_event_rule" "alarm_state" {
     source        = ["aws.cloudwatch"]
     "detail-type" = ["CloudWatch Alarm State Change"]
     detail = {
+      alarmName     = [{ "anything-but" = { wildcard = "TargetTracking-*" } }]
+      configuration = { description = [{ "anything-but" = { prefix = jsondecode(file("${path.module}/../../config/promises.contract.json")).told.mark } }, { exists = false }] }
       "$or" = [
-        { alarmName = [{ "anything-but" = { wildcard = ["TargetTracking-*", "*-near-limit"] } }], state = { value = ["ALARM"] } },
-        { alarmName = [{ "anything-but" = { wildcard = "TargetTracking-*" } }], previousState = { value = ["ALARM"] }, state = { value = ["OK"] } },
+        { state = { value = ["ALARM"] } },
+        { previousState = { value = ["ALARM"] }, state = { value = ["OK"] } },
       ]
     }
   })
@@ -105,14 +107,37 @@ resource "aws_cloudwatch_event_target" "alarm_state" {
   role_arn = aws_iam_role.alarm_ok.arn
   input_transformer {
     input_paths = {
-      alarm = "$.detail.alarmName", was = "$.detail.previousState.value", state = "$.detail.state.value"
-      time  = "$.detail.state.timestamp"
+      alarm = "$.detail.alarmName", words = "$.detail.configuration.description", was = "$.detail.previousState.value"
+      state = "$.detail.state.value", time = "$.detail.state.timestamp"
     }
-    # A literal template: jsonencode escapes the angle brackets of a placeholder (as backslash u003c), and EventBridge would
-    # not substitute it. It does not escape the values, so an alarm's reason or description, which may hold a quote,
-    # stays out.
+    # A literal template: jsonencode would escape a placeholder's angle brackets.
     input_template = <<-EOT
-      {"version": "1.0", "source": "custom", "content": {"textType": "client-markdown", "title": "<state>: <alarm>", "description": "The alarm <alarm> went from <was> to <state> at <time>."}}
+      {"version": "1.0", "source": "custom", "content": {"textType": "client-markdown", "title": "<state>: <alarm>", "description": "<words>\n(<was> → <state>, <time>)"}}
+    EOT
+  }
+}
+
+# A service that cannot start its server, whichever it is: ECS says so itself, of every service of every cluster, so no
+# list of services is kept (Amazon ECS developer guide, service action events). One stopped on purpose asks for no server
+# and sends none of these.
+resource "aws_cloudwatch_event_rule" "service_cannot_start" {
+  name        = "${local.contract.alarms.topic}-service-cannot-start"
+  description = "ECS could not start a service's server, again and again."
+  event_pattern = jsonencode({
+    source        = ["aws.ecs"]
+    "detail-type" = ["ECS Service Action"]
+    detail        = { eventName = ["SERVICE_TASK_START_IMPAIRED", "SERVICE_TASK_PLACEMENT_FAILURE", "SERVICE_TASK_CONFIGURATION_FAILURE"] }
+  })
+}
+
+resource "aws_cloudwatch_event_target" "service_cannot_start" {
+  rule     = aws_cloudwatch_event_rule.service_cannot_start.name
+  arn      = aws_sns_topic.alarms.arn
+  role_arn = aws_iam_role.alarm_ok.arn
+  input_transformer {
+    input_paths    = { service = "$.resources[0]", event = "$.detail.eventName", time = "$.time" }
+    input_template = <<-EOT
+      {"version": "1.0", "source": "custom", "content": {"textType": "client-markdown", "title": "서비스가 안 뜸", "description": "<service> 의 서버가 되풀이해 못 뜸(<event>, <time>). 볼 곳: ECS 의 그 서비스 사건과 멈춘 작업의 까닭. 할 일: 배포 뒤에 시작됐으면 앞 릴리스로 되돌림."}}
     EOT
   }
 }

@@ -627,50 +627,67 @@ resource "cloudflare_dns_record" "front" {
 }
 
 # Visitors meet errors (contract errors_alarm). No action of its own: the account's one rule tells every alarm.
-resource "aws_cloudwatch_metric_alarm" "front_errors" {
-  for_each            = local.fronts
-  alarm_name          = "perfectory-front-${each.key}-errors"
-  alarm_description   = "More than ${local.contract.errors_alarm.over_percent}% of what ${each.value.public_hostname} answered was a 5xx, ${local.contract.errors_alarm.minutes} minutes running. The edge probe's alarms and the Workers' logs name the service."
-  namespace           = "AWS/CloudFront"
-  metric_name         = "5xxErrorRate"
-  dimensions          = { DistributionId = aws_cloudfront_distribution.front[each.key].id, Region = "Global" }
-  statistic           = "Average"
-  period              = 60
-  evaluation_periods  = local.contract.errors_alarm.minutes
-  datapoints_to_alarm = local.contract.errors_alarm.minutes
-  threshold           = local.contract.errors_alarm.over_percent
-  comparison_operator = "GreaterThanThreshold"
-  treat_missing_data  = "notBreaching"
+module "front_errors" {
+  source   = "../alarm"
+  for_each = local.fronts
+  name     = "perfectory-front-${each.key}-errors"
+  broken   = "손님이 ${each.value.public_hostname} 에서 받은 답의 ${local.contract.errors_alarm.over_percent}% 넘게가 오류, ${local.contract.errors_alarm.minutes}분째"
+  look     = "서비스의 경보가 함께 울렸으면 그쪽부터. 아니면 앞문의 주소와 인증서와 로드밸런서"
+  act      = "배포 뒤에 시작됐으면 앞 릴리스로 되돌림"
+  told     = "slack"
+  watch = {
+    of = {
+      namespace  = "AWS/CloudFront", metric = "5xxErrorRate"
+      dimensions = { DistributionId = aws_cloudfront_distribution.front[each.key].id, Region = "Global" }, statistic = "Average", period = 60
+    }
+    over    = local.contract.errors_alarm.over_percent
+    periods = local.contract.errors_alarm.minutes
+    missing = "notBreaching"
+  }
+}
+
+# Taken as they are, not made anew: one deploy later these go.
+moved {
+  from = aws_cloudwatch_metric_alarm.front_errors["api"]
+  to   = module.front_errors["api"].aws_cloudwatch_metric_alarm.this
+}
+
+moved {
+  from = aws_cloudwatch_metric_alarm.front_errors["gongzzang"]
+  to   = module.front_errors["gongzzang"].aws_cloudwatch_metric_alarm.this
 }
 
 # Traffic that would cost too much if it went on (contract cost_alarm), told as the errors above are.
-resource "aws_cloudwatch_metric_alarm" "front_cost" {
-  for_each            = local.fronts
-  alarm_name          = "perfectory-front-${each.key}-cost"
-  alarm_description   = "What ${each.value.public_hostname} answered in an hour costs over ${local.contract.cost_alarm.usd_a_day} USD a day if it goes on, the free tier aside. Cloudflare's analytics name the paths and the visitors."
-  threshold           = local.contract.cost_alarm.usd_a_day
-  comparison_operator = "GreaterThanThreshold"
-  evaluation_periods  = 1
-  treat_missing_data  = "notBreaching"
-  metric_query {
-    id          = "usd"
-    label       = "USD a day"
-    expression  = "24 * (requests * ${local.contract.cost_alarm.usd_per_million_requests} / 1000000 + bytes * ${local.contract.cost_alarm.usd_per_gb} / 1000000000)"
-    return_data = true
+module "front_cost" {
+  source   = "../alarm"
+  for_each = local.fronts
+  name     = "perfectory-front-${each.key}-cost"
+  broken   = "${each.value.public_hostname} 에 온 한 시간의 요청이 하루 이어지면 ${local.contract.cost_alarm.usd_a_day}달러를 넘음"
+  look     = "Cloudflare 의 통계에서 많이 불린 길과 부른 이"
+  act      = "한 사람이면 막고, 손님이 는 것이면 계약의 cost_alarm.usd_a_day 를 올림"
+  told     = "slack"
+  watch = {
+    queries = merge({ value = {
+      expression = "24 * (requests * ${local.contract.cost_alarm.usd_per_million_requests} / 1000000 + bytes * ${local.contract.cost_alarm.usd_per_gb} / 1000000000)"
+      } }, { for id, metric in { requests = "Requests", bytes = "BytesDownloaded" } : id => { of = {
+        namespace  = "AWS/CloudFront", metric = metric
+        dimensions = { DistributionId = aws_cloudfront_distribution.front[each.key].id, Region = "Global" }, statistic = "Sum", period = 3600
+    } } })
+    over    = local.contract.cost_alarm.usd_a_day
+    periods = 1
+    missing = "notBreaching"
   }
-  dynamic "metric_query" {
-    for_each = { requests = "Requests", bytes = "BytesDownloaded" }
-    content {
-      id = metric_query.key
-      metric {
-        namespace   = "AWS/CloudFront"
-        metric_name = metric_query.value
-        dimensions  = { DistributionId = aws_cloudfront_distribution.front[each.key].id, Region = "Global" }
-        stat        = "Sum"
-        period      = 3600
-      }
-    }
-  }
+}
+
+# Taken as they are, not made anew: one deploy later these go.
+moved {
+  from = aws_cloudwatch_metric_alarm.front_cost["api"]
+  to   = module.front_cost["api"].aws_cloudwatch_metric_alarm.this
+}
+
+moved {
+  from = aws_cloudwatch_metric_alarm.front_cost["gongzzang"]
+  to   = module.front_cost["gongzzang"].aws_cloudwatch_metric_alarm.this
 }
 
 resource "aws_budgets_budget" "free_tier" {

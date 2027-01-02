@@ -77,11 +77,11 @@ class CountFollowsTheLoad(unittest.TestCase):
         self.assertEqual({**of_cpu, "target_value": "${each.value.memory_target_percent}",
                           "predefined_metric_specification": [{"predefined_metric_type": "ECSServiceAverageMemoryUtilization"}]}, tracking)
         self.assertNotEqual(policy["name"], cpu["name"])
-        alarm = body("aws_cloudwatch_metric_alarm.scaled_out")
-        self.assertEqual(alarm["for_each"], "${local.memory_scaled_services}")
-        self.assertEqual((alarm["statistic"], alarm["period"], alarm["threshold"]), ("SampleCount", 3600, "${60 * each.value.min_tasks + 30}"))
-        hours = "${local.contract.alarms.scaled_out.hours}"
-        self.assertEqual((alarm["evaluation_periods"], alarm["datapoints_to_alarm"]), (hours, hours))
+        alarm = aws_stack.alarms()["scaled_out"]
+        self.assertEqual((alarm["for_each"], alarm["told"]), ("${local.memory_scaled_services}", "morning"))
+        watch = alarm["watch"]
+        self.assertEqual((watch["of"]["statistic"], watch["of"]["period"], watch["over"]), ("SampleCount", 3600, "${60 * each.value.min_tasks + 30}"))
+        self.assertEqual(watch["periods"], "${local.contract.alarms.scaled_out.hours}")
 
     def test_a_scaled_service_leaves_its_count_to_application_auto_scaling(self):
         identity = body("aws_ecs_service.identity")

@@ -83,18 +83,27 @@ resource "aws_appautoscaling_policy" "service_memory" {
 }
 
 # A leak would keep the added tasks (contract alarms.scaled_out). A task gives one CPU sample a minute, sixty an hour.
-resource "aws_cloudwatch_metric_alarm" "scaled_out" {
-  for_each            = local.memory_scaled_services
-  alarm_name          = "${each.key}-scaled-out"
-  alarm_description   = "The service ${each.key} has run more than its ${each.value.min_tasks} task(s) for ${local.contract.alarms.scaled_out.hours} hours: see whether its memory comes back when its visitors leave, or leaks."
-  namespace           = "AWS/ECS"
-  metric_name         = "CPUUtilization"
-  dimensions          = { ClusterName = aws_ecs_cluster.platform.name, ServiceName = each.key }
-  statistic           = "SampleCount"
-  period              = 3600
-  evaluation_periods  = local.contract.alarms.scaled_out.hours
-  datapoints_to_alarm = local.contract.alarms.scaled_out.hours
-  threshold           = 60 * each.value.min_tasks + 30
-  comparison_operator = "GreaterThanThreshold"
-  treat_missing_data  = "notBreaching"
+module "scaled_out" {
+  source   = "../alarm"
+  for_each = local.memory_scaled_services
+  name     = "${each.key}-scaled-out"
+  broken   = "${each.key} 가 ${local.contract.alarms.scaled_out.hours}시간째 ${each.value.min_tasks}대보다 많이 떠 있음"
+  look     = "손님이 빠졌을 때 메모리가 돌아오는지"
+  act      = "안 돌아오면 새는 것이므로 그 프로그램을 고침"
+  told     = "morning"
+  watch = {
+    of = {
+      namespace  = "AWS/ECS", metric = "CPUUtilization"
+      dimensions = { ClusterName = aws_ecs_cluster.platform.name, ServiceName = each.key }, statistic = "SampleCount", period = 3600
+    }
+    over    = 60 * each.value.min_tasks + 30
+    periods = local.contract.alarms.scaled_out.hours
+    missing = "notBreaching"
+  }
+}
+
+# Taken as they are, not made anew: one deploy later these go.
+moved {
+  from = aws_cloudwatch_metric_alarm.scaled_out["perfectory-platform-gongzzang"]
+  to   = module.scaled_out["perfectory-platform-gongzzang"].aws_cloudwatch_metric_alarm.this
 }

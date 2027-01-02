@@ -309,71 +309,98 @@ locals {
   slow_ms = var.next ? var.platform.answers.page_ms : var.platform.answers.write_ms
 }
 
-resource "aws_cloudwatch_metric_alarm" "failing" {
-  count               = var.door == null ? 0 : 1
-  alarm_name          = "${local.full_name}-failing"
-  alarm_description   = "Visitors got a failure for more than ${local.failed_percent}% of what they asked ${var.name} in five minutes. Look: its ERROR lines in ${aws_cloudwatch_log_group.this.name}. Do: if it began with a deployment, go back to the release before."
-  evaluation_periods  = 1
-  threshold           = local.failed_percent
-  comparison_operator = "GreaterThanThreshold"
-  treat_missing_data  = "notBreaching"
-  # One failure among a few requests is a large share and says little: a second makes it one.
-  metric_query {
-    id          = "percent"
-    label       = "failed %"
-    expression  = "IF(failed >= 2, 100 * failed / requests, 0)"
-    return_data = true
+module "failing" {
+  source = "../alarm"
+  count  = var.door == null ? 0 : 1
+  name   = "${local.full_name}-failing"
+  broken = "손님이 ${var.name} 에 물은 것의 ${local.failed_percent}% 넘게가 5분 동안 실패함"
+  look   = "${aws_cloudwatch_log_group.this.name} 의 ERROR 줄"
+  act    = "배포 뒤에 시작됐으면 앞 릴리스로 되돌림"
+  told   = "slack"
+  watch = {
+    # One failure among a few requests is a large share and says little: a second makes it one.
+    queries = merge({ value = { expression = "IF(failed >= 2, 100 * failed / requests, 0)" } }, {
+      for id, metric in { failed = "HTTPCode_Target_5XX_Count", requests = "RequestCount" } :
+      id => { of = { namespace = "AWS/ApplicationELB", metric = metric, dimensions = local.counted, statistic = "Sum", period = 300 } }
+    })
+    over    = local.failed_percent
+    periods = 1
+    missing = "notBreaching"
   }
-  dynamic "metric_query" {
-    for_each = { failed = "HTTPCode_Target_5XX_Count", requests = "RequestCount" }
-    content {
-      id = metric_query.key
-      metric {
-        namespace   = "AWS/ApplicationELB"
-        metric_name = metric_query.value
-        dimensions  = local.counted
-        stat        = "Sum"
-        period      = 300
-      }
-    }
-  }
+}
+
+# Taken as they are, not made anew: one deploy later these go.
+moved {
+  from = aws_cloudwatch_metric_alarm.failing[0]
+  to   = module.failing[0].aws_cloudwatch_metric_alarm.this
 }
 
 # A percentile of a few requests is the slowest of them (a paper being read takes seconds), so CloudWatch leaves the state
 # as it is until there are enough to say it, 200 for a 95th; until then the edge probe's walks tell of a slow service.
-resource "aws_cloudwatch_metric_alarm" "slow" {
-  count                                 = var.door == null ? 0 : 1
-  alarm_name                            = "${local.full_name}-slow"
-  alarm_description                     = "Visitors waited over ${local.slow_ms} ms for more than ${100 - var.platform.answers.fast_percent}% of what they asked ${var.name}, 15 minutes running. Look: the database's load and the service's CPU at that time. Do: find the slow statement, or raise its count in service.json."
-  namespace                             = "AWS/ApplicationELB"
-  metric_name                           = "TargetResponseTime"
-  dimensions                            = local.counted
-  extended_statistic                    = "p${var.platform.answers.fast_percent}"
-  period                                = 300
-  evaluation_periods                    = 3
-  threshold                             = local.slow_ms / 1000
-  comparison_operator                   = "GreaterThanThreshold"
-  treat_missing_data                    = "notBreaching"
-  evaluate_low_sample_count_percentiles = "ignore"
+module "slow" {
+  source = "../alarm"
+  count  = var.door == null ? 0 : 1
+  name   = "${local.full_name}-slow"
+  broken = "손님이 ${var.name} 에 물은 것의 ${100 - var.platform.answers.fast_percent}% 넘게가 ${local.slow_ms}ms 보다 오래 기다림, 15분째"
+  look   = "그 시각 DB 가 한꺼번에 하던 일과 서비스의 CPU"
+  act    = "느린 물음을 찾아 고치거나 service.json 의 대수를 올림"
+  told   = "slack"
+  watch = {
+    of = {
+      namespace = "AWS/ApplicationELB", metric = "TargetResponseTime", dimensions = local.counted
+      statistic = "p${var.platform.answers.fast_percent}", period = 300
+    }
+    over        = local.slow_ms / 1000
+    periods     = 3
+    missing     = "notBreaching"
+    few_samples = "ignore"
+  }
+}
+
+# Taken as they are, not made anew: one deploy later these go.
+moved {
+  from = aws_cloudwatch_metric_alarm.slow[0]
+  to   = module.slow[0].aws_cloudwatch_metric_alarm.this
 }
 
 # The count is reported only while a server is registered, so none is no number: that breaches too. A deployment starts the
 # new server before it takes the old one away, and ECS puts a dead one's successor up within the three minutes.
-resource "aws_cloudwatch_metric_alarm" "down" {
-  count               = var.door == null ? 0 : 1
-  alarm_name          = "${local.full_name}-down"
-  alarm_description   = "Visitors got no answer of ${var.name}: it has had no healthy server for three minutes. Look: the service's events in ECS, then the last lines of ${aws_cloudwatch_log_group.this.name}. Do: if it began with a deployment, go back to the release before."
-  namespace           = "AWS/ApplicationELB"
-  metric_name         = "HealthyHostCount"
-  dimensions          = local.counted
-  statistic           = "Maximum"
-  period              = 60
-  evaluation_periods  = 3
-  threshold           = 1
-  comparison_operator = "LessThanThreshold"
-  treat_missing_data  = "breaching"
+module "down" {
+  source = "../alarm"
+  count  = var.door == null ? 0 : 1
+  name   = "${local.full_name}-down"
+  broken = "손님이 ${var.name} 의 답을 하나도 못 받음: 산 서버가 3분째 0대"
+  look   = "ECS 의 그 서비스 사건, 그다음 ${aws_cloudwatch_log_group.this.name} 의 마지막 줄"
+  act    = "배포 뒤에 시작됐으면 앞 릴리스로 되돌림"
+  told   = "slack"
+  watch = {
+    of      = { namespace = "AWS/ApplicationELB", metric = "HealthyHostCount", dimensions = local.counted, statistic = "Maximum", period = 60 }
+    under   = 1
+    periods = 3
+    missing = "breaching"
+  }
   # Made once its first server answers, or it would ring at its making.
   depends_on = [aws_ecs_service.this]
+}
+
+# What someone sent and we failed: no share is waited for, since they may never send it again. Every service's count is one
+# number, which infra/aws alarms.tf watches. A Next server has no line of the shell's.
+resource "aws_cloudwatch_log_metric_filter" "sent_failed" {
+  count          = var.next ? 0 : 1
+  name           = "${local.full_name}-sent-failed"
+  log_group_name = aws_cloudwatch_log_group.this.name
+  pattern        = "{ $.fields.message = \"request\" && $.fields.status >= 500 && $.fields.method != \"GET\" && $.fields.method != \"HEAD\" }"
+  metric_transformation {
+    namespace = "${var.platform.project}/sent"
+    name      = "failed"
+    value     = "1"
+  }
+}
+
+# Taken as they are, not made anew: one deploy later these go.
+moved {
+  from = aws_cloudwatch_metric_alarm.down[0]
+  to   = module.down[0].aws_cloudwatch_metric_alarm.this
 }
 
 resource "aws_ecs_task_definition" "this" {

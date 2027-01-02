@@ -301,28 +301,31 @@ locals {
   screen_faults = local.contract.alarms.screen_faults
 }
 
-resource "aws_cloudwatch_log_metric_filter" "screen_faults" {
-  for_each       = local.screen_faults.alarms
-  name           = "${local.project}-gongzzang-${replace(each.key, "_", "-")}"
+resource "aws_cloudwatch_log_metric_filter" "screen_broken" {
+  name           = "${local.project}-gongzzang-screen-broken"
   log_group_name = module.gongzzang.log_group
-  pattern        = "{ $.event = \"${local.screen_faults.event}\" && (${join(" || ", [for kind in each.value : "$.kind = \"${kind}\""])}) }"
+  pattern        = "{ $.event = \"${local.screen_faults.event}\" && (${join(" || ", [for kind in local.screen_faults.kinds : "$.kind = \"${kind}\""])}) }"
   metric_transformation {
     namespace = "${local.project}/screen-faults"
-    name      = each.key
+    name      = "screen_broken"
     value     = "1"
   }
 }
 
-resource "aws_cloudwatch_metric_alarm" "screen_faults" {
-  for_each            = local.screen_faults.alarms
-  alarm_name          = "${local.project}-gongzzang-${replace(each.key, "_", "-")}"
-  alarm_description   = "${local.screen_faults.threshold} or more visitors' screens said ${join(" or ", each.value)} within ${local.screen_faults.period_seconds} s: read the lines in ${module.gongzzang.log_group} (prod-check logs-query, ${local.screen_faults.event}). OK means no more of them, not that it was mended."
-  namespace           = "${local.project}/screen-faults"
-  metric_name         = aws_cloudwatch_log_metric_filter.screen_faults[each.key].metric_transformation[0].name
-  statistic           = "Sum"
-  period              = local.screen_faults.period_seconds
-  evaluation_periods  = 1
-  threshold           = local.screen_faults.threshold
-  comparison_operator = "GreaterThanOrEqualToThreshold"
-  treat_missing_data  = "notBreaching"
+module "screen_broken" {
+  source = "../alarm"
+  name   = "${local.project}-gongzzang-screen-broken"
+  broken = "손님의 화면이나 지도가 깨짐: ${local.screen_faults.period_seconds / 60}분에 ${local.screen_faults.threshold}건 넘게"
+  look   = "${module.gongzzang.log_group} 의 ${local.screen_faults.event} 줄"
+  act    = "배포 뒤에 시작됐으면 앞 릴리스로 되돌림"
+  told   = "slack"
+  watch = {
+    of = {
+      namespace = "${local.project}/screen-faults", metric = aws_cloudwatch_log_metric_filter.screen_broken.metric_transformation[0].name
+      statistic = "Sum", period = local.screen_faults.period_seconds
+    }
+    at_least = local.screen_faults.threshold
+    periods  = 1
+    missing  = "notBreaching"
+  }
 }

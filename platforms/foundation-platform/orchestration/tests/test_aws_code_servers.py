@@ -67,10 +67,11 @@ class EveryLocationIsItsOwnCodeServer(unittest.TestCase):
         self.assertNotIn("definitions", dockerfile.split("FROM", 1)[1].replace("definitions.py", ""),
                          "the Dagster image holds no location's code")
 
-    def test_a_code_server_may_publish_to_the_alarm_topic_and_nothing_else(self):
+    def test_a_code_server_may_publish_to_the_alarm_topic_and_read_what_the_morning_tells_and_nothing_else(self):
         self.assertEqual([(statement["actions"], statement["resources"])
                           for statement in statements("data.aws_iam_policy_document.code_server").values()],
-                         [(["sns:Publish"], ["${aws_sns_topic.alarms.arn}"])])
+                         [(["sns:Publish"], ["${aws_sns_topic.alarms.arn}"]),
+                          (["cloudwatch:DescribeAlarmHistory", "cloudwatch:DescribeAlarms", "cloudwatch:GetMetricData"], ["*"])])
         path = aws_stack.contract()["ecs"]["run_role_path"]
         self.assertNotEqual(self.resources["aws_iam_role"]["code_server"].get("path"), path, "no run may carry it")
 

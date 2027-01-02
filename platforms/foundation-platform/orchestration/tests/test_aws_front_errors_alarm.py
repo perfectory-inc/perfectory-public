@@ -8,7 +8,7 @@ import json
 import unittest
 
 import aws_stack
-from aws_stack import PLATFORM, body
+from aws_stack import PLATFORM
 
 
 class TheFrontsErrorsAlarm(unittest.TestCase):
@@ -18,13 +18,11 @@ class TheFrontsErrorsAlarm(unittest.TestCase):
         names = grants["FrontDoorErrorsAlarm"]["Resource"].rpartition(":")[2]
         for each in ("front_errors", "front_cost"):
             with self.subTest(each):
-                alarm = body(f"aws_cloudwatch_metric_alarm.{each}", PLATFORM / "infra" / "cdn")
-                self.assertTrue(fnmatch.fnmatchcase(alarm["alarm_name"], names))
+                alarm = aws_stack.alarms(PLATFORM / "infra" / "cdn")[each]
+                self.assertTrue(fnmatch.fnmatchcase(alarm["name"], names))
 
     def test_a_minute_nobody_asked_anything_breaks_the_run(self) -> None:
-        alarm = body("aws_cloudwatch_metric_alarm.front_errors", PLATFORM / "infra" / "cdn")
-        self.assertEqual(alarm["treat_missing_data"], "notBreaching")
-        self.assertEqual(alarm["datapoints_to_alarm"], alarm["evaluation_periods"])
+        self.assertEqual(aws_stack.alarms(PLATFORM / "infra" / "cdn")["front_errors"]["watch"]["missing"], "notBreaching")
 
 
 if __name__ == "__main__":

@@ -68,17 +68,23 @@ locals {
   nat_baseline_bytes_per_period = one(data.aws_ec2_instance_type.nat.network_cards).baseline_bandwidth * 1e9 / 8 * 300
 }
 
-resource "aws_cloudwatch_metric_alarm" "nat_saturated" {
-  alarm_name          = "${local.project}-nat-saturated"
-  alarm_description   = "The NAT instance (${local.egress.nat.instance_type}) has sent over ${local.nat_saturated.percent} % of its baseline bandwidth for ${local.nat_saturated.window_minutes} minutes: loads' uploads to R2 slow and may fail; measure it and raise network.egress.nat.instance_type in the contract."
-  namespace           = "AWS/EC2"
-  metric_name         = "NetworkOut"
-  dimensions          = { AutoScalingGroupName = module.nat.name }
-  statistic           = "Sum"
-  period              = 300
-  evaluation_periods  = local.nat_saturated.window_minutes / 5
-  datapoints_to_alarm = local.nat_saturated.window_minutes / 5
-  threshold           = local.nat_baseline_bytes_per_period * local.nat_saturated.percent / 100
-  comparison_operator = "GreaterThanOrEqualToThreshold"
-  treat_missing_data  = "notBreaching"
+module "nat_saturated" {
+  source = "../alarm"
+  name   = "${local.project}-nat-saturated"
+  broken = "밖으로 나가는 길(NAT)이 ${local.nat_saturated.window_minutes}분째 ${local.nat_saturated.percent}% 넘게 참: 본인확인과 수집이 느려지거나 실패함"
+  look   = "그 시각에 돌던 수집"
+  act    = "그 수집을 멈추거나, 늘 그러면 계약의 network.egress.nat.instance_type(${local.egress.nat.instance_type})을 올림"
+  told   = "slack"
+  watch = {
+    of       = { namespace = "AWS/EC2", metric = "NetworkOut", dimensions = { AutoScalingGroupName = module.nat.name }, statistic = "Sum", period = 300 }
+    at_least = local.nat_baseline_bytes_per_period * local.nat_saturated.percent / 100
+    periods  = local.nat_saturated.window_minutes / 5
+    missing  = "notBreaching"
+  }
+}
+
+# Taken as they are, not made anew: one deploy later these go.
+moved {
+  from = aws_cloudwatch_metric_alarm.nat_saturated
+  to   = module.nat_saturated.aws_cloudwatch_metric_alarm.this
 }

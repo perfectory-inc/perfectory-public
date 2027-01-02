@@ -231,6 +231,18 @@ def judge(facts, platform, catalog=None):
     return {"paused": paused[1] if paused else None, "sources": sources, "steps": steps, "datasets": datasets}
 
 
+def read(connect):
+    """The document last written, None before the first."""
+    connection = connect()
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT document FROM catalog.data_status")
+            row = cursor.fetchone()
+    finally:
+        connection.close()
+    return row and row[0]
+
+
 def write(document, state, connect):
     """The tick's answer into the platform database: when it was judged, and the document when it changed. Outside AWS
     (no database named) nothing."""

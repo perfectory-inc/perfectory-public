@@ -178,16 +178,26 @@ resource "aws_cloudwatch_event_target" "backup_failed" {
 }
 
 # No copy finished in the vault for a day (contract backup.daily.late_reason).
-resource "aws_cloudwatch_metric_alarm" "backup_late" {
-  alarm_name          = "${local.project}-backup-late"
-  alarm_description   = "No backup finished in the vault ${aws_backup_vault.platform.name} for ${local.backup.daily.late_after_hours} hours: the daily copy did not run. AWS Backup console, Jobs."
-  namespace           = "AWS/Backup"
-  metric_name         = "NumberOfBackupJobsCompleted"
-  dimensions          = { BackupVaultName = aws_backup_vault.platform.name }
-  statistic           = "Sum"
-  period              = 3600
-  evaluation_periods  = local.backup.daily.late_after_hours
-  threshold           = 1
-  comparison_operator = "LessThanThreshold"
-  treat_missing_data  = "breaching"
+module "backup_late" {
+  source = "../alarm"
+  name   = "${local.project}-backup-late"
+  broken = "${local.backup.daily.late_after_hours}시간째 끝난 백업이 없음: 지금 DB 를 잃으면 하루보다 많이 잃음"
+  look   = "AWS Backup 의 Jobs. 금고는 ${aws_backup_vault.platform.name}"
+  act    = "백업을 손으로 한 번 돌리고, 안 돈 까닭을 고침"
+  told   = "slack"
+  watch = {
+    of = {
+      namespace  = "AWS/Backup", metric = "NumberOfBackupJobsCompleted"
+      dimensions = { BackupVaultName = aws_backup_vault.platform.name }, statistic = "Sum", period = 3600
+    }
+    under   = 1
+    periods = local.backup.daily.late_after_hours
+    missing = "breaching"
+  }
+}
+
+# Taken as they are, not made anew: one deploy later these go.
+moved {
+  from = aws_cloudwatch_metric_alarm.backup_late
+  to   = module.backup_late.aws_cloudwatch_metric_alarm.this
 }

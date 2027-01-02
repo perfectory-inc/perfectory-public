@@ -185,6 +185,11 @@ def body(address: str, directory: pathlib.Path | None = None):
     return dict(blocks(directory))[address]
 
 
+def alarms(directory: pathlib.Path | None = None) -> dict[str, dict]:
+    """{name: call} of every alarm a stack makes (infra/alarm), what it is told with and what it watches."""
+    return {name: call for name, call in stack(directory)["module"].items() if call["source"] == "../alarm"}
+
+
 def expressions(value) -> list[str]:
     """The source text of every expression in a value, in the order the parser gives them."""
     if isinstance(value, dict):

@@ -18,14 +18,15 @@ fired as it left INSUFFICIENT_DATA. So not-running waits a window longer than a 
 only by one EventBridge rule, after ALARM.
 """
 
+import ast
 import json
 import re
 import unittest
 
 import aws_stack
-from aws_stack import body, references
+from aws_stack import alarms, body, references
 
-PER_SERVICE = ("aws_ecs_task_definition.dagster", "aws_ecs_service.dagster", "aws_cloudwatch_metric_alarm.dagster_not_running")
+PER_SERVICE = ("aws_ecs_task_definition.dagster", "aws_ecs_service.dagster")
 
 
 class EveryProcessIsItsOwnService(unittest.TestCase):
@@ -62,17 +63,13 @@ class EveryProcessIsItsOwnService(unittest.TestCase):
         self.assertIn("local.dagster_processes", references(service["deployment_minimum_healthy_percent"]))
         self.assertIn("local.dagster_processes", references(service["deployment_maximum_percent"]))
 
-    def test_each_service_has_its_not_running_alarm(self):
-        alarm = body("aws_cloudwatch_metric_alarm.dagster_not_running")
-        self.assertIn("aws_ecs_service.dagster", references(alarm["dimensions"]))
-        self.assertIn("each.key", references(alarm["alarm_name"]))
-
-    def test_not_running_waits_the_contracts_window_of_one_minute_periods_all_breaching(self):
-        alarm = body("aws_cloudwatch_metric_alarm.dagster_not_running")
-        window = "${local.contract.alarms.not_running.window_minutes}"
-        self.assertEqual(alarm["period"], 60)
-        self.assertEqual((alarm["evaluation_periods"], alarm["datapoints_to_alarm"]), (window, window))
-        self.assertEqual(alarm["treat_missing_data"], "breaching")
+    def test_each_service_has_its_not_running_alarm_over_the_contracts_window_of_one_minute_periods(self):
+        alarm = alarms()["dagster_not_running"]
+        self.assertEqual((alarm["for_each"], alarm["told"]), ("${local.dagster.services}", "slack"))
+        watch = alarm["watch"]
+        self.assertIn("aws_ecs_service.dagster", references(watch["of"]["dimensions"]))
+        self.assertEqual((watch["of"]["period"], watch["periods"], watch["under"], watch["missing"]),
+                         (60, "${local.contract.alarms.not_running.window_minutes}", 1, "breaching"))
         declared = aws_stack.contract()["alarms"]["not_running"]["window_minutes"]
         # 2 min 22 s without a daemon task on 2026-11-27 (#1770's apply): the window must outlast it.
         self.assertGreater(declared * 60, 142)
@@ -90,15 +87,43 @@ class AFailingSensorIsNamed(unittest.TestCase):
         self.assertEqual((metric["name"], metric["namespace"], metric["value"], metric["default_value"]),
                          ("${local.contract.alarms.sensor_ticks_failing.metric}",
                           "${local.contract.alarms.sensor_ticks_failing.namespace}", "1", "0"))
-        alarm = body("aws_cloudwatch_metric_alarm.sensor_ticks_failing")
-        self.assertEqual((alarm["statistic"], alarm["period"], alarm["threshold"], alarm["comparison_operator"]),
-                         ("Sum", 300, 1, "GreaterThanOrEqualToThreshold"))
-        self.assertEqual(alarm["evaluation_periods"], "${local.contract.alarms.sensor_ticks_failing.window_minutes / 5}")
-        self.assertEqual(alarm["datapoints_to_alarm"], alarm["evaluation_periods"])
-        self.assertEqual(references(alarm["metric_name"]),
+        watch = alarms()["sensor_ticks_failing"]["watch"]
+        self.assertEqual((watch["of"]["statistic"], watch["of"]["period"], watch["at_least"], watch["periods"]),
+                         ("Sum", 300, 1, "${local.contract.alarms.sensor_ticks_failing.window_minutes / 5}"))
+        self.assertEqual(references(watch["of"]["metric"]),
                          ["aws_cloudwatch_log_metric_filter.sensor_tick_failed.metric_transformation[0].name"])
         self.assertEqual(declared["window_minutes"] % 5, 0, "whole 5-minute periods")
         self.assertGreaterEqual(declared["window_minutes"], 15, "longer than a code server's restart in a deploy")
+
+
+class AClosedEyeIsTold(unittest.TestCase):
+    def test_each_sensor_that_judges_the_data_is_counted_by_the_line_it_writes_and_no_line_is_an_alarm(self):
+        declared = aws_stack.contract()["alarms"]["judging"]
+        counted = body("aws_cloudwatch_log_metric_filter.judged")
+        self.assertEqual((counted["log_group_name"], counted["pattern"].replace("\\", "")),
+                         ("${aws_cloudwatch_log_group.dagster.name}", '"${local.contract.alarms.judging.says} ${each.key}"'))
+        alarm = alarms()["nobody_judges"]
+        self.assertEqual((alarm["told"], alarm["watch"]["under"], alarm["watch"]["missing"], alarm["watch"]["periods"]),
+                         ("slack", 1, "breaching", "${local.contract.alarms.judging.window_minutes / 5}"))
+        self.assertEqual(declared["window_minutes"] % 5, 0, "whole 5-minute periods")
+        self.assertGreaterEqual(declared["window_minutes"], 15, "longer than a code server's restart in a deploy")
+
+
+class WhatSomeoneSentAndWeFailedIsTold(unittest.TestCase):
+    def test_every_service_of_the_shell_counts_it_and_one_alarms(self):
+        for name in ("listing_api", "data_api"):
+            counted = body(f"aws_cloudwatch_log_metric_filter.{name}_sent_failed")
+            self.assertEqual(counted["log_group_name"], f"${{aws_cloudwatch_log_group.{name}.name}}")
+            for word in ('$.fields.message = "request"', "$.fields.status >= 500", '$.fields.method != "GET"'):
+                self.assertIn(word, counted["pattern"].replace("\\", ""))
+        alarm = alarms()["sent_failed"]
+        self.assertEqual((alarm["told"], alarm["watch"]["at_least"], alarm["watch"]["of"]["namespace"]), ("slack", 1, "${local.project}/sent"))
+
+    def test_the_line_it_counts_is_the_shell_s(self):
+        shell = aws_stack.PLATFORM / "crates" / "technical" / "service-shell" / "src"
+        line = (shell / "request.rs").read_text(encoding="utf-8")
+        self.assertIn('%method, route, status = status.as_u16(), ms, code, cause, who, "request")', line)
+        self.assertRegex((shell / "run.rs").read_text(encoding="utf-8"), r"tracing_subscriber::fmt\(\)\s*\.json\(\)", "its fields stand under `fields`")
 
 
 class AServicesErrorLineIsTold(unittest.TestCase):
@@ -115,34 +140,31 @@ class AServicesErrorLineIsTold(unittest.TestCase):
         for name in services:
             self.assertEqual(counted[name], {"group": "${aws_cloudwatch_log_group.%s.name}" % name.replace("-", "_"),
                                              "pattern": "%ERROR|Error:%" if name == "gongzzang" else '"ERROR"'})
+        source = ast.parse((aws_stack.PLATFORM / "orchestration" / "foundation_dagster" / "morning.py").read_text(encoding="utf-8"))
+        [named] = [node.value for node in source.body if isinstance(node, ast.Assign) and node.targets[0].id == "SERVICES"]
+        self.assertEqual(set(ast.literal_eval(named)), services, "a service counted that the morning message does not name")
         filtered = body("aws_cloudwatch_log_metric_filter.logged_errors")
         self.assertEqual((filtered["for_each"], filtered["log_group_name"], filtered["pattern"]),
                          ("${local.logged_errors}", "${each.value.group}", "${each.value.pattern}"))
-        alarm = body("aws_cloudwatch_metric_alarm.logged_errors")
-        self.assertEqual((alarm["for_each"], alarm["statistic"], alarm["evaluation_periods"], alarm["threshold"],
-                          alarm["comparison_operator"], alarm["treat_missing_data"]),
-                         ("${local.logged_errors}", "Sum", 1, 1, "GreaterThanOrEqualToThreshold", "notBreaching"))
-        self.assertIn("each.key", alarm["alarm_name"], "the channel shows the name alone")
+        alarm = alarms()["logged_errors"]
+        self.assertEqual((alarm["for_each"], alarm["watch"]["at_least"], alarm["watch"]["periods"], alarm["watch"]["missing"]),
+                         ("${local.logged_errors}", 1, 1, "notBreaching"))
+        self.assertIn("each.key", alarm["name"])
 
 
 class AVisitorsBrokenScreenIsTold(unittest.TestCase):
     # 2026-12-26: the error screen wrote to the visitor's own console, so nobody here ever saw one.
-    def test_the_page_and_the_map_alarm_apart_and_not_on_one_line_anyone_could_send(self):
+    def test_a_broken_page_or_map_alarms_and_not_on_one_line_anyone_could_send(self):
         declared = aws_stack.contract()["alarms"]["screen_faults"]
-        self.assertEqual(declared["alarms"], {"page_broken": ["page_broken"], "map_broken": ["map_layers_missing", "map_failed"]})
+        self.assertEqual(declared["kinds"], ["page_broken", "map_layers_missing", "map_failed"])
         self.assertGreater(declared["threshold"], 1)
-        filtered = body("aws_cloudwatch_log_metric_filter.screen_faults")
-        self.assertEqual((filtered["for_each"], filtered["log_group_name"]),
-                         ("${local.screen_faults.alarms}", "${aws_cloudwatch_log_group.gongzzang.name}"))
+        filtered = body("aws_cloudwatch_log_metric_filter.screen_broken")
+        self.assertEqual(filtered["log_group_name"], "${aws_cloudwatch_log_group.gongzzang.name}")
         self.assertEqual(filtered["pattern"].replace("\\", ""),
                          '{ $.event = "${local.screen_faults.event}" && '
-                         '(${join(" || ", [for kind in each.value : "$.kind = "${kind}""])}) }')
-        alarm = body("aws_cloudwatch_metric_alarm.screen_faults")
-        self.assertEqual((alarm["for_each"], alarm["statistic"], alarm["threshold"], alarm["comparison_operator"],
-                          alarm["treat_missing_data"]),
-                         ("${local.screen_faults.alarms}", "Sum", "${local.screen_faults.threshold}",
-                          "GreaterThanOrEqualToThreshold", "notBreaching"))
-        self.assertIn("each.key", alarm["alarm_name"], "the channel shows the name alone")
+                         '(${join(" || ", [for kind in local.screen_faults.kinds : "$.kind = "${kind}""])}) }')
+        watch = alarms()["screen_broken"]["watch"]
+        self.assertEqual((watch["at_least"], watch["missing"]), ("${local.screen_faults.threshold}", "notBreaching"))
 
 
 class BothDatabasesAlarmOnWhatOnlyAPersonRaises(unittest.TestCase):
@@ -157,24 +179,32 @@ class BothDatabasesAlarmOnWhatOnlyAPersonRaises(unittest.TestCase):
             self.assertIn(signal["missing"], ("missing", "notBreaching"), name)
             # The stacks send a pN as an extended statistic, anything else as a statistic.
             self.assertRegex(signal["statistic"], r"^(Average|Minimum|Maximum|Sum|SampleCount|p\d+)$", name)
-        for directory, contract in ((aws_stack.BASE, "local.contract"),
-                                    (aws_stack.PLATFORM / "infra" / "aws-lakekeeper", "local.platform")):
-            alarm = body("aws_cloudwatch_metric_alarm.database_load", directory)
-            self.assertEqual(alarm["for_each"], "${%s.alarms.database.load}" % contract, directory)
-            self.assertEqual((alarm["metric_name"], alarm["threshold"], alarm["evaluation_periods"]),
-                             ("${each.value.metric}", "${each.value.threshold}", "${each.value.periods}"))
+        alarm = alarms(aws_stack.BASE)["database_load"]
+        self.assertEqual((alarm["for_each"], alarm["act"]), ("${local.contract.alarms.database.load}", "${each.value.then}"))
+        self.assertEqual((alarm["watch"]["of"]["metric"], alarm["watch"]["periods"]), ("${each.value.metric}", "${each.value.periods}"))
+        # What nobody can take back soon wakes somebody; what only makes it slow does not.
+        self.assertEqual({name for name, signal in load.items() if signal.get("told") == "morning"}, {"load"})
+        self.assertEqual(alarms(aws_stack.BASE)["database"]["told"], "morning")
+        catalog = body("aws_cloudwatch_metric_alarm.database_load", aws_stack.PLATFORM / "infra" / "aws-lakekeeper")
+        self.assertEqual(catalog["for_each"], "${local.platform.alarms.database.load}")
 
 
 class EveryAlarmTakesOneWayToTheChannel(unittest.TestCase):
     # 2026-12-22: an alarm's own action reached the topic in CloudWatch's format and never the channel; custom
     # notifications did (contract alarms.route_reason).
-    def test_no_alarm_of_either_stack_has_an_action_of_its_own(self):
-        for directory in (aws_stack.BASE, aws_stack.STACK, aws_stack.PLATFORM / "infra" / "aws-lakekeeper", aws_stack.PLATFORM / "infra" / "cdn"):
-            alarms = [(address, value) for address, value in aws_stack.blocks(directory)
-                      if address.startswith(("aws_cloudwatch_metric_alarm.", "aws_cloudwatch_composite_alarm."))]
-            self.assertTrue(alarms, directory)
-            for address, value in alarms:
-                self.assertEqual({"alarm_actions", "ok_actions", "insufficient_data_actions"} & set(value), set(), address)
+    def test_every_alarm_is_made_by_the_one_part_that_asks_for_its_words(self):
+        infra = aws_stack.PLATFORM / "infra"
+        made = {path.relative_to(infra).as_posix() for path in infra.glob("*/*.tf")
+                if re.search(r'resource "aws_cloudwatch_(metric|composite)_alarm"', path.read_text(encoding="utf-8"))}
+        # The catalog's go with its server, and the probe's with the walks that take their place.
+        self.assertEqual(made, {"alarm/main.tf", "aws-lakekeeper/alarms.tf", "aws/edge-probe.tf"})
+        part = aws_stack.files_of([infra / "alarm" / "main.tf"])
+        self.assertEqual({name for name, variable in part["variable"].items() if "default" in variable}, set(), "nothing may be left unsaid")
+        for directory in (infra / "alarm", infra / "aws-lakekeeper", aws_stack.STACK):
+            for type_, named in aws_stack.stack(directory)["resource"].items():
+                if type_ == "aws_cloudwatch_metric_alarm":
+                    for name, alarm in named.items():
+                        self.assertEqual({"alarm_actions", "ok_actions", "insufficient_data_actions"} & set(alarm), set(), name)
 
     def test_the_rule_tells_every_alarm_of_the_account_and_its_ok_after_it(self):
         pattern = body("aws_cloudwatch_event_rule.alarm_state")["event_pattern"]
@@ -183,17 +213,16 @@ class EveryAlarmTakesOneWayToTheChannel(unittest.TestCase):
         # Into ALARM from any state, INSUFFICIENT_DATA too; into OK from ALARM alone. No name or prefix of a stack.
         self.assertEqual(pattern.count("previousState"), 1)
         self.assertNotIn("INSUFFICIENT_DATA", pattern)
-        self.assertEqual(references(pattern), [], "it names no alarm: a new one is told from the day it is made")
+        self.assertEqual(references(pattern), ["path.module"], "it names no alarm: a new one is told from the day it is made")
         # An alarm of us-east-1 (CloudFront's) reaches this rule through the bus, whole and under no rule of its own.
         relay, target = body("aws_cloudwatch_event_rule.alarm_state_global"), body("aws_cloudwatch_event_target.alarm_state_global")
         self.assertEqual((relay["region"], target["region"], references(relay["event_pattern"])), ("us-east-1", "us-east-1", []))
         self.assertNotIn("alarmName", relay["event_pattern"])
         self.assertEqual(target["arn"], "arn:aws:events:${local.contract.region}:${local.contract.account.id}:event-bus/default")
-        # Left out by name: Application Auto Scaling's own, and going into ALARM the near-limit ones (told by service).
-        self.assertEqual(sorted(set(re.findall(r'"([^"]*\*[^"]*)"', pattern))), ["*-near-limit", "TargetTracking-*"])
-        for address, value in aws_stack.blocks():
-            if address.startswith("aws_cloudwatch_metric_alarm."):
-                self.assertEqual(value["alarm_name"].endswith("-near-limit"), address.endswith(".near_limit"), address)
+        # Left out: Application Auto Scaling's own, by name, and those whose words say that the morning tells them.
+        self.assertEqual(sorted(set(re.findall(r'"([^"]*\*[^"]*)"', pattern))), ["TargetTracking-*"])
+        self.assertIn("told.mark", pattern)
+        self.assertIn("exists = false", pattern, "one made by hand with no words is told too")
 
     def test_the_target_publishes_a_custom_notification_through_its_own_role(self):
         target = body("aws_cloudwatch_event_target.alarm_state")
@@ -201,13 +230,14 @@ class EveryAlarmTakesOneWayToTheChannel(unittest.TestCase):
         self.assertEqual(target["role_arn"], "${aws_iam_role.alarm_ok.arn}")
         transformer = target["input_transformer"][0] if isinstance(target["input_transformer"], list) else target["input_transformer"]
         template, paths = transformer["input_template"], transformer["input_paths"]
-        self.assertEqual(set(paths), {"alarm", "was", "state", "time"}, "metadata only on this topic")
+        self.assertEqual(set(paths), {"alarm", "words", "was", "state", "time"}, "metadata only on this topic")
         for name in paths:
             self.assertIn(f"<{name}>", template, "a placeholder EventBridge substitutes, not an escaped one")
             template = template.replace(f"<{name}>", name)
         notification = json.loads(template)
         self.assertEqual((notification["version"], notification["source"]), ("1.0", "custom"))
         self.assertEqual(notification["content"]["title"], "state: alarm")
+        self.assertTrue(notification["content"]["description"].startswith("words"), "what nobody can do comes first")
         publish = aws_stack.statements("data.aws_iam_policy_document.alarm_ok")
         self.assertEqual([statement["actions"] for statement in publish.values()], [["sns:Publish"]])
         # The topic's policy is AWS's default owner statement, kept, and the contract's AWS services on this account's
@@ -224,6 +254,19 @@ class EveryAlarmTakesOneWayToTheChannel(unittest.TestCase):
                          ["alarms"]["service_publishers"], ["budgets.amazonaws.com", "costalerts.amazonaws.com"])
 
 
+class AServiceThatCannotStartIsTold(unittest.TestCase):
+    def test_ecs_s_own_events_of_every_service_are_told_and_none_is_named(self):
+        rule, target = body("aws_cloudwatch_event_rule.service_cannot_start"), body("aws_cloudwatch_event_target.service_cannot_start")
+        self.assertIn('"ECS Service Action"', rule["event_pattern"])
+        self.assertEqual(references(rule["event_pattern"]), [])
+        self.assertEqual((target["arn"], target["role_arn"]), ("${aws_sns_topic.alarms.arn}", "${aws_iam_role.alarm_ok.arn}"))
+        [transformer] = target["input_transformer"]
+        template = transformer["input_template"]
+        for name in transformer["input_paths"]:
+            self.assertIn(f"<{name}>", template)
+        self.assertEqual(json.loads(template)["source"], "custom")
+
+
 class EveryAlwaysOnServiceIsNamedNearItsLimit(unittest.TestCase):
     # W147 (owner 2026-12-16, structure before rules): one alarm a resource over every ECS service of the account, by a
     # Metrics Insights query grouped by service (a multi time series alarm), so no list of services can leave one out.
@@ -237,27 +280,10 @@ class EveryAlwaysOnServiceIsNamedNearItsLimit(unittest.TestCase):
             self.assertIn('FROM SCHEMA("AWS/ECS", ClusterName, ServiceName)', query)
             self.assertIn("GROUP BY ClusterName, ServiceName ORDER BY", query, "a contributor per service")
             self.assertNotIn("WHERE", query, "every service of every cluster, none named")
-        alarm = body("aws_cloudwatch_metric_alarm.near_limit")
-        self.assertEqual(alarm["for_each"], "${local.near_limit}")
-        [query] = alarm["metric_query"]
-        self.assertEqual((query["expression"], query["period"], query["return_data"]), ("${each.value.query}", 300, True))
-        self.assertEqual(alarm["evaluation_periods"], 3)
-        for address, _ in aws_stack.blocks(aws_stack.PLATFORM / "infra" / "aws-lakekeeper"):
-            self.assertFalse(address.startswith("aws_cloudwatch_metric_alarm.near_limit"), "one alarm, not one a stack")
-
-    def test_each_service_that_crosses_is_named_in_the_channel(self):
-        rule = body("aws_cloudwatch_event_rule.near_limit_contributor")
-        pattern = rule["event_pattern"]
-        for word in ('"aws.cloudwatch"', '"CloudWatch Alarm Contributor State Change"', '["ALARM"]'):
-            self.assertIn(word, pattern)
-        self.assertIn("aws_cloudwatch_metric_alarm.near_limit", references(pattern))
-        target = body("aws_cloudwatch_event_target.near_limit_contributor")
-        self.assertEqual((target["arn"], target["role_arn"]), ("${aws_sns_topic.alarms.arn}", "${aws_iam_role.alarm_ok.arn}"))
-        transformer = target["input_transformer"][0] if isinstance(target["input_transformer"], list) else target["input_transformer"]
-        self.assertEqual(transformer["input_paths"]["service"], "$.detail.alarmContributor.attributes.ServiceName")
-        notification = json.loads(transformer["input_template"].replace("<service>", "s").replace("<cluster>", "c")
-                                  .replace("<alarm>", "a").replace("<time>", "t"))
-        self.assertEqual((notification["version"], notification["source"]), ("1.0", "custom"))
+        alarm = alarms()["near_limit"]
+        self.assertEqual((alarm["for_each"], alarm["told"]), ("${local.near_limit}", "morning"))
+        self.assertEqual(alarm["watch"]["queries"], {"value": {"expression": "${each.value.query}", "period": 300}})
+        self.assertEqual(alarm["watch"]["periods"], 3)
 
     def test_the_thresholds_are_the_contracts(self):
         near = body("local.near_limit")
@@ -265,7 +291,7 @@ class EveryAlwaysOnServiceIsNamedNearItsLimit(unittest.TestCase):
         self.assertEqual(near["cpu"]["percent"], "${local.contract.alarms.near_limit.cpu_percent}")
         declared = aws_stack.contract()["alarms"]["near_limit"]
         self.assertEqual((declared["memory_percent"], declared["cpu_percent"]), (90, 90), "sustained 90 % (W147)")
-        self.assertEqual(body("aws_cloudwatch_metric_alarm.near_limit")["threshold"], "${each.value.percent}")
+        self.assertEqual(alarms()["near_limit"]["watch"]["over"], "${each.value.percent}")
 
 if __name__ == "__main__":
     unittest.main()

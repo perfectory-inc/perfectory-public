@@ -365,11 +365,6 @@ moved {
   to   = aws_ecs_service.dagster["daemon"]
 }
 
-moved {
-  from = aws_cloudwatch_metric_alarm.dagster_not_running
-  to   = aws_cloudwatch_metric_alarm.dagster_not_running["daemon"]
-}
-
 resource "aws_ecs_service" "dagster" {
   for_each                           = local.dagster.services
   name                               = each.value.name
@@ -430,20 +425,34 @@ resource "terraform_data" "service_capacity" {
 # ECS publishes a running service's CPU every minute; with no task there is no datapoint, which counts
 # as breaching. So an alarm fires when its process has had no task for the contract's window, whatever stopped it:
 # every one of that many one-minute periods (alarms.not_running), longer than a deploy's stop.
-resource "aws_cloudwatch_metric_alarm" "dagster_not_running" {
-  for_each            = local.dagster.services
-  alarm_name          = "${local.project}-dagster-${each.key}-not-running"
-  alarm_description   = "The Dagster ${each.key} (service ${each.value.name}) has had no running task for ${local.contract.alarms.not_running.window_minutes} minutes."
-  namespace           = "AWS/ECS"
-  metric_name         = "CPUUtilization"
-  dimensions          = { ClusterName = aws_ecs_cluster.platform.name, ServiceName = aws_ecs_service.dagster[each.key].name }
-  statistic           = "SampleCount"
-  period              = 60
-  evaluation_periods  = local.contract.alarms.not_running.window_minutes
-  datapoints_to_alarm = local.contract.alarms.not_running.window_minutes
-  threshold           = 1
-  comparison_operator = "LessThanThreshold"
-  treat_missing_data  = "breaching"
+module "dagster_not_running" {
+  source   = "../alarm"
+  for_each = local.dagster.services
+  name     = "${local.project}-dagster-${each.key}-not-running"
+  broken   = "Dagster 의 ${each.key} 가 ${local.contract.alarms.not_running.window_minutes}분째 안 떠 있음"
+  look     = "ECS 의 서비스 ${each.value.name} 의 사건"
+  act      = "일부러 멈춘 것이 아니면 앞 릴리스로 되돌림"
+  told     = "slack"
+  watch = {
+    of = {
+      namespace  = "AWS/ECS", metric = "CPUUtilization"
+      dimensions = { ClusterName = aws_ecs_cluster.platform.name, ServiceName = aws_ecs_service.dagster[each.key].name }, statistic = "SampleCount", period = 60
+    }
+    under   = 1
+    periods = local.contract.alarms.not_running.window_minutes
+    missing = "breaching"
+  }
+}
+
+# Taken as they are, not made anew: one deploy later these go.
+moved {
+  from = aws_cloudwatch_metric_alarm.dagster_not_running["daemon"]
+  to   = module.dagster_not_running["daemon"].aws_cloudwatch_metric_alarm.this
+}
+
+moved {
+  from = aws_cloudwatch_metric_alarm.dagster_not_running["webserver"]
+  to   = module.dagster_not_running["webserver"].aws_cloudwatch_metric_alarm.this
 }
 
 # Every always-on service near its task size (contract alarms.near_limit): memory above its share
@@ -455,54 +464,38 @@ resource "aws_cloudwatch_metric_alarm" "dagster_not_running" {
 # a service's metric is its process's; a one-off task is no service and has no such series.
 locals {
   near_limit = {
-    memory = { query = "SELECT MAX(MemoryUtilization) FROM SCHEMA(\"AWS/ECS\", ClusterName, ServiceName) GROUP BY ClusterName, ServiceName ORDER BY MAX() DESC", percent = local.contract.alarms.near_limit.memory_percent }
-    cpu    = { query = "SELECT AVG(CPUUtilization) FROM SCHEMA(\"AWS/ECS\", ClusterName, ServiceName) GROUP BY ClusterName, ServiceName ORDER BY AVG() DESC", percent = local.contract.alarms.near_limit.cpu_percent }
+    memory = { what = "메모리", query = "SELECT MAX(MemoryUtilization) FROM SCHEMA(\"AWS/ECS\", ClusterName, ServiceName) GROUP BY ClusterName, ServiceName ORDER BY MAX() DESC", percent = local.contract.alarms.near_limit.memory_percent }
+    cpu    = { what = "CPU", query = "SELECT AVG(CPUUtilization) FROM SCHEMA(\"AWS/ECS\", ClusterName, ServiceName) GROUP BY ClusterName, ServiceName ORDER BY AVG() DESC", percent = local.contract.alarms.near_limit.cpu_percent }
   }
 }
 
-# The alarm enters ALARM once, with its first service, and a second service would say nothing. Each
-# service that crosses sends its own contributor event, and the rule below names it in the channel.
-resource "aws_cloudwatch_metric_alarm" "near_limit" {
-  for_each            = local.near_limit
-  alarm_name          = "${local.project}-services-${each.key}-near-limit"
-  alarm_description   = "An ECS service has used over ${each.value.percent} % of its task's ${each.key} for 15 minutes (the contributor names it): measure it and raise its size in the contract."
-  evaluation_periods  = 3
-  threshold           = each.value.percent
-  comparison_operator = "GreaterThanThreshold"
-  treat_missing_data  = "missing"
-  metric_query {
-    id          = "services"
-    expression  = each.value.query
-    period      = 300
-    return_data = true
+# The alarm enters ALARM once, with its first service: which ones crossed is in its history, where the morning message
+# reads them (orchestration/foundation_dagster/morning.py).
+module "near_limit" {
+  source   = "../alarm"
+  for_each = local.near_limit
+  name     = "${local.project}-services-${each.key}-near-limit"
+  broken   = "서비스가 제 ${each.value.what}의 ${each.value.percent}% 넘게를 15분째 씀"
+  look     = "그 서비스의 ${each.value.what} 그래프"
+  act      = "재 보고 계약이나 service.json 의 크기를 올림"
+  told     = "morning"
+  watch = {
+    queries = { value = { expression = each.value.query, period = 300 } }
+    over    = each.value.percent
+    periods = 3
+    missing = "missing"
   }
 }
 
-resource "aws_cloudwatch_event_rule" "near_limit_contributor" {
-  name        = "${local.contract.alarms.topic}-near-limit-service"
-  description = "A service crossed its near-limit share (a contributor of a near_limit alarm went to ALARM)."
-  event_pattern = jsonencode({
-    source        = ["aws.cloudwatch"]
-    "detail-type" = ["CloudWatch Alarm Contributor State Change"]
-    resources     = [for alarm in aws_cloudwatch_metric_alarm.near_limit : alarm.arn]
-    detail        = { state = { value = ["ALARM"] } }
-  })
+# Taken as they are, not made anew: one deploy later these go.
+moved {
+  from = aws_cloudwatch_metric_alarm.near_limit["memory"]
+  to   = module.near_limit["memory"].aws_cloudwatch_metric_alarm.this
 }
 
-resource "aws_cloudwatch_event_target" "near_limit_contributor" {
-  rule     = aws_cloudwatch_event_rule.near_limit_contributor.name
-  arn      = data.aws_sns_topic.alarms.arn
-  role_arn = data.aws_iam_role.alarm_ok.arn
-  input_transformer {
-    input_paths = {
-      alarm   = "$.detail.alarmName", time = "$.detail.state.timestamp",
-      cluster = "$.detail.alarmContributor.attributes.ClusterName", service = "$.detail.alarmContributor.attributes.ServiceName"
-    }
-    # A literal template, as alarm_state's (names and time only: the topic carries metadata only).
-    input_template = <<-EOT
-      {"version": "1.0", "source": "custom", "content": {"textType": "client-markdown", "title": "Near limit: <service>", "description": "The service <service> (cluster <cluster>) crossed <alarm> at <time>: measure it and raise its size in the contract."}}
-    EOT
-  }
+moved {
+  from = aws_cloudwatch_metric_alarm.near_limit["cpu"]
+  to   = module.near_limit["cpu"].aws_cloudwatch_metric_alarm.this
 }
 
 # A sensor whose ticks keep failing sends nothing, and nothing said so: from 2026-12-10 19:50Z the lane incident
@@ -522,18 +515,28 @@ resource "aws_cloudwatch_log_metric_filter" "sensor_tick_failed" {
   }
 }
 
-resource "aws_cloudwatch_metric_alarm" "sensor_ticks_failing" {
-  alarm_name          = "${local.project}-dagster-sensor-ticks-failing"
-  alarm_description   = "A Dagster sensor's ticks have failed in every 5 minutes for ${local.contract.alarms.sensor_ticks_failing.window_minutes} minutes: a failing sensor sends nothing. The daemon's log (${aws_cloudwatch_log_group.dagster.name}, \"Sensor daemon caught an error for sensor\") names it."
-  namespace           = local.contract.alarms.sensor_ticks_failing.namespace
-  metric_name         = aws_cloudwatch_log_metric_filter.sensor_tick_failed.metric_transformation[0].name
-  statistic           = "Sum"
-  period              = 300
-  evaluation_periods  = local.contract.alarms.sensor_ticks_failing.window_minutes / 5
-  datapoints_to_alarm = local.contract.alarms.sensor_ticks_failing.window_minutes / 5
-  threshold           = 1
-  comparison_operator = "GreaterThanOrEqualToThreshold"
-  treat_missing_data  = "notBreaching"
+module "sensor_ticks_failing" {
+  source = "../alarm"
+  name   = "${local.project}-dagster-sensor-ticks-failing"
+  broken = "Dagster 의 센서 하나가 ${local.contract.alarms.sensor_ticks_failing.window_minutes}분째 실패해 아무것도 안 알림"
+  look   = "${aws_cloudwatch_log_group.dagster.name} 에서 Sensor daemon caught an error for sensor 줄. 센서의 이름이 있음"
+  act    = "그 센서를 고침"
+  told   = "slack"
+  watch = {
+    of = {
+      namespace = local.contract.alarms.sensor_ticks_failing.namespace
+      metric    = aws_cloudwatch_log_metric_filter.sensor_tick_failed.metric_transformation[0].name, statistic = "Sum", period = 300
+    }
+    at_least = 1
+    periods  = local.contract.alarms.sensor_ticks_failing.window_minutes / 5
+    missing  = "notBreaching"
+  }
+}
+
+# Taken as they are, not made anew: one deploy later these go.
+moved {
+  from = aws_cloudwatch_metric_alarm.sensor_ticks_failing
+  to   = module.sensor_ticks_failing.aws_cloudwatch_metric_alarm.this
 }
 
 # An ERROR line of a service that answers people (contract alarms.logged_errors): each is one alarm, named after the
@@ -563,18 +566,54 @@ resource "aws_cloudwatch_log_metric_filter" "logged_errors" {
   }
 }
 
-resource "aws_cloudwatch_metric_alarm" "logged_errors" {
-  for_each            = local.logged_errors
-  alarm_name          = "${local.project}-${each.key}-logged-an-error"
-  alarm_description   = "A line with ${trim(each.value.pattern, "%\"")} in ${each.value.group}: read it there (prod-check logs-query). OK means no new line, not that what failed was done."
-  namespace           = "${local.project}/logged-errors"
-  metric_name         = aws_cloudwatch_log_metric_filter.logged_errors[each.key].metric_transformation[0].name
-  statistic           = "Sum"
-  period              = local.contract.alarms.logged_errors.period_seconds
-  evaluation_periods  = 1
-  threshold           = 1
-  comparison_operator = "GreaterThanOrEqualToThreshold"
-  treat_missing_data  = "notBreaching"
+module "logged_errors" {
+  source   = "../alarm"
+  for_each = local.logged_errors
+  name     = "${local.project}-${each.key}-logged-an-error"
+  broken   = "${each.key} 가 하다가 그만둔 일이 있음: 기록에 오류 한 줄"
+  look     = "${each.value.group} 의 ${trim(each.value.pattern, "%\"")} 줄"
+  act      = "그 줄의 까닭을 고침. 정상으로 돌아와도 그 일이 된 것은 아님"
+  told     = "slack"
+  watch = {
+    of = {
+      namespace = "${local.project}/logged-errors", metric = aws_cloudwatch_log_metric_filter.logged_errors[each.key].metric_transformation[0].name
+      statistic = "Sum", period = local.contract.alarms.logged_errors.period_seconds
+    }
+    at_least = 1
+    periods  = 1
+    missing  = "notBreaching"
+  }
+}
+
+# Taken as they are, not made anew: one deploy later these go.
+moved {
+  from = aws_cloudwatch_metric_alarm.logged_errors["staff"]
+  to   = module.logged_errors["staff"].aws_cloudwatch_metric_alarm.this
+}
+
+moved {
+  from = aws_cloudwatch_metric_alarm.logged_errors["listing-api"]
+  to   = module.logged_errors["listing-api"].aws_cloudwatch_metric_alarm.this
+}
+
+moved {
+  from = aws_cloudwatch_metric_alarm.logged_errors["member-api"]
+  to   = module.logged_errors["member-api"].aws_cloudwatch_metric_alarm.this
+}
+
+moved {
+  from = aws_cloudwatch_metric_alarm.logged_errors["data-api"]
+  to   = module.logged_errors["data-api"].aws_cloudwatch_metric_alarm.this
+}
+
+moved {
+  from = aws_cloudwatch_metric_alarm.logged_errors["identity"]
+  to   = module.logged_errors["identity"].aws_cloudwatch_metric_alarm.this
+}
+
+moved {
+  from = aws_cloudwatch_metric_alarm.logged_errors["gongzzang"]
+  to   = module.logged_errors["gongzzang"].aws_cloudwatch_metric_alarm.this
 }
 
 output "ecs_cluster" {

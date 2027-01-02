@@ -29,7 +29,7 @@ that is not fresh:
   quarantine or a refusal); it ends when the same check passes again, not when a run succeeds (the run that failed it
   succeeded too);
 - this sensor's own judgement for the console (tell_data_status) not written for UNWRITTEN_FOR: it failed every minute
-  and only the log said so (2026-12-25). A tick that fails whole is CloudWatch's (contract alarms sensor_ticks_failing).
+  and only the log said so (2026-12-25). A tick that fails whole leaves no line (`tell_judged`), and CloudWatch tells of that (contract alarms.judging).
 
 The incident is named by its lane (the run's `perfectory-platform/lane`; for an asset, the lane of the run that last
 materialized it), else the run's assets, else its job. An open incident keeps quiet what follows from it and nothing
@@ -409,6 +409,11 @@ def settled_in(instance, key, partition):
 SETTLED_PAGE = 10
 
 
+def tell_judged(sensor_name):
+    """The line whose absence alarms (contract alarms.judging): this sensor judged to the end and kept where it got to."""
+    print(f"{collect_lane.contract()['alarms']['judging']['says']} {sensor_name}", flush=True)
+
+
 @sensor(name="alarm_on_lane_incidents", default_status=DefaultSensorStatus.RUNNING, minimum_interval_seconds=60)
 def alarm_on_lane_incidents(context: SensorEvaluationContext):
     instance = context.instance
@@ -422,6 +427,7 @@ def alarm_on_lane_incidents(context: SensorEvaluationContext):
             "began": get_current_timestamp()}
         judge_findings(instance, context.repository_def.asset_graph, state)
         context.update_cursor(json.dumps(state, sort_keys=True))
+        tell_judged(alarm_on_lane_incidents.name)
         return SkipReason("started at the newest run status change; nothing sent")
     state = json.loads(context.cursor)
     opened, sent = state["open"], 0
@@ -495,6 +501,7 @@ def alarm_on_lane_incidents(context: SensorEvaluationContext):
                 state["written_at"] = started
     sent += judge_unwritten(state, started)
     context.update_cursor(json.dumps(state, sort_keys=True))
+    tell_judged(alarm_on_lane_incidents.name)
     if not sent:
         return SkipReason(f"{len(changes)} run status change(s), {len(opened)} open incident(s), nothing new: "
                           + ", ".join(f"{name} ({'failed' if name in failures else kind_of(why)})"
@@ -919,6 +926,7 @@ def alarm_on_check_failure(context: SensorEvaluationContext):
             told.pop(name, None)
             sent += publish(check_passed(key))
     context.update_cursor(json.dumps({"seen": seen, "failing": sorted(failing), "named": told}, sort_keys=True))
+    tell_judged(alarm_on_check_failure.name)
     if not sent:
         return SkipReason(f"{len(checks)} check(s), {len(failing)} failing, none newly failed or passed")
     return None

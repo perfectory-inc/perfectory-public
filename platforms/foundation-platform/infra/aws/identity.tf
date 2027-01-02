@@ -135,12 +135,12 @@ locals {
   }
   identity_request_alarms = {
     slow = {
-      metric = "RequestNanoseconds", statistic = null, percentile = "p90", threshold = local.identity_service.request_alarms.slow_seconds * 1000000000
-      why    = "answered its slowest tenth of requests in more than ${local.identity_service.request_alarms.slow_seconds} s"
+      metric = "RequestNanoseconds", statistic = "p90", threshold = local.identity_service.request_alarms.slow_seconds * 1000000000
+      broken = "로그인 서버에 물은 것의 10% 가 ${local.identity_service.request_alarms.slow_seconds}초 넘게 기다림"
     }
     faults = {
-      metric = "ServerFaults", statistic = "Sum", percentile = null, threshold = local.identity_service.request_alarms.faults
-      why    = "answered ${local.identity_service.request_alarms.faults} or more requests with a server fault"
+      metric = "ServerFaults", statistic = "Sum", threshold = local.identity_service.request_alarms.faults
+      broken = "로그인 서버가 ${local.identity_service.request_alarms.period_seconds / 60}분에 ${local.identity_service.request_alarms.faults}건 넘게 실패함"
     }
   }
 }
@@ -157,20 +157,34 @@ resource "aws_cloudwatch_log_metric_filter" "identity_requests" {
   }
 }
 
-resource "aws_cloudwatch_metric_alarm" "identity_requests" {
-  for_each            = local.identity_request_alarms
-  alarm_name          = "${local.identity_service.name}-requests-${each.key}"
-  alarm_description   = "Zitadel ${each.value.why} in each of ${local.identity_service.request_alarms.periods} periods of ${local.identity_service.request_alarms.period_seconds} s: its lines in ${aws_cloudwatch_log_group.identity.name} (msg \"request served\") name the paths."
-  namespace           = "${local.project}/identity"
-  metric_name         = aws_cloudwatch_log_metric_filter.identity_requests[each.value.metric].metric_transformation[0].name
-  statistic           = each.value.statistic
-  extended_statistic  = each.value.percentile
-  period              = local.identity_service.request_alarms.period_seconds
-  evaluation_periods  = local.identity_service.request_alarms.periods
-  datapoints_to_alarm = local.identity_service.request_alarms.periods
-  threshold           = each.value.threshold
-  comparison_operator = "GreaterThanOrEqualToThreshold"
-  treat_missing_data  = "notBreaching"
+module "identity_requests" {
+  source   = "../alarm"
+  for_each = local.identity_request_alarms
+  name     = "${local.identity_service.name}-requests-${each.key}"
+  broken   = "${each.value.broken}, ${local.identity_service.request_alarms.period_seconds * local.identity_service.request_alarms.periods / 60}분째"
+  look     = "${aws_cloudwatch_log_group.identity.name} 의 request served 줄. 길이 적혀 있음"
+  act      = "배포 뒤에 시작됐으면 앞 릴리스로 되돌림"
+  told     = "slack"
+  watch = {
+    of = {
+      namespace = "${local.project}/identity", metric = aws_cloudwatch_log_metric_filter.identity_requests[each.value.metric].metric_transformation[0].name
+      statistic = each.value.statistic, period = local.identity_service.request_alarms.period_seconds
+    }
+    at_least = each.value.threshold
+    periods  = local.identity_service.request_alarms.periods
+    missing  = "notBreaching"
+  }
+}
+
+# Taken as they are, not made anew: one deploy later these go.
+moved {
+  from = aws_cloudwatch_metric_alarm.identity_requests["slow"]
+  to   = module.identity_requests["slow"].aws_cloudwatch_metric_alarm.this
+}
+
+moved {
+  from = aws_cloudwatch_metric_alarm.identity_requests["faults"]
+  to   = module.identity_requests["faults"].aws_cloudwatch_metric_alarm.this
 }
 
 # The master key encrypts Zitadel's secrets in its database; it can never change once the instance exists (Zitadel's

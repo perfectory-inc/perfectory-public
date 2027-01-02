@@ -188,21 +188,70 @@ resource "aws_secretsmanager_secret_version" "dagster_database" {
 
 # What only a person raises (contract alarms.database.load, the catalog's database alarms on the same list): the disk
 # at its ceiling, CPU, surplus credits and latency. A full disk stops Dagster and every collector at once.
-resource "aws_cloudwatch_metric_alarm" "database_load" {
-  for_each            = local.contract.alarms.database.load
-  alarm_name          = "${local.project}-database-${each.key}"
-  alarm_description   = "The platform database ${each.value.why}: ${each.value.then}."
-  namespace           = "AWS/RDS"
-  metric_name         = each.value.metric
-  dimensions          = { DBInstanceIdentifier = aws_db_instance.platform.identifier }
-  statistic           = startswith(each.value.statistic, "p") ? null : each.value.statistic
-  extended_statistic  = startswith(each.value.statistic, "p") ? each.value.statistic : null
-  period              = each.value.period_seconds
-  evaluation_periods  = each.value.periods
-  datapoints_to_alarm = each.value.periods
-  threshold           = each.value.threshold
-  comparison_operator = each.value.operator
-  treat_missing_data  = each.value.missing
+module "database_load" {
+  source   = "../alarm"
+  for_each = local.contract.alarms.database.load
+  name     = "${local.project}-database-${each.key}"
+  broken   = "운영 DB: ${each.value.why}"
+  look     = "RDS 의 ${aws_db_instance.platform.identifier} 그래프와 Performance Insights"
+  act      = each.value.then
+  told     = try(each.value.told, "slack")
+  watch = {
+    of = {
+      namespace = "AWS/RDS", metric = each.value.metric, dimensions = { DBInstanceIdentifier = aws_db_instance.platform.identifier }
+      statistic = each.value.statistic, period = each.value.period_seconds
+    }
+    over    = each.value.operator == "GreaterThanThreshold" ? each.value.threshold : null
+    under   = each.value.operator == "LessThanThreshold" ? each.value.threshold : null
+    periods = each.value.periods
+    missing = each.value.missing
+  }
+}
+
+# Taken as they are, not made anew: one deploy later these go.
+moved {
+  from = aws_cloudwatch_metric_alarm.database_load["storage-low"]
+  to   = module.database_load["storage-low"].aws_cloudwatch_metric_alarm.this
+}
+
+moved {
+  from = aws_cloudwatch_metric_alarm.database_load["cpu"]
+  to   = module.database_load["cpu"].aws_cloudwatch_metric_alarm.this
+}
+
+moved {
+  from = aws_cloudwatch_metric_alarm.database_load["cpu-credits-charged"]
+  to   = module.database_load["cpu-credits-charged"].aws_cloudwatch_metric_alarm.this
+}
+
+moved {
+  from = aws_cloudwatch_metric_alarm.database_load["read-latency"]
+  to   = module.database_load["read-latency"].aws_cloudwatch_metric_alarm.this
+}
+
+moved {
+  from = aws_cloudwatch_metric_alarm.database_load["write-latency"]
+  to   = module.database_load["write-latency"].aws_cloudwatch_metric_alarm.this
+}
+
+moved {
+  from = aws_cloudwatch_metric_alarm.database_load["transaction-ids"]
+  to   = module.database_load["transaction-ids"].aws_cloudwatch_metric_alarm.this
+}
+
+moved {
+  from = aws_cloudwatch_metric_alarm.database_load["load"]
+  to   = module.database_load["load"].aws_cloudwatch_metric_alarm.this
+}
+
+moved {
+  from = aws_cloudwatch_metric_alarm.database_load["disk-io-credits"]
+  to   = module.database_load["disk-io-credits"].aws_cloudwatch_metric_alarm.this
+}
+
+moved {
+  from = aws_cloudwatch_metric_alarm.database_load["disk-throughput-credits"]
+  to   = module.database_load["disk-throughput-credits"].aws_cloudwatch_metric_alarm.this
 }
 
 # Statements past the contract's log_min_duration_statement, counted from the database's log (contract
@@ -219,47 +268,74 @@ resource "aws_cloudwatch_log_metric_filter" "slow_statements" {
   }
 }
 
-resource "aws_cloudwatch_metric_alarm" "slow_statements" {
-  alarm_name          = "${local.project}-database-slow-statements"
-  alarm_description   = "The platform database had ${local.database.slow_statements.alarm.count} or more slow statements in each of ${local.database.slow_statements.alarm.periods} periods of ${local.database.slow_statements.alarm.period_seconds} s: ${aws_cloudwatch_log_group.database.name} names them."
-  namespace           = "${local.project}/database"
-  metric_name         = aws_cloudwatch_log_metric_filter.slow_statements.metric_transformation[0].name
-  statistic           = "Sum"
-  period              = local.database.slow_statements.alarm.period_seconds
-  evaluation_periods  = local.database.slow_statements.alarm.periods
-  datapoints_to_alarm = local.database.slow_statements.alarm.periods
-  threshold           = local.database.slow_statements.alarm.count
-  comparison_operator = "GreaterThanOrEqualToThreshold"
-  treat_missing_data  = "notBreaching"
+module "slow_statements" {
+  source = "../alarm"
+  name   = "${local.project}-database-slow-statements"
+  broken = "운영 DB 에 느린 물음이 ${local.database.slow_statements.alarm.period_seconds / 60}분마다 ${local.database.slow_statements.alarm.count}개 넘게, ${local.database.slow_statements.alarm.periods}번 잇달아"
+  look   = "${aws_cloudwatch_log_group.database.name} 의 duration 줄"
+  act    = "그 물음을 고침"
+  told   = "slack"
+  watch = {
+    of = {
+      namespace = "${local.project}/database", metric = aws_cloudwatch_log_metric_filter.slow_statements.metric_transformation[0].name
+      statistic = "Sum", period = local.database.slow_statements.alarm.period_seconds
+    }
+    at_least = local.database.slow_statements.alarm.count
+    periods  = local.database.slow_statements.alarm.periods
+    missing  = "notBreaching"
+  }
+}
+
+# Taken as they are, not made anew: one deploy later these go.
+moved {
+  from = aws_cloudwatch_metric_alarm.slow_statements
+  to   = module.slow_statements.aws_cloudwatch_metric_alarm.this
 }
 
 # The run queue's limit is computed from max_connections and the measured connections of the service and of a
 # run, and the class from the measured memory (§5): these say when a measurement no longer holds, before a run is
 # refused a connection or the database swaps (2026-11-27..12-02 on db.t4g.micro: 61 MiB freeable, 229 MiB
 # swapped, and nothing alarmed).
-resource "aws_cloudwatch_metric_alarm" "database" {
+module "database" {
+  source = "../alarm"
   for_each = {
     connections = {
-      metric    = "DatabaseConnections", statistic = "Maximum", operator = "GreaterThanThreshold"
-      threshold = floor(local.database.max_connections * local.contract.alarms.database.connections_percent / 100)
-      why       = "connections are above ${local.contract.alarms.database.connections_percent}% of its max_connections (${local.database.max_connections})"
+      metric = "DatabaseConnections", statistic = "Maximum", under = null
+      over   = floor(local.database.max_connections * local.contract.alarms.database.connections_percent / 100)
+      broken = "접속이 한도(${local.database.max_connections})의 ${local.contract.alarms.database.connections_percent}% 를 넘음"
+      act    = "누가 많이 여는지 보고 그쪽의 접속 수를 줄임"
     }
     memory = {
-      metric    = "FreeableMemory", statistic = "Minimum", operator = "LessThanThreshold"
-      threshold = local.contract.alarms.database.freeable_memory_floor_mb * 1024 * 1024
-      why       = "freeable memory is below ${local.contract.alarms.database.freeable_memory_floor_mb} MB"
+      metric = "FreeableMemory", statistic = "Minimum", over = null
+      under  = local.contract.alarms.database.freeable_memory_floor_mb * 1024 * 1024
+      broken = "남은 메모리가 ${local.contract.alarms.database.freeable_memory_floor_mb}MB 아래"
+      act    = "느린 물음이 없으면 한 단계 큰 크기로 올림"
     }
   }
-  alarm_name          = "${local.project}-database-${each.key}"
-  alarm_description   = "The platform database's ${each.value.why}."
-  namespace           = "AWS/RDS"
-  metric_name         = each.value.metric
-  dimensions          = { DBInstanceIdentifier = aws_db_instance.platform.identifier }
-  statistic           = each.value.statistic
-  period              = 60
-  evaluation_periods  = local.contract.alarms.database.window_minutes
-  datapoints_to_alarm = local.contract.alarms.database.window_minutes
-  threshold           = each.value.threshold
-  comparison_operator = each.value.operator
-  treat_missing_data  = "missing"
+  name   = "${local.project}-database-${each.key}"
+  broken = "운영 DB: ${each.value.broken}"
+  look   = "RDS 의 ${aws_db_instance.platform.identifier} 그래프와 Performance Insights"
+  act    = each.value.act
+  told   = "morning"
+  watch = {
+    of = {
+      namespace = "AWS/RDS", metric = each.value.metric, dimensions = { DBInstanceIdentifier = aws_db_instance.platform.identifier }
+      statistic = each.value.statistic, period = 60
+    }
+    over    = each.value.over
+    under   = each.value.under
+    periods = local.contract.alarms.database.window_minutes
+    missing = "missing"
+  }
+}
+
+# Taken as they are, not made anew: one deploy later these go.
+moved {
+  from = aws_cloudwatch_metric_alarm.database["connections"]
+  to   = module.database["connections"].aws_cloudwatch_metric_alarm.this
+}
+
+moved {
+  from = aws_cloudwatch_metric_alarm.database["memory"]
+  to   = module.database["memory"].aws_cloudwatch_metric_alarm.this
 }
