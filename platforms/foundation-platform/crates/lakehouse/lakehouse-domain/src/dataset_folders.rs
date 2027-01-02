@@ -8,8 +8,8 @@ use crate::{
     },
     hub_release::{hub_release_columns, hub_release_table},
     lakehouse::{
-        LakehouseCurrentRowLatest, LakehouseEditionRead, LakehouseLoadUnit, LakehouseRowVersions,
-        LakehouseTableContract, LakehouseWriteDistribution,
+        ComputedCurrentTable, LakehouseCurrentRowLatest, LakehouseEditionRead, LakehouseLoadUnit,
+        LakehouseRowKey, LakehouseRowVersions, LakehouseTableContract, LakehouseWriteDistribution,
     },
     TableName,
 };
@@ -1933,6 +1933,28 @@ pub const SILVER_LEGAL_DONG_CODE: LakehouseTableContract = loaded_table(
     ],
 );
 
+/// 법정동 코드 오늘 해석.
+pub const SILVER_LEGAL_DONG_CODE_CURRENT: LakehouseTableContract = loaded_table(
+    TableName::new("silver.legal_dong_code_current"),
+    None,
+    LakehouseRowVersions::Replaced {
+        key: LakehouseRowKey::Columns(&["code"]),
+    },
+    &[],
+    &["code"],
+    LakehouseWriteDistribution::Hash,
+    &["code unique", "status is current, split or cycle"],
+    LakehouseLoadUnit::Derived,
+    &[
+        column(("code", "string", true)),
+        column(("level", "string", false)),
+        column(("current_code", "string", false)),
+        column(("status", "string", true)),
+        column(("hops", "long", true)),
+        column(("last_hop_effective", "string", false)),
+    ],
+);
+
 /// 필지 경계.
 pub const SILVER_PARCEL_BOUNDARY: LakehouseTableContract = loaded_table(
     TableName::new("silver.parcel_boundary"),
@@ -2151,7 +2173,7 @@ pub const SILVER_REAL_TRANSACTION_REJECTED: LakehouseTableContract = loaded_tabl
     ],
 );
 
-/// Those that take a source's files.
+/// The Silver ones.
 pub const FOLDER_TABLES: &[LakehouseTableContract] = &[
     SILVER_BUILDING_ENERGY_MONTHLY_ELECTRICITY,
     SILVER_BUILDING_ENERGY_MONTHLY_GAS,
@@ -2206,6 +2228,7 @@ pub const FOLDER_TABLES: &[LakehouseTableContract] = &[
     SILVER_LAND_USE_PLAN,
     SILVER_LAND_USE_ZONE_CODE,
     SILVER_LEGAL_DONG_CODE,
+    SILVER_LEGAL_DONG_CODE_CURRENT,
     SILVER_PARCEL_BOUNDARY,
     SILVER_REAL_ESTATE_BROKER_MEMBER,
     SILVER_REAL_ESTATE_BROKER_OFFICE,
@@ -3307,3 +3330,11 @@ pub const FOLDER_BUILDS: &[FolderBuild] = &[
         stage: None,
     },
 ];
+
+/// The computations of those whose rows are the answer of now.
+pub const COMPUTED_CURRENT_TABLES: &[ComputedCurrentTable] = &[ComputedCurrentTable {
+    contract: &SILVER_LEGAL_DONG_CODE_CURRENT,
+    inputs: &[TableName::new("silver.legal_dong_code_change")],
+    stage: "legal_dong_code_change",
+    follows_day: true,
+}];

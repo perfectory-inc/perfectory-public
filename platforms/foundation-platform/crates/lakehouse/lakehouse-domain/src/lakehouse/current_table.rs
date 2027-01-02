@@ -7,10 +7,8 @@
 //! (`__current`): the same columns and layout, made by the reconciler from
 //! this contract, written by the parent's lane.
 
-use super::{
-    industrial_complex_lakehouse_contracts, LakehouseTableContract, SILVER_LEGAL_DONG_CODE_CURRENT,
-};
-use crate::TableName;
+use super::{industrial_complex_lakehouse_contracts, LakehouseTableContract};
+use crate::{TableName, COMPUTED_CURRENT_TABLES};
 
 /// The companion role of a current table: `<table>__current`.
 pub const CURRENT_TABLE_SUFFIX: &str = "__current";
@@ -58,9 +56,9 @@ pub fn current_tables() -> &'static [LakehouseTableContract] {
 
 /// A current table computed from other tables.
 ///
-/// The interface: a `DuckDB` batch the publisher holds by name, which reads each input at the head it is
-/// pinned to (`{<input>}`) and the run's day (`{today}`, KST `YYYYMMDD`), and leaves its rows in
-/// `result`. Its own lane (`run-computed-current-table`) replaces its rows when an input head moved,
+/// Its dataset folder says it ([`COMPUTED_CURRENT_TABLES`]), and its stage in the publisher holds the `DuckDB` batch, which
+/// reads each input at the head it is pinned to (`{<input>}`) and the run's day (`{today}`, KST `YYYYMMDD`). Its own lane
+/// (`run-computed-current-table`), a Dagster asset of one table, replaces its rows when an input head moved,
 /// or the day where the batch reads it; no other writer computes it.
 #[derive(Clone, Copy, Debug)]
 pub struct ComputedCurrentTable {
@@ -68,24 +66,11 @@ pub struct ComputedCurrentTable {
     pub contract: &'static LakehouseTableContract,
     /// The tables it reads.
     pub inputs: &'static [crate::TableName],
-    /// The batch's name.
-    pub compute: &'static str,
-    /// The table the batch leaves.
-    pub result: &'static str,
-    /// Whether the batch reads `{today}`: only then do its rows move with the day.
+    /// The publisher's stage that holds the batch.
+    pub stage: &'static str,
+    /// Whether the batch reads `{today}`: only then do its rows move with the day ([`COMPUTED_DAY_CRON`]).
     pub follows_day: bool,
 }
-
-/// The computed current tables. Each is its own Dagster asset, its lane's one table (owner
-/// 2026-12-17): it starts when an input moves and, where it follows the day, when that moves
-/// ([`COMPUTED_DAY_CRON`]).
-pub const COMPUTED_CURRENT_TABLES: &[ComputedCurrentTable] = &[ComputedCurrentTable {
-    contract: &SILVER_LEGAL_DONG_CODE_CURRENT,
-    inputs: &[crate::REFERENCE_LEGAL_DONG_CODE_CHANGE.table_name],
-    compute: "legal_dong_code_current",
-    result: "code_current",
-    follows_day: true,
-}];
 
 /// When `{today}` moves: midnight in Korea (KST, UTC+9, no daylight saving).
 ///

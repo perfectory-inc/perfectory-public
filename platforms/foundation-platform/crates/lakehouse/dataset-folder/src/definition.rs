@@ -162,6 +162,10 @@ impl Definition {
              command loads a source's files"
         );
         ensure!(
+            built || read.run.as_ref().is_none_or(|run| !run.each_day),
+            "each_day is of a table made from other tables: a source's files come when they come"
+        );
+        ensure!(
             read.stamps.is_some() || (read.gone_when.is_none() && read.named_by.is_empty()),
             "gone_when and named_by are of V-World's daily changes"
         );
@@ -517,6 +521,10 @@ pub struct Run {
     /// What its job, its command and its role go by, where it is not the table's name: a job's name is kept, for its
     /// history is under it.
     pub called: Option<String>,
+    /// Whether the rows of a table computed again from others ([`Computed`](crate::Computed)) move with the day (KST) too, and
+    /// not with those tables alone: each day starts it.
+    #[serde(default)]
+    pub each_day: bool,
     /// Whether a run keeps what it read in the work store, and one started again on the same inputs takes it from there.
     #[serde(default)]
     pub keeps: bool,

@@ -338,7 +338,7 @@ def _kind_stages(platform: pathlib.Path) -> dict[str, str]:
     stages = dict(re.findall(r'\(\s*"([a-z0-9_]+)",\s*Partitioning::\w+\(\s*&\s*([A-Za-z_][A-Za-z0-9_:]*)', text))
     return dict(re.findall(r'\bjob:\s*"([^"]+)"[^}&]*&\s*([A-Za-z_][A-Za-z0-9_:]*)', text)) | {
         folder["lane"]["build"]: stages[stage] for folder in _said(platform)["folders"].values()
-        if (stage := folder["definition"].get("stage"))}
+        if "build" in folder.get("lane", {}) and (stage := folder["definition"].get("stage"))}
 
 
 @functools.cache

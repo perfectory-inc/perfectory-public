@@ -158,7 +158,8 @@ pub const fn built_table(
     }
 }
 
-/// A Silver table whose source's files a command of the publisher loads: its folder says each part of it.
+/// A Silver table whose folder says each part of it: a command of the publisher loads a source's files into it, or computes
+/// it from other tables.
 #[must_use]
 #[expect(
     clippy::too_many_arguments,

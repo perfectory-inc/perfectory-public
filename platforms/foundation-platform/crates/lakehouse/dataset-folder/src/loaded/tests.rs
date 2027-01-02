@@ -213,6 +213,7 @@ fn a_folder_that_leaves_its_rows_or_its_lane_unsaid_is_refused() {
         (EXPORTED, "loads:", "pnu_from: f\nloads:"),
         (APPENDED, "pnu_from: f\n", ""),
         (APPENDED, "{job: a_load}", "{}"),
+        (APPENDED, "{job: a_load}", "{job: a_load, each_day: true}"),
         (APPENDED, "{job: a_load}", "{job: a_load, compared_by: 2}"),
         (APPENDED, "{job: a_load}", "{job: a_load, with: another_table}"),
     ] {

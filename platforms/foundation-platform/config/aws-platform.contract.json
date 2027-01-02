@@ -2396,22 +2396,6 @@
           "control/parcel-editions/accepted/"
         ]
       },
-      "legal_dong_code_current": {
-        "$comment": "The per-table Dagster redesign, step 가: silver.legal_dong_code_current, the codes' resolution as of today, as its own asset: the publisher computes it again from the change table's head and the day (KST) when either moved since its rows, so Dagster starts it when the change table's data version moves and at the day's beat (the artifact's computed.day, from lakehouse-domain COMPUTED_DAY_CRON). It was the pairing lane's (xlarge) side step, and a whole pairing run was the only way to fill it. small: one DuckDB batch over a few hundred thousand change rows, not measured.",
-        "role": "legal-dong-code-current",
-        "command": "run-computed-current-table",
-        "size": "small",
-        "handover": "none",
-        "state": "table",
-        "beat": {"every": "day", "at": "industrial_complex_lakehouse_contracts.json#/contracts/silver.legal_dong_code_current/computed/day", "reason": "When the table's day moves: its rows follow the KST day (its table contract's own day, COMPUTED_DAY_CRON)."},
-        "secrets": [],
-        "environment": {
-          "TABLE": "silver.legal_dong_code_current"
-        },
-        "work_dirs": [],
-        "write_prefixes": [],
-        "read_prefixes": []
-      },
       "lineage_derive": {
         "$comment": "The same command with STEPS=lineage: the relation lines, the derive per sido group within DERIVE_DEADLINE_MINUTES, the steward fold. xlarge: its measured runs also built the review queue (lineage_review_queue), so the derive's own peak is not measured. It reads the editions the collector accepted.",
         "role": "lineage-derive",

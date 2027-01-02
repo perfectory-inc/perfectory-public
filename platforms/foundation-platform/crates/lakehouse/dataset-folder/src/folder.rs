@@ -12,7 +12,7 @@ use serde_json::{json, Map, Value};
 
 use crate::{
     table::{is_plain, lane_of_several},
-    Built, Definition, Loaded, Table, TableOfRun,
+    Built, Computed, Definition, Loaded, Table, TableOfRun,
 };
 
 /// A dataset folder.
@@ -124,7 +124,7 @@ fn under(platform: &Path, path: &Path) -> anyhow::Result<String> {
 /// lane, and what its build or its source's load goes by.
 ///
 /// # Errors
-/// A table's folder is refused ([`Table::of`], [`Built::of`]).
+/// A table's folder is refused ([`Table::of`], [`Loaded::of`], [`Built::of`], [`Computed::of`]).
 pub fn document(folders: &[Folder]) -> anyhow::Result<Value> {
     let (mut all, mut lanes) = (Map::new(), Map::new());
     let runs_of_several = runs_of_several(folders)?;
@@ -151,6 +151,7 @@ pub fn document(folders: &[Folder]) -> anyhow::Result<Value> {
                 }
                 (table.name(), Some(table.lane()), table.runs())
             }
+            Some(Made::Computed(table)) => (table.name(), Some(table.lane()), table.runs()),
             None if folder.definition.is_run_of_several() => {
                 let (job, lane) = lane_of_several(name_of_several(folder)?);
                 let runs = json!({"job": job});
@@ -189,7 +190,7 @@ pub fn document(folders: &[Folder]) -> anyhow::Result<Value> {
 pub fn rust(folders: &[Folder]) -> anyhow::Result<String> {
     let (mut constants, mut names, mut lanes) = (String::new(), String::new(), String::new());
     let (mut shapes, mut builds) = (String::new(), String::new());
-    let mut refreshes = String::new();
+    let (mut refreshes, mut computations) = (String::new(), String::new());
     let runs_of_several = runs_of_several(folders)?;
     for folder in folders {
         match made(folder, &runs_of_several)? {
@@ -208,6 +209,11 @@ pub fn rust(folders: &[Folder]) -> anyhow::Result<String> {
                 writeln!(shapes, "    &{},", table.constant_name())?;
                 builds += &table.build_constant();
             }
+            Some(Made::Computed(table)) => {
+                constants += &table.constant();
+                writeln!(names, "    {},", table.constant_name())?;
+                computations += &table.computation();
+            }
             None => {}
         }
     }
@@ -217,16 +223,18 @@ pub fn rust(folders: &[Folder]) -> anyhow::Result<String> {
          use crate::{{\n    folder_lane::{{\n        built_table, column, loaded_table, vworld_release_columns, vworld_release_table, \
          FolderBuild, FolderLane, FolderRefresh,\n    }},\n    \
          hub_release::{{hub_release_columns, hub_release_table}},\n    \
-         lakehouse::{{\n        LakehouseCurrentRowLatest, LakehouseEditionRead, LakehouseLoadUnit, LakehouseRowVersions, \
-         LakehouseTableContract,\n        LakehouseWriteDistribution,\n    }},\n    TableName,\n}};\n\n\
+         lakehouse::{{\n        ComputedCurrentTable, LakehouseCurrentRowLatest, LakehouseEditionRead, LakehouseLoadUnit, \
+         LakehouseRowKey, LakehouseRowVersions,\n        LakehouseTableContract, LakehouseWriteDistribution,\n    }},\n    TableName,\n}};\n\n\
          {constants}\
-         /// Those that take a source's files.\npub const FOLDER_TABLES: &[LakehouseTableContract] = &[\n{names}];\n\n\
+         /// The Silver ones.\npub const FOLDER_TABLES: &[LakehouseTableContract] = &[\n{names}];\n\n\
          /// What a current row is of each built from other tables.\n\
          pub const FOLDER_SHAPES: &[&LakehouseTableContract] = &[\n{shapes}];\n\n\
          /// The lanes that read a source's file into one.\npub const FOLDER_LANES: &[FolderLane] = &[\n{lanes}];\n\n\
          /// The Silver refresh's lanes whose export is a command of its own.\n\
          pub const FOLDER_REFRESHES: &[FolderRefresh] = &[\n{refreshes}];\n\n\
-         /// The builds of those built from other tables.\npub const FOLDER_BUILDS: &[FolderBuild] = &[\n{builds}];\n"
+         /// The builds of those built from other tables.\npub const FOLDER_BUILDS: &[FolderBuild] = &[\n{builds}];\n\n\
+         /// The computations of those whose rows are the answer of now.\n\
+         pub const COMPUTED_CURRENT_TABLES: &[ComputedCurrentTable] = &[\n{computations}];\n"
     ))
 }
 
@@ -236,8 +244,10 @@ enum Made<'a> {
     Read(Table<'a>),
     /// A source's files, by a command of the publisher.
     Loaded(Loaded<'a>),
-    /// Other tables.
+    /// Other tables, its rows' versions kept.
     Built(Built<'a>),
+    /// Other tables, its rows replaced.
+    Computed(Computed<'a>),
 }
 
 /// The run that loads each table of several, by the table: its folder's name and what it says of the table.
@@ -289,7 +299,9 @@ fn made<'a>(folder: &'a Folder, runs: &RunsOfSeveral<'a>) -> anyhow::Result<Opti
     if !definition.is_placed() {
         return Ok(None);
     }
-    let made = if definition.split.is_some() {
+    let made = if Computed::is_at(&folder.place, definition) {
+        Computed::of(&folder.place, definition, &folder.sql).map(Made::Computed)
+    } else if definition.split.is_some() {
         Built::of(&folder.place, definition, &folder.sql).map(Made::Built)
     } else if definition.command.is_some() {
         Loaded::of(&folder.place, definition).map(Made::Loaded)

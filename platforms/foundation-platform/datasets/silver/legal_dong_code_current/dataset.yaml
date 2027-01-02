@@ -1,0 +1,31 @@
+title: 법정동 코드 오늘 해석
+row: 한 번이라도 바뀐 법정동 코드 하나와 그 코드의 오늘 코드. 바뀐 길을 끝까지 따라가며, 갈라졌거나 제자리로 돌아온 코드는 그렇다고 적는다
+absent:
+  - what: 바뀐 적이 없는 코드
+    table: silver.legal_dong_code
+  - what: 코드가 바뀐 기록 하나하나와 그 근거
+    table: silver.legal_dong_code_change
+key: [code]
+split: whole
+# 걸음마다 읽는 셈이 한 곳이라, 다른 단계의 시험과 짝짓기 레인도 같은 SQL 을 쓴다.
+stage: legal_dong_code_change
+reads:
+  changes: {table: silver.legal_dong_code_change}
+columns:
+  code: {meaning: 법정동 코드. 지금 쓰는 코드와 없어진 코드가 모두 있다, required: true}
+  level:
+    meaning: 코드가 가리키는 땅의 단위
+    codes: {sido: 시도, sigungu: 시군구, eupmyeondong: 읍면동, ri: 리}
+  current_code: {meaning: 오늘 쓰는 코드. status 가 current 가 아니면 비어 있다}
+  status:
+    meaning: 오늘 코드를 찾았는지
+    required: true
+    codes: {current: 찾음, split: 둘 이상으로 갈라짐, cycle: 지나온 코드로 돌아옴}
+  hops: {type: long, meaning: 오늘 코드까지 바뀐 횟수. 0 이면 이 코드가 오늘 코드다, required: true, unit: 번}
+  last_hop_effective: {meaning: 마지막으로 바뀐 날(YYYYMMDD). 날이 적히지 않았거나 바뀐 적이 없으면 비어 있다}
+rules:
+  - code unique
+  - status is current, split or cycle
+# 앞날의 날짜로 적힌 변경은 그날이 와야 효력이 있어, 새 줄이 없어도 답이 움직인다.
+# 크기는 재지 않았다: 변경 기록 몇십만 줄을 DuckDB 한 번으로 셈한다.
+run: {size: small, each_day: true}

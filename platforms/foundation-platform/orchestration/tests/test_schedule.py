@@ -79,6 +79,7 @@ class TheContracts(unittest.TestCase):
         """Every time is placed from a declaration of the platform contract; the one cron left is a table contract's
         own day (generated from the Rust COMPUTED_DAY_CRON), which a declaration names with `at`."""
         platform = json.loads((PLATFORM / "config/aws-platform.contract.json").read_text(encoding="utf-8"))
+        platform["collect"]["lanes"].update(json.loads(collect_lane.FOLDERS.read_text(encoding="utf-8"))["lanes"])
         named = {declared["at"] for declared in declarations(platform) if "at" in declared}
         found = []
         for path in sorted(PLATFORM.glob("config/*.json")) + sorted(PLATFORM.glob("contracts/**/*.json")) + sorted(

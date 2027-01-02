@@ -68,6 +68,7 @@ fn a_folder_that_says_two_things_of_its_build_or_none_is_refused() {
         (BY_STAGE, "", "  place_unit: {}\n", ""),
         (BY_STAGE, "", "key: [pnu]", "key: [place_id]"),
         (BY_SQL, SQL, "run: {}", "run: {keeps: true}"),
+        (BY_SQL, SQL, "run: {}", "run: {each_day: true}"),
         (BY_SQL, SQL, "run: {}", "run: {called: A-catalog}"),
         (BY_SQL, SQL, "run: {}", "sort: [elsewhere]\nrun: {}"),
         // The hour is text only where a stage writes it so.

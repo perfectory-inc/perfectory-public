@@ -986,6 +986,41 @@ def built_definition(place, folder):
     }
 
 
+def computed_definition(place, folder):
+    """The definition of a Silver table a stage of the publisher computes again from other tables, its rows replaced: the
+    table, its edges and its job."""
+    said, lane = folder["definition"], folder["lane"]
+    node, made_by = kebab(folder["table"].replace(".", "-")), f"platforms/foundation-platform/{lane['made_by']}"
+    each_day, tables = said["run"].get("each_day", False), sorted(tables_read(said))
+    edges = [{"from": kebab(table.replace(".", "-")), "to": node, "relation": "feeds", "status": "implemented",
+              "via": [made_by, lane["computed_by"]], "description": f"{said['title']}: 지금 줄을 읽어 다시 셈하고 줄을 바꾼다."}
+             for table in tables]
+    return {
+        "definition": DEFINITION,
+        "group": lane["job"].replace("_", "-"),
+        "assets": [{"id": node, "type": "silver_table", "title": said["title"], "description": said["row"],
+                    "status": "implemented", "owner": "foundation-platform",
+                    "evidence_refs": [f"{DATASETS}/{place}/{FOLDER_FILE}", made_by], "catalog": CATALOG_LAKEKEEPER}],
+        "dependencies": edges,
+        "aws_jobs": [{
+            "id": lane["job"],
+            "dagster_group": "silver",
+            "started_by": "inputs",
+            "description": (
+                f"{folder['table']} ({said['title']}), computed again whole from {', '.join(tables)} at its head"
+                + (" and the day (KST)" if each_day else "") + f" by {made_by} in DuckDB inside the publisher "
+                f"({lane['computed_by']}). It replaces the rows when the answer moved and does nothing otherwise."
+                + (" Midnight in Korea starts it too: the day moves the answer with no new row." if each_day else "")),
+            "pipeline_graph_edges": [edge_id(edge) for edge in edges],
+            "expected_outcome": {
+                "changes_within_hours": None,
+                "no_change_bound_reason": "Changes only when its answer does: `unchanged` is a normal outcome. That it is not "
+                                          "behind its inputs is the asset reconciler's lag.",
+            },
+        }],
+    }
+
+
 # Where the sources are listed, each with the group whose node the graph has it under (`source-<group>`).
 ENDPOINTS = "platforms/foundation-platform/contracts/public-source-endpoint-catalog.v1.json"
 
@@ -1128,8 +1163,8 @@ def folder_definitions(folders, nodes):
         if "build" in lane:
             definitions[lane["job"].replace("_", "-")] = built_definition(place, folder)
             continue
-        if "command" in said:
-            definition = loaded_definition(place, folder, nodes)
+        if "command" in said or "computed_by" in lane:
+            definition = loaded_definition(place, folder, nodes) if "command" in said else computed_definition(place, folder)
             definitions[definition["group"]] = definition
             continue
         job, hours = lane["job"], said["run"].get("changes_within_hours")

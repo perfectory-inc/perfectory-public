@@ -21283,6 +21283,85 @@
       },
       "table": "silver.legal_dong_code"
     },
+    "silver/legal_dong_code_current": {
+      "definition": {
+        "absent": [
+          {
+            "table": "silver.legal_dong_code",
+            "what": "바뀐 적이 없는 코드"
+          },
+          {
+            "table": "silver.legal_dong_code_change",
+            "what": "코드가 바뀐 기록 하나하나와 그 근거"
+          }
+        ],
+        "columns": {
+          "code": {
+            "meaning": "법정동 코드. 지금 쓰는 코드와 없어진 코드가 모두 있다",
+            "required": true
+          },
+          "current_code": {
+            "meaning": "오늘 쓰는 코드. status 가 current 가 아니면 비어 있다"
+          },
+          "hops": {
+            "meaning": "오늘 코드까지 바뀐 횟수. 0 이면 이 코드가 오늘 코드다",
+            "required": true,
+            "type": "long",
+            "unit": "번"
+          },
+          "last_hop_effective": {
+            "meaning": "마지막으로 바뀐 날(YYYYMMDD). 날이 적히지 않았거나 바뀐 적이 없으면 비어 있다"
+          },
+          "level": {
+            "codes": {
+              "eupmyeondong": "읍면동",
+              "ri": "리",
+              "sido": "시도",
+              "sigungu": "시군구"
+            },
+            "meaning": "코드가 가리키는 땅의 단위"
+          },
+          "status": {
+            "codes": {
+              "current": "찾음",
+              "cycle": "지나온 코드로 돌아옴",
+              "split": "둘 이상으로 갈라짐"
+            },
+            "meaning": "오늘 코드를 찾았는지",
+            "required": true
+          }
+        },
+        "key": [
+          "code"
+        ],
+        "reads": {
+          "changes": {
+            "table": "silver.legal_dong_code_change"
+          }
+        },
+        "row": "한 번이라도 바뀐 법정동 코드 하나와 그 코드의 오늘 코드. 바뀐 길을 끝까지 따라가며, 갈라졌거나 제자리로 돌아온 코드는 그렇다고 적는다",
+        "rules": [
+          "code unique",
+          "status is current, split or cycle"
+        ],
+        "run": {
+          "each_day": true,
+          "size": "small"
+        },
+        "split": "whole",
+        "stage": "legal_dong_code_change",
+        "title": "법정동 코드 오늘 해석"
+      },
+      "files": [
+        "crates/publisher/foundation-publisher-silver/src/legal_dong_code_change_stage.rs"
+      ],
+      "lane": {
+        "computed_by": "run-computed-current-table",
+        "job": "legal_dong_code_current",
+        "made_by": "crates/publisher/foundation-publisher-silver/src/legal_dong_code_change_stage.rs"
+      },
+      "table": "silver.legal_dong_code_current"
+    },
     "silver/onbid-announcement": {
       "definition": {
         "contracts": {
@@ -22636,6 +22715,24 @@
       "role": "gold-search-name-versions",
       "secrets": [],
       "size": "medium",
+      "state": "table",
+      "work_dirs": [],
+      "write_prefixes": []
+    },
+    "legal_dong_code_current": {
+      "beat": {
+        "at": "industrial_complex_lakehouse_contracts.json#/contracts/silver.legal_dong_code_current/computed/day",
+        "every": "day",
+        "reason": "Its rows follow the day in Korea: its table's contract says when that moves."
+      },
+      "command": "run-computed-current-table",
+      "environment": {
+        "TABLE": "silver.legal_dong_code_current"
+      },
+      "handover": "none",
+      "role": "legal-dong-code-current",
+      "secrets": [],
+      "size": "small",
       "state": "table",
       "work_dirs": [],
       "write_prefixes": []

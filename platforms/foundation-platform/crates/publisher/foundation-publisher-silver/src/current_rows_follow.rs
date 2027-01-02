@@ -82,12 +82,15 @@ impl CurrentRows for DuckDbCurrentRows {
     }
 }
 
-/// The batch a computed current table is named by (`ComputedCurrentTable::compute`): the publisher
-/// holds each, written by the stage that owns its meaning.
-fn compute_batch(name: &str) -> anyhow::Result<String> {
-    Ok(match name {
-        "legal_dong_code_current" => crate::legal_dong_code_change_stage::code_current_compute(),
-        other => bail!("no computed current table is named {other}"),
+/// The batch the stage of a computed current table holds (`ComputedCurrentTable::stage`), and the table it leaves.
+fn batch_of(stage: &str) -> anyhow::Result<(String, &'static str)> {
+    use crate::legal_dong_code_change_stage as code_change;
+    Ok(match stage {
+        "legal_dong_code_change" => (
+            code_change::code_current_compute(),
+            code_change::CODE_CURRENT_RESULT,
+        ),
+        other => bail!("the stage {other} computes no table"),
     })
 }
 
@@ -106,7 +109,8 @@ fn compute(
         today.len() == 8 && today.bytes().all(|byte| byte.is_ascii_digit()),
         "the day {today:?} is not YYYYMMDD"
     );
-    let mut batch = compute_batch(computed.compute)?.replace("{today}", today);
+    let (batch, result) = batch_of(computed.stage)?;
+    let mut batch = batch.replace("{today}", today);
     for (input, pin) in pins {
         // Each pin is the input's head this run resolved a moment before.
         let pin = lakehouse_infrastructure::SnapshotPin::head(*pin);
@@ -134,8 +138,7 @@ fn compute(
     connection.execute_batch(&batch)?;
     create_contract_table(connection, computed.contract, "foundation_next")?;
     connection.execute_batch(&format!(
-        "INSERT INTO foundation_next ({projection}) SELECT {projection} FROM {};",
-        computed.result
+        "INSERT INTO foundation_next ({projection}) SELECT {projection} FROM {result};"
     ))?;
     // An answer the table already holds is not written again: a reader pins the table's snapshot,
     // and a new snapshot of the same rows (each day the answer did not change) would rebuild every
@@ -396,9 +399,9 @@ mod tests {
         for computed in lakehouse_domain::COMPUTED_CURRENT_TABLES {
             assert_eq!(
                 computed.follows_day,
-                compute_batch(computed.compute)?.contains("{today}"),
+                batch_of(computed.stage)?.0.contains("{today}"),
                 "{}",
-                computed.compute
+                computed.contract.table_name
             );
         }
         Ok(())

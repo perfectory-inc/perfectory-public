@@ -58,34 +58,14 @@ impl<'a> Built<'a> {
             .with_context(|| format!("{name} is built whole or by 시도"))?;
         let stage = definition.stage.as_deref();
         ensure!(
-            stage.is_none() != sql.is_empty() && stage.is_none_or(is_plain),
+            stage.is_none() != sql.is_empty(),
             "{name} is made by its SQL or by a stage, and by one of them"
         );
         ensure!(
             split == Split::Whole || stage.is_some(),
             "{name}: no SQL builds a table by 시도 yet, a stage does"
         );
-        ensure!(
-            stage.is_none()
-                || (definition.steps.is_empty()
-                    && definition.functions.is_empty()
-                    && definition.contracts.is_empty()),
-            "{name}: steps, functions and contracts are its SQL's"
-        );
-        ensure!(
-            definition.stamps.is_none()
-                && definition.as_of.is_none()
-                && definition.unused.is_empty(),
-            "{name}: stamps, as_of and unused are of a source's file"
-        );
-        let reads = &definition.reads;
-        ensure!(
-            !reads.is_empty()
-                && reads
-                    .values()
-                    .all(|read| read.table.is_some() && read.columns.is_empty() == stage.is_some()),
-            "{name} reads tables, by the columns it names; a stage says in Rust which it reads"
-        );
+        is_of_tables(definition).with_context(|| name.to_owned())?;
         let run = definition
             .run
             .as_ref()
@@ -93,8 +73,9 @@ impl<'a> Built<'a> {
         ensure!(
             run.changes_within_hours.is_none()
                 && !run.says_of_a_load()
-                && run.compared_within.is_none(),
-            "{name} changes when the tables it reads do, and says nothing of a load"
+                && run.compared_within.is_none()
+                && !run.each_day,
+            "{name} changes when the tables it reads do, and says nothing of a load nor of a day"
         );
         ensure!(
             run.called.as_deref().is_none_or(is_plain),
@@ -121,7 +102,6 @@ impl<'a> Built<'a> {
             reads,
             columns,
             key,
-            sort,
             ..
         } = self.definition;
         let by_sido = self.split == Split::Sido;
@@ -154,19 +134,6 @@ impl<'a> Built<'a> {
                 "{name} is the build's to write: a required {stamp:?}"
             );
         }
-        ensure!(
-            !key.is_empty()
-                && key.iter().collect::<BTreeSet<_>>().len() == key.len()
-                && key
-                    .iter()
-                    .all(|name| columns.get(name).is_some_and(|column| column.required)),
-            "the key is its columns every row has, each once"
-        );
-        ensure!(
-            sort.iter().collect::<BTreeSet<_>>().len() == sort.len()
-                && sort.iter().all(|name| columns.contains_key(name)),
-            "the sort is its columns, each once"
-        );
         ensure!(
             !by_sido
                 || (key.first().is_some_and(|first| first == "pnu")
@@ -317,7 +284,56 @@ impl<'a> Built<'a> {
     }
 }
 
-fn kind_of(column: &Column) -> Kind {
+/// What holds of every table made from other tables, its rows' versions kept or not.
+///
+/// # Errors
+/// It says what is of a source's file, its stage is none or is given what an SQL is, or its key and its sort are not its
+/// columns.
+pub fn is_of_tables(definition: &Definition) -> anyhow::Result<()> {
+    let Definition {
+        reads,
+        columns,
+        key,
+        sort,
+        ..
+    } = definition;
+    let stage = definition.stage.as_deref();
+    ensure!(stage.is_none_or(is_plain), "its stage is words joined by _");
+    ensure!(
+        stage.is_none()
+            || (definition.steps.is_empty()
+                && definition.functions.is_empty()
+                && definition.contracts.is_empty()),
+        "steps, functions and contracts are an SQL's, and a stage makes it"
+    );
+    ensure!(
+        definition.stamps.is_none() && definition.as_of.is_none() && definition.unused.is_empty(),
+        "stamps, as_of and unused are of a source's file"
+    );
+    ensure!(
+        !reads.is_empty()
+            && reads
+                .values()
+                .all(|read| read.table.is_some() && read.columns.is_empty() == stage.is_some()),
+        "it reads tables, by the columns it names; a stage says in Rust which it reads"
+    );
+    ensure!(
+        !key.is_empty()
+            && key.iter().collect::<BTreeSet<_>>().len() == key.len()
+            && key
+                .iter()
+                .all(|name| columns.get(name).is_some_and(|column| column.required)),
+        "the key is its columns every row has, each once"
+    );
+    ensure!(
+        sort.iter().collect::<BTreeSet<_>>().len() == sort.len()
+            && sort.iter().all(|name| columns.contains_key(name)),
+        "the sort is its columns, each once"
+    );
+    Ok(())
+}
+
+pub fn kind_of(column: &Column) -> Kind {
     column.kind.unwrap_or(Kind::String)
 }
 

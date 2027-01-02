@@ -6,12 +6,14 @@
 //! (`scripts/ci/verify_change.py`), and both are committed, so a folder changed without them is refused.
 
 mod built;
+mod computed;
 mod definition;
 mod folder;
 mod loaded;
 mod table;
 
 pub use built::Built;
+pub use computed::Computed;
 pub use definition::{
     Absent, Column, Covers, Definition, Distribution, DocumentFile, Edition, EditionRead,
     FileCovers, Kind, Latest, Loads, LookupDefinition, Place, Read, Run, Split, Stamps,
