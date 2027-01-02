@@ -2,10 +2,10 @@
 
 use std::{path::PathBuf, time::Duration};
 
-use anyhow::{bail, ensure, Context as _};
+use anyhow::{ensure, Context as _};
 use foundation_shared_kernel::settings::{self, setting};
 
-use super::{Config, MAP_EDIT_GATEWAY_BASE_URL_ENV, MAP_EDIT_WRITE_TOKEN_ENV, PREFIX};
+use super::{Config, PREFIX};
 
 impl Config {
     /// The settings every step reads.
@@ -13,12 +13,7 @@ impl Config {
         let name = |suffix: &str| format!("{PREFIX}_{suffix}");
         let required = ["CONFIRM", "TOOL_TIMEOUT_SECONDS", "UNIT", "WORK_ROOT"]
             .map(|suffix| setting(&name(suffix)).required(true));
-        let optional = [
-            MAP_EDIT_GATEWAY_BASE_URL_ENV.to_owned(),
-            MAP_EDIT_WRITE_TOKEN_ENV.to_owned(),
-        ]
-        .map(|full| setting(&full));
-        let given = settings::load_args(required.into_iter().chain(optional))?;
+        let given = settings::load_args(required)?;
         let var = |suffix: &str| given.required(&name(suffix));
         let confirm = name("CONFIRM");
         ensure!(
@@ -32,16 +27,6 @@ impl Config {
             (1..=43_200).contains(&timeout),
             "TOOL_TIMEOUT_SECONDS must be in 1..=43200"
         );
-        let edit_store = match (
-            given.optional(MAP_EDIT_GATEWAY_BASE_URL_ENV),
-            given.optional(MAP_EDIT_WRITE_TOKEN_ENV),
-        ) {
-            (Some(url), Some(token)) => Some((url, token)),
-            (None, None) => None,
-            _ => {
-                bail!("{MAP_EDIT_GATEWAY_BASE_URL_ENV} and {MAP_EDIT_WRITE_TOKEN_ENV} go together")
-            }
-        };
         let unit_key = var("UNIT")?;
         ensure!(
             unit_key
@@ -53,7 +38,6 @@ impl Config {
             unit_key,
             work_root: PathBuf::from(var("WORK_ROOT")?),
             tool_timeout: Duration::from_secs(timeout),
-            edit_store,
         })
     }
 }

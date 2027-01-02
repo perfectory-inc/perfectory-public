@@ -89,7 +89,6 @@ fn tiled_rows(unit: &PolygonUnit, source: &str) -> anyhow::Result<String> {
         "origin",
         "source_snapshot_id",
         "silver_iceberg_snapshot_id",
-        "edits_through_change_seq",
     ]);
     columns.extend(unit.part_level);
     let current = contract(table)?
@@ -127,14 +126,14 @@ pub(crate) fn export(
         unit,
         &table_at(table, lakehouse_infrastructure::SnapshotPin::head(snapshot))?,
     )?;
-    let (count, editions, through, silver): (i64, i64, Option<i64>, Option<String>) = connection
+    let (count, editions, silver): (i64, i64, Option<String>) = connection
         .query_row(
             &format!(
                 "SELECT count(*), count(DISTINCT source_snapshot_id) FILTER (WHERE origin = 'source'), \
-                        max(edits_through_change_seq), max(silver_iceberg_snapshot_id) FROM ({rows})"
+                        max(silver_iceberg_snapshot_id) FROM ({rows})"
             ),
             [],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )?;
     ensure!(
         count > 0,
@@ -191,7 +190,6 @@ pub(crate) fn export(
         "feature_id_property": unit.id_column,
         "geometry_srid": unit.srid,
         "canonical_iceberg_snapshot_id": snapshot.to_string(),
-        "edits_through_change_seq": through.unwrap_or(0),
         "served_row_count": written,
         "output_path": output.display().to_string(),
         "silver_iceberg_snapshot_id": silver,
@@ -230,7 +228,7 @@ mod tests {
         connection.execute_batch(
             "CREATE TABLE boundaries AS SELECT *, 'K' AS official_complex_code, ''::BLOB AS geometry_wkb, \
                'source' AS origin, 'f' AS source_snapshot_id, '1' AS silver_iceberg_snapshot_id, \
-               0 AS edits_through_change_seq, CAST(NULL AS VARCHAR) AS row_state \
+               CAST(NULL AS VARCHAR) AS row_state \
              FROM (VALUES ('c1', 0, 1), ('c2', 1, 1), ('c3', NULL, 1), ('c4', 0, 1), ('c4', 2, 2)) \
                v(complex_id, hierarchy_level, version_seq)",
         )?;

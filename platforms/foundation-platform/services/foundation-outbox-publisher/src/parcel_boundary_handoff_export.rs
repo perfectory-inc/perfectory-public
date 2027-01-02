@@ -27,13 +27,12 @@ use crate::{
 
 const JOB: &str = "parcel_boundary_served_gold";
 /// The columns of a served row the handoff carries or summarises.
-const COLUMNS: [&str; 6] = [
+const COLUMNS: [&str; 5] = [
     "pnu",
     "geometry_wkb",
     "origin",
     "source_snapshot_id",
     "silver_iceberg_snapshot_id",
-    "edits_through_change_seq",
 ];
 
 /// Writes the rows `query` answers (`pnu`, `geometry_wkb`, `origin`, ordered by `pnu`) as handoff
@@ -127,15 +126,14 @@ pub(crate) async fn export(request: Request) -> anyhow::Result<serde_json::Value
         // The 시도 the build commits by, whose state is this prefix's input version.
         &sido_range(PLACE_UNIT_COLUMN, &sido)?,
     );
-    let (rows, edition, through, silver): (i64, Option<String>, Option<i64>, Option<String>) =
-        connection.query_row(
-            &format!(
-                "SELECT count(*), max(source_snapshot_id) FILTER (WHERE origin = 'source'), \
-                   max(edits_through_change_seq), max(silver_iceberg_snapshot_id) FROM ({served})"
-            ),
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
-        )?;
+    let (rows, edition, silver): (i64, Option<String>, Option<String>) = connection.query_row(
+        &format!(
+            "SELECT count(*), max(source_snapshot_id) FILTER (WHERE origin = 'source'), \
+                   max(silver_iceberg_snapshot_id) FROM ({served})"
+        ),
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )?;
     let total = u64::try_from(rows)?;
     ensure!(
         total > 0,
@@ -165,7 +163,6 @@ pub(crate) async fn export(request: Request) -> anyhow::Result<serde_json::Value
         "feature_id_property": "pnu",
         "geometry_srid": GEOMETRY_SRID,
         "canonical_iceberg_snapshot_id": snapshot.to_string(),
-        "edits_through_change_seq": through.unwrap_or(0),
         "served_row_count": written,
         "current_records": total,
         "output_path": output.display().to_string(),

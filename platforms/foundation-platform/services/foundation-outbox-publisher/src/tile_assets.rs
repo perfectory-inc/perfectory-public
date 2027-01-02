@@ -15,8 +15,7 @@
 //!   version where they record no sum, and the register its numbers are of; reported with the head's snapshot.
 //! - `partition`: exports the prefix's served rows (`STEP_PREFIX`, a 시도) at the served table's head
 //!   and bakes them, unless the serving files list their archive; reports the partition.
-//! - `merge`: makes the map of the archives of every prefix the head holds then, and records that the edits up to
-//!   `STEP_EDITS_THROUGH` are in it.
+//! - `merge`: makes the map of the archives of every prefix the head holds then.
 //!
 //! Each reports its outcome as every lane command does (`pipes::outcome`): `changed` with what it
 //! made, `unchanged` when all of it was there.
@@ -235,10 +234,7 @@ async fn bake_partition() -> anyhow::Result<()> {
 /// The `merge` step: the map of every prefix the head holds now.
 async fn make_map() -> anyhow::Result<()> {
     let head = head().await?;
-    let edits: u64 = setting("STEP_EDITS_THROUGH")?
-        .parse()
-        .with_context(|| format!("{ENV}STEP_EDITS_THROUGH is not a number"))?;
-    let made = assets::make_map(&head.tables, edits, run_id()?).await?;
+    let made = assets::make_map(&head.tables, run_id()?).await?;
     let summary = serde_json::json!({
         "snapshot": head.snapshot.to_string(),
         "partitions": head.tables.len(),

@@ -1,9 +1,8 @@
 //! Bakes the map archive of a prefix of a unit's served rows, at any size up to a national parcel layer, and makes the
 //! map of the archives. The steps are the tile lanes' assets ([`assets`]); this module holds what they share.
 //!
-//! The input is a prefix's handoff: the served rows (Silver with every ledgered edit applied: feature
-//! id, tile properties, WKB in the unit's Silver CRS, in create-only JSONL parts) and a
-//! summary naming the snapshot, the CRS, the last edit it includes and each part with its row count and
+//! The input is a prefix's handoff: the served rows (feature id, tile properties, WKB in the unit's Silver
+//! CRS, in create-only JSONL parts) and a summary naming the snapshot, the CRS and each part with its row count and
 //! SHA-256. The bake is unit-agnostic: it carries exactly the properties the rows carry.
 //!
 //! GDAL repairs and reprojects the rows (`-makevalid`), tippecanoe tiles them, both the versions
@@ -19,7 +18,6 @@ use std::time::Duration;
 
 use anyhow::{bail, ensure, Context as _};
 use foundation_serving_files::write::Squares;
-use foundation_shared_kernel::ids::LaneRunId;
 use serde::Deserialize;
 use sha2::{Digest as _, Sha256};
 
@@ -52,10 +50,6 @@ const CONTRACT_JSON: &str = include_str!("../../../../config/tile-bake-container
 const SERVED_SUMMARY: &str = "foundation-platform.polygon_served_gold.v2";
 /// The Silver CRSs a served snapshot may arrive in; GDAL reprojects either to EPSG:4326.
 const SERVED_SRIDS: [i32; 2] = [4326, 5186];
-const MAP_EDIT_GATEWAY_BASE_URL_ENV: &str =
-    foundation_shared_kernel::settings::names::MAP_EDIT_GATEWAY_BASE_URL;
-const MAP_EDIT_WRITE_TOKEN_ENV: &str =
-    foundation_shared_kernel::settings::names::MAP_EDIT_WRITE_TOKEN;
 /// The deepest zoom a map is drawn at.
 const MAX_RENDER_ZOOM: u8 = 22;
 /// tippecanoe's tile detail when `--full-detail` is not given: an extent of 4096.
@@ -198,7 +192,6 @@ pub struct ServedSummary {
     pub feature_id_property: String,
     pub geometry_srid: i32,
     pub canonical_iceberg_snapshot_id: String,
-    pub edits_through_change_seq: u64,
     pub served_row_count: usize,
     status: String,
     pub handoff_parts: Vec<HandoffPart>,
@@ -509,8 +502,6 @@ struct Config {
     unit_key: String,
     work_root: PathBuf,
     tool_timeout: Duration,
-    /// The address and the token of the store of the map's edits; none where the lane has no edits.
-    edit_store: Option<(String, String)>,
 }
 
 /// The maxzoom tiles are drawn up to `render_max_zoom`, overzoomed, so one maxzoom
@@ -578,31 +569,6 @@ async fn bake_unit(
     .await?;
     // The GeoJSON sequence is the largest file in the work directory; the gate reads the archive.
     std::fs::remove_file(work.join("served.geojsons"))?;
-    Ok(())
-}
-
-/// Tells the store of the map's edits that the map shows those up to `through` itself, so that they are laid over it no
-/// more. `run` is the run that made the map: the store keeps it with the number.
-async fn record_fold(config: &Config, through: u64, run: LaneRunId) -> anyhow::Result<()> {
-    if through == 0 {
-        return Ok(());
-    }
-    let (base_url, token) = config.edit_store.as_ref().with_context(|| {
-        format!("the map folds edits through {through} but no edit store is configured")
-    })?;
-    let base_url = base_url.trim_end_matches('/');
-    reqwest::Client::builder()
-        .timeout(Duration::from_secs(30))
-        .redirect(reqwest::redirect::Policy::none())
-        .build()?
-        .post(format!("{base_url}/folds/{}", config.unit_key))
-        .bearer_auth(token)
-        .json(&serde_json::json!({"folded_through_change_seq": through, "release_id": run}))
-        .send()
-        .await
-        .context("edit store unreachable while recording the fold")?
-        .error_for_status()
-        .context("edit store refused the fold")?;
     Ok(())
 }
 

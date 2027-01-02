@@ -1,7 +1,7 @@
 //! The regulation-zone tiles' handoff on AWS (unit `zoning`): one prefix per layer, each the handoff
 //! (`served_handoff`: create-only JSONL parts and a summary) of that layer's current rows in a
 //! committed snapshot of `silver.regulation_zone`, read through the lane's catalog client. The unit
-//! has no served Gold table and no staff edits: the Silver current rows are what the tiles show, so a
+//! has no served Gold table: the Silver current rows are what the tiles show, so a
 //! layer's input version is its current rows' count and digest sum at the head, and a layer whose rows
 //! did not move keeps its cached archive while a changed one is baked again.
 //!
@@ -242,7 +242,6 @@ pub(crate) fn export(
         "feature_id_property": FEATURE_ID_PROPERTY,
         "geometry_srid": GEOMETRY_SRID,
         "canonical_iceberg_snapshot_id": snapshot.to_string(),
-        "edits_through_change_seq": 0,
         "served_row_count": written,
         "output_path": output.display().to_string(),
         "silver_iceberg_snapshot_id": snapshot.to_string(),

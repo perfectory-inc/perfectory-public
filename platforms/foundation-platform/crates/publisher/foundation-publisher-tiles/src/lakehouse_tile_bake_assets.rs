@@ -14,6 +14,7 @@ use std::sync::Arc;
 use foundation_publisher_core::serving_store::{edition_of, ServingStore};
 use foundation_serving_files::shape::Built;
 use foundation_serving_files::write::{archive_key, Baked, Store, Writer, Written};
+use foundation_shared_kernel::ids::LaneRunId;
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -38,8 +39,6 @@ pub struct Partition {
     pub too_small: usize,
     /// The edition it is of.
     pub edition: String,
-    /// The last edit of the map its rows have in them.
-    pub edits_through: u64,
 }
 
 /// The dataset the archives of a map lie in, which no reader of the map opens.
@@ -113,7 +112,7 @@ pub async fn bake_partition(
         .held(&edition, &baked_of(&unit.layer.dataset))
         .await?;
     let work = fresh_work(&config, prefix)?;
-    let (srid, edits_through) = (served.geometry_srid, served.edits_through_change_seq);
+    let srid = served.geometry_srid;
     let handed = Arc::new((served, handoff));
     let (columns, ids) = {
         let (handed, csv) = (Arc::clone(&handed), work.join("served.csv"));
@@ -154,7 +153,6 @@ pub async fn bake_partition(
         baked: archive.is_some(),
         too_small,
         edition,
-        edits_through,
     };
     let baked = Baked {
         made_of,
@@ -180,36 +178,14 @@ pub async fn bake_partition(
 }
 
 /// Makes the unit's map of the prefixes in `head`, each with the tables its rows were read from, and of the other layers
-/// the map has; then, where that map is in service, tells the store of its edits that those up to `edits_through` are in
-/// it.
+/// the map has.
 ///
 /// # Errors
 /// A prefix is not baked in this edition yet, a tile is larger than it may be, another run made the map meanwhile, or a
 /// store fails. Then the map stays as it is.
-pub async fn make_map(
-    head: &BTreeMap<String, Tables>,
-    edits_through: u64,
-    run: LaneRunId,
-) -> anyhow::Result<Written> {
-    let (config, _, unit) = unit_of_step()?;
-    let writer = writer_of(run).await?;
-    let written = map_of(&writer, &unit, head).await?;
-    // The map of an edition being built is seen by nobody yet, and its edits stay laid over the one that is. The first
-    // run after it went in service tells of them.
-    if is_seen(&writer, &unit, head).await? {
-        record_fold(&config, edits_through, run).await?;
-    }
-    Ok(written)
-}
-
-/// Whether the map made of `head` is of the edition in service.
-async fn is_seen<S: Store>(
-    writer: &Writer<S>,
-    unit: &Unit,
-    head: &BTreeMap<String, Tables>,
-) -> anyhow::Result<bool> {
-    let edition = edition(writer, &unit.map, head.values()).await?;
-    Ok(writer.in_service().await? == edition)
+pub async fn make_map(head: &BTreeMap<String, Tables>, run: LaneRunId) -> anyhow::Result<Written> {
+    let (_, _, unit) = unit_of_step()?;
+    map_of(&writer_of(run).await?, &unit, head).await
 }
 
 async fn map_of<S: Store>(

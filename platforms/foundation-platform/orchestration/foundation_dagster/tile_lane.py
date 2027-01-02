@@ -21,7 +21,7 @@ import json
 import os
 import subprocess
 
-from dagster import (AllPartitionMapping, AssetDep, AssetKey, AssetRecordsFilter, AutomationCondition,
+from dagster import (AllPartitionMapping, AssetDep, AssetKey, AutomationCondition,
                      AutomationConditionSensorDefinition, DataVersion, DataVersionsByPartition,
                      DynamicPartitionsDefinition, MaterializeResult, RunRequest, asset, define_asset_job,
                      multi_asset_sensor, observable_source_asset)
@@ -117,23 +117,6 @@ def versions(context, summary):
     if not isinstance(held, dict) or not held:
         raise collect_lane.deterministic_failure(context, "the inputs step reported no prefix version")
     return {str(prefix): str(version) for prefix, version in held.items()}
-
-
-def latest_partitions(context, lane, wanted):
-    """The partition each prefix of `wanted` last materialized (its `partition` metadata), or a Failure naming the
-    ones without one: a merge waits for every prefix (eager() requests it only then, §2)."""
-    found, missing = [], []
-    for prefix in sorted(wanted):
-        records = context.instance.fetch_materializations(
-            AssetRecordsFilter(asset_key=key(lane, PARTITIONS), asset_partitions=[prefix]), limit=1).records
-        entry = records[0].asset_materialization.metadata.get("partition") if records else None
-        if entry is None:
-            missing.append(prefix)
-        else:
-            found.append(entry.value)
-    if missing:
-        raise collect_lane.deterministic_failure(context, f"no archive yet of {', '.join(missing)}")
-    return found
 
 
 # The recipe a prefix is baked under and the handoff its step writes: their digest is the prefixes' code version, so a
@@ -239,8 +222,7 @@ def definitions(job_id, lane, platform, job_list, code_changed, upstream, held):
         wanted = context.instance.get_dynamic_partitions(partitions_def.name)
         if waits(context, wanted):
             return
-        through = max(int(baked["edits_through"]) for baked in latest_partitions(context, lane, wanted))
-        outcome, made, facts = run_task(context, "merge", edits_through=str(through))
+        outcome, made, facts = run_task(context, "merge")
         if not isinstance(made.get("files"), int):
             raise collect_lane.deterministic_failure(context, f"{job_id}: the merge step reported {made!r}")
         yield MaterializeResult(metadata={"outcome": outcome, **made, **facts})

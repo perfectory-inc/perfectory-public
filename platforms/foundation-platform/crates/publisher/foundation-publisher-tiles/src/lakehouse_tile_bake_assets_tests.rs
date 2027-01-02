@@ -113,12 +113,6 @@ async fn two_lanes_draw_their_layers_into_one_map() -> anyhow::Result<()> {
         (&left["one"], &left["other"]),
         (&vec!["98".to_owned()], &vec!["all".to_owned()])
     );
-
-    // Its edits are laid over the map before until its edition is in service.
-    let drawn = head(&[("98", 7)]);
-    assert!(!is_seen(&writer, &one, &drawn).await?);
-    shelf.publish(&edition_of(7), &[]).await;
-    assert!(is_seen(&writer, &one, &drawn).await?);
     Ok(())
 }
 

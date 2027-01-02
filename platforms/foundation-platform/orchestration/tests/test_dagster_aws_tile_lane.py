@@ -129,13 +129,13 @@ class TheThreeAssets(unittest.TestCase):
         self.assertEqual(pools, {"parcels": [set(), {"map/map_parcels"}], "zoning": [set(), {"map/map_zoning"}],
                                  "admin": [set(), {"map/map_places"}], "complex": [set(), {"map/map_places"}]})
 
-    def test_the_merge_says_the_last_edit_any_prefix_holds(self):
+    def test_the_merge_is_one_step_and_says_what_it_made(self):
         instance, asked = dagster.DagsterInstance.ephemeral(), []
         instance.add_dynamic_partitions(f"{JOB_ID}_prefixes", ["98", "99"])
-        for prefix, through in (("98", 7), ("99", 0)):
+        for prefix in ("98", "99"):
             instance.report_runless_asset_event(dagster.AssetMaterialization(
                 asset_key=self.key("partitions"), partition=prefix,
-                metadata={"partition": {"prefix": prefix, "made_of": "0a", "edition": "1", "edits_through": through}},
+                metadata={"partition": {"prefix": prefix, "made_of": "0a", "edition": "1"}},
                 tags={"dagster/code_version": self.graph.get(self.key("partitions")).code_version}))
 
         def run(context, job_id, lane, platform, environment):
@@ -147,9 +147,7 @@ class TheThreeAssets(unittest.TestCase):
             done = self.repository.get_job(self.module.lane_job_name(JOB_ID)).execute_in_process(instance=instance)
         [made] = done.asset_materializations_for_node(done.get_asset_materialization_events()[0].node_name)
         self.assertEqual(made.metadata["files"].value, 2)
-        self.assertEqual([(each["FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_STEP"],
-                           each["FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_STEP_EDITS_THROUGH"]) for each in asked],
-                         [("merge", "7")])
+        self.assertEqual([each["FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_STEP"] for each in asked], ["merge"])
 
     def test_every_run_carries_the_lane_s_tags(self):
         tags = self.collect_lane.run_tags(self.collect_lane.contract(), JOB_ID, self.lane)
