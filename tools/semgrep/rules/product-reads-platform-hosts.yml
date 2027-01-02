@@ -10,8 +10,8 @@ rules:
       from the connection contract and cdn-front-door.contract.json) instead.
     paths:
       include:
-        - /apps/gongzzang/apps/**/*.ts
-        - /apps/gongzzang/apps/**/*.tsx
-        - /apps/gongzzang/apps/**/*.mjs
+        - /apps/gongzzang/web/**/*.ts
+        - /apps/gongzzang/web/**/*.tsx
+        - /apps/gongzzang/web/**/*.mjs
         - /apps/gongzzang/scripts/**/*.ts
     pattern-regex: \b[a-z0-9-]+\.perfectory\.io\b

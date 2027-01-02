@@ -10,7 +10,7 @@ import re
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-FOUNDATION = Path("platforms/foundation-platform")
+FOUNDATION = Path()
 GRAPH = FOUNDATION / "docs/catalog/pipeline-graph.v1.json"
 EXAMPLE = GRAPH.with_name("pipeline-graph.v1.example.json")
 ENDPOINTS = FOUNDATION / "contracts/public-source-endpoint-catalog.v1.json"
@@ -47,7 +47,7 @@ COLLECTION_CLASSES = ("served", "collected", "not_collected", "deliberate")
 NODE_TYPES = {"source_group", "silver_table", "gold_table", "serving_group", "serving_surface"}
 TABLE_TYPES = {"silver_table", "gold_table"}
 # Where product code names a table, and how each language does: in quotes, in a statement, or on a dataset's `table:`.
-CODE = ("crates/**/src/**/*", "services/*/src/**/*", "datasets/**/*", "orchestration/foundation_dagster/**/*",
+CODE = ("crates/**/src/**/*", "apps/foundation-*/src/**/*", "datasets/**/*", "orchestration/foundation_dagster/**/*",
         "scripts/**/*", "infra/**/*")
 TABLE_NAME = r"((?:silver|gold)\.[a-z][a-z0-9_]*)"
 # suffix -> (what is not product code, a table's name)
@@ -185,7 +185,8 @@ def undeclared_tables(root: Path, declared: set[str]) -> list[str]:
     """Each table product code names that no contract declares: a name inside a string is read only when it runs."""
     problems = []
     for path in sorted({path for folder in CODE for path in (root / FOUNDATION).glob(folder)}):
-        if path.suffix not in NAMED_IN or "tests" in path.parts or path.stem.endswith("tests") or not path.is_file():
+        test = "tests" in path.parts or path.stem.endswith("tests") or path.stem.startswith("test_")
+        if path.suffix not in NAMED_IN or test or not path.is_file():
             continue
         not_code, named = NAMED_IN[path.suffix]
         code = not_code.sub("", path.read_text(encoding="utf-8"))

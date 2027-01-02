@@ -3285,6 +3285,7 @@ dependencies = [
  "getrandom 0.4.4",
  "half",
  "hashbrown 0.17.2",
+ "hmac 0.12.1",
  "indexmap 2.15.0",
  "itertools 0.13.0",
  "libc",

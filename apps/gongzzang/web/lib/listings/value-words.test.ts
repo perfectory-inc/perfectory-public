@@ -10,10 +10,7 @@ type Schema = {
   items?: Schema;
   oneOf?: Schema[];
 };
-const CONTRACT = resolve(
-  __dirname,
-  "../../../../../generated/openapi/listing.v1.json",
-);
+const CONTRACT = resolve(__dirname, "../../../../../generated/openapi/listing.v1.json");
 const schemas: Record<string, Schema & { properties?: Record<string, Schema> }> = JSON.parse(
   readFileSync(CONTRACT, "utf8"),
 ).components.schemas;

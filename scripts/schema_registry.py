@@ -28,9 +28,8 @@ widened closed enum as forward compatible, which a z.enum reader refuses. So the
 checker over the keyword subset the registry admits (`ALLOWED_KEYWORDS`); any other keyword is
 refused rather than ignored.
 
-Run `python3 scripts/schema_registry.py check [--base <ref>]` from the platform directory or name it
-with `--platform`; with a base, a subject's schema is replaced only by the next
-revision, FULL compatible within its major, its strings still readable, and never by a legacy one.
+Run `python3 scripts/schema_registry.py check [--base <ref>]`; with a base, a subject's schema is replaced only by
+the next revision, FULL compatible within its major, its strings still readable, and never by a legacy one.
 """
 from __future__ import annotations
 
@@ -45,6 +44,9 @@ from typing import Any
 # The shared redaction of what a subprocess printed (orchestration/redaction/redact.py, W130).
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "orchestration" / "redaction"))
 from redact import redact  # noqa: E402
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent / "catalog"))
+from declared_definitions import at_root  # noqa: E402
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[1]
 REGISTRY = pathlib.Path("contracts/schema-registry")
@@ -339,16 +341,13 @@ def evolved_since(platform: pathlib.Path, base: str) -> list[str]:
     """Standard schema evolution against `base`: a subject stays, and a changed schema is the next
     revision of its major, FULL compatible with the one it replaces and reading every string that one
     read (a rename or a removal is a new major), or a new major; a new revision is never legacy."""
-    root = pathlib.Path(subprocess.run(["git", "-C", str(platform), "rev-parse", "--show-toplevel"],
-                                       capture_output=True, text=True, check=True).stdout.strip())
-    prefix = platform.resolve().relative_to(root.resolve()).as_posix()
-    merge_base = subprocess.run(["git", "-C", str(root), "merge-base", base, "HEAD"], capture_output=True, text=True, check=False)
+    merge_base = subprocess.run(["git", "-C", str(platform), "merge-base", base, "HEAD"], capture_output=True, text=True, check=False)
     if merge_base.returncode != 0:
         return [f"cannot find the merge base of {base} and HEAD"]
-    at = merge_base.stdout.strip()
+    at = at_root(platform, merge_base.stdout.strip())
 
     def show(path: pathlib.Path) -> str | None:
-        shown = subprocess.run(["git", "-C", str(root), "show", f"{at}:{prefix}/{path.as_posix()}"],
+        shown = subprocess.run(["git", "-C", str(platform), "show", f"{at}:{path.as_posix()}"],
                                capture_output=True, text=True, check=False, encoding="utf-8")
         return shown.stdout if shown.returncode == 0 else None
 
@@ -356,7 +355,7 @@ def evolved_since(platform: pathlib.Path, base: str) -> list[str]:
     # base as that commit generated it, or as it was committed before the definitions existed.
     generator = pathlib.Path(__file__).resolve().parents[1] / "scripts" / "catalog" / "declared_definitions.py"
     shown = subprocess.run([sys.executable, str(generator), "show",
-                            "--root", str(root), "--rev", at, "--path", f"{prefix}/{REGISTRY.as_posix()}/registry.json"],
+                            "--root", str(platform), "--rev", at, "--path", f"{REGISTRY.as_posix()}/registry.json"],
                            capture_output=True, text=True, check=False, encoding="utf-8")
     if shown.returncode != 0:
         return [f"cannot read the registry at {at}, so no schema is compared with its older one: "

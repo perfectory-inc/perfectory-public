@@ -167,7 +167,7 @@ fn the_row_rule_picks_the_rows_the_artifact_sql_picks() -> TestResult {
 fn contract_artifact_path() -> Result<std::path::PathBuf, &'static str> {
     let workspace_root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .ancestors()
-        .nth(3)
+        .nth(2)
         .ok_or("catalog-domain manifest must live under crates/catalog-domain")?;
 
     Ok(workspace_root.join("contracts/lakehouse/industrial_complex_lakehouse_contracts.json"))

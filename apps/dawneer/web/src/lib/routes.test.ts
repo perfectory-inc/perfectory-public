@@ -23,10 +23,10 @@ describe("routes", () => {
   });
 
   it("shows a menu to those whom the API lets read its first page, and to nobody else", () => {
-    const read = (path: string) => JSON.parse(readFileSync(`../../../platforms/${path}`, "utf8"));
-    const member = read("foundation-platform/generated/openapi/member.v1.json").paths;
-    const { reviewers } = read("foundation-platform/config/listing.contract.json")["x-listing"];
-    const { policies } = read("foundation-platform/config/identity-route-policies.contract.json");
+    const read = (path: string) => JSON.parse(readFileSync(`../../../${path}`, "utf8"));
+    const member = read("generated/openapi/member.v1.json").paths;
+    const { reviewers } = read("config/listing.contract.json")["x-listing"];
+    const { policies } = read("config/identity-route-policies.contract.json");
     const roles = Object.fromEntries(MENU.map((item) => [item.href, item.roles?.toSorted()]));
     for (const [href, path] of [
       ["/deals", "/v1/staff/deal-requests"],

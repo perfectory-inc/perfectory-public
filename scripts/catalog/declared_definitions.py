@@ -339,7 +339,7 @@ BUCKET_SPELLINGS = (
     (".env.example", r"(?m)^FOUNDATION_PLATFORM_R2_\w+_BUCKET=(\S+)"),
     (".env.local.example", r"(?m)^FOUNDATION_PLATFORM_R2_\w+_BUCKET=(\S+)"),
 )
-WRANGLER_BUCKETS = ("apps/*/wrangler*.jsonc", r'"bucket_name": "([^"]+)"')
+WRANGLER_BUCKETS = ("apps/edge/*/wrangler*.jsonc", r'"bucket_name": "([^"]+)"')
 
 
 def bucket_spellings(root):
@@ -1185,6 +1185,13 @@ def _git(root, *args):
     return subprocess.run(["git", "-C", str(root), *args], capture_output=True, check=True).stdout
 
 
+def at_root(root, rev):
+    """The tree of `rev` that lies as this one: before the folders moved the platform was in a folder of its own."""
+    former = subprocess.run(["git", "-C", str(root), "rev-parse", "--quiet", "--verify",
+                             f"{rev}:platforms/foundation-platform"], capture_output=True, text=True, check=False)
+    return former.stdout.strip() or rev
+
+
 def _files(root, rev, directory, pattern="*", recursive=False):
     """{name: bytes} of the files directly in `directory` at `rev`, read by one `git cat-file --batch`:
     a `git show` per file made the schema-registry guard 22 s on CI (budget 15 s)."""
@@ -1215,6 +1222,7 @@ def _git_input(root, data, *args):
 def show(root, rev, path):
     """The text of generated artifact `path` at commit `rev`: generated from that commit's definitions,
     or that commit's file before the definitions existed. Derived artifacts use this tree's renderers."""
+    rev = at_root(root, rev)
     held_at = [directory for directory in (*OLD_DEFINITIONS, JOB_DEFINITIONS)
                if subprocess.run(["git", "-C", str(root), "cat-file", "-e", f"{rev}:{directory}"],
                                  capture_output=True, check=False).returncode == 0]
@@ -1242,6 +1250,8 @@ def show(root, rev, path):
             (tree / CONTRACTS_PATH).parent.mkdir(parents=True, exist_ok=True)
             (tree / CONTRACTS_PATH).write_bytes(held.stdout)
         platform, definitions = read_definitions(tree)
+        platform["artifacts"] = {name.removeprefix("platforms/foundation-platform/"): artifact
+                                 for name, artifact in platform["artifacts"].items()}
         # That commit may still write a section deleted since, which `generate` refuses: it is read without it.
         documents = generate(platform, {group: {key: definition[key] for key in ("definition", "group", *SECTIONS) if key in definition}
                                         for group, definition in definitions.items()})

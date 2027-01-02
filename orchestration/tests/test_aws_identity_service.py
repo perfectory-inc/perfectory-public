@@ -132,7 +132,7 @@ class IdentityOnAws(unittest.TestCase):
 
     def test_the_configuration_makes_the_first_administrator_and_changes_no_right_after(self) -> None:
         zitadel = aws_stack.STACK.parent / "identity-zitadel"
-        grants = json.loads((aws_stack.PLATFORM.parent / "identity-platform/config/staff-grants.v1.json")
+        grants = json.loads((aws_stack.PLATFORM / "apps/identity/config/staff-grants.v1.json")
                             .read_text(encoding="utf-8"))["grants"]
         self.assertEqual(grants, [{"who": "owner", "role": "Admin"}])
         self.assertEqual(body("zitadel_user_grant.staff", zitadel)["lifecycle"][0]["ignore_changes"], ["${role_keys}"])
@@ -288,7 +288,7 @@ class IdentityOnAws(unittest.TestCase):
         ours = body("local.our_services")
         self.assertEqual({name: service["key"] for name, service in ours.items()}, {name: key for name, (key, _) in services.items()})
         for name, (_, path) in services.items():
-            self.assertIn(f"{path.removeprefix('platforms/foundation-platform/')}/service.json", ours[name]["calls"])
+            self.assertIn(f"{path}/service.json", ours[name]["calls"])
         rule = body("aws_vpc_security_group_ingress_rule.internal")
         self.assertEqual((rule["for_each"], rule["security_group_id"], rule["referenced_security_group_id"]),
                          ("${local.internal_calls}", "${local.internal_groups[each.value.api]}", "${local.internal_groups[each.value.caller]}"))

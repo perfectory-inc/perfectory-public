@@ -2,13 +2,24 @@
 status: current
 owner: foundation-platform
 doc_type: README
-last_reviewed: 2026-12-18
+last_reviewed: 2026-12-25
 ---
 
-# Foundation 기술 인프라
+# 플랫폼의 Rust 라이브러리
 
-Foundation의 범용 기술 어댑터를 모아 둔 내부 인프라 경계다. 도메인 정책이나 published 계약을 이
-디렉터리에 정의하지 않습니다.
+이름 앞의 맥락이 맡은 일을 말한다. `-domain` 은 I/O 를 모르고, 목록의 정본은 뿌리 [`Cargo.toml`](../Cargo.toml) 의
+`[workspace].members` 다.
+
+- `collection-*` · `collect` — 공공데이터 수집·Bronze
+- `catalog-*` — 카탈로그 원장·계약
+- `lakehouse-{domain,application,infrastructure}` — Silver/Gold 처리 경계
+- `stewardship-*` — 자동 도출이 못 정한 검토 항목의 steward 결정
+- `foundation-normalization-domain` — 건축물대장 층·호실 표기 규칙
+- `foundation-publisher-*` — 자료 파이프라인 레인의 라이브러리
+- `lakehouse` · `lane` · `object-store` — 레인들이 같이 딛는 바탕: Iceberg 표 읽고 쓰기, 레인 명령이 보고하고 읽는 것, R2 와 물건 열쇠. 방향은 왼쪽에서
+  오른쪽으로만이다
+
+어느 맥락에도 속하지 않는 기술 부품. 도메인 정책이나 공개 계약을 여기에 정의하지 않는다.
 
 - `outbound-http-infrastructure` — outbound HTTP 재시도·circuit breaker
 - `foundation-provider-pace` — 원천에 묻는 속도(AWS 적응형 CUBIC 토큰 버킷)·동시 요청(AIMD)·재시도 backoff, HTTP·I/O 없음

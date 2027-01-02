@@ -52,12 +52,9 @@ describe("which operations are relayed", () => {
   type Operation = { operationId: string; security?: Record<string, unknown>[] };
   const documents = ["listing", "member"].map(
     (service) =>
-      JSON.parse(
-        readFileSync(
-          `../../../generated/openapi/${service}.v1.json`,
-          "utf8",
-        ),
-      ) as { paths: Record<string, Record<string, Operation>> },
+      JSON.parse(readFileSync(`../../../generated/openapi/${service}.v1.json`, "utf8")) as {
+        paths: Record<string, Record<string, Operation>>;
+      },
   );
   const paths = documents.flatMap((document) => Object.entries(document.paths));
   const all = paths.flatMap(([path, methods]) =>

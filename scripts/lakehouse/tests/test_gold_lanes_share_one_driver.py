@@ -20,7 +20,7 @@ from pathlib import Path
 
 PLATFORM = Path(__file__).resolve().parents[3]
 ROOTS = (
-    PLATFORM / "crates" / "publisher",
+    *sorted((PLATFORM / "crates").glob("foundation-publisher-*")),
     PLATFORM / "apps" / "foundation-outbox-publisher" / "src",
 )
 SOURCES = (".rs", ".sql")

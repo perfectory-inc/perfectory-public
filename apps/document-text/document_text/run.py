@@ -29,7 +29,7 @@ from .extract import Result
 from .pages import Page
 from .plan import plan
 
-CONTRACT = Path(__file__).resolve().parents[3] / "config" / "document-extraction.contract.json"
+CONTRACT = Path(__file__).resolve().parents[1] / "config" / "document-extraction.contract.json"
 
 
 # Each document is read by its own worker process (document_text/worker.py).

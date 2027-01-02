@@ -8,7 +8,7 @@ import re
 from collections.abc import Iterator
 from pathlib import Path
 
-DATA = json.loads((Path(__file__).resolve().parents[4] / "foundation-platform" / "config" / "personal-data.contract.json").read_text(encoding="utf-8"))
+DATA = json.loads((Path(__file__).resolve().parents[3] / "config" / "personal-data.contract.json").read_text(encoding="utf-8"))
 _FOLD = str.maketrans(DATA["fold"]["from"], DATA["fold"]["to"])
 
 

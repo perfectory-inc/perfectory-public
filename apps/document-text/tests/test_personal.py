@@ -8,7 +8,7 @@ from pathlib import Path
 
 from document_text import personal
 
-CASES = Path(__file__).resolve().parents[4] / "foundation-platform" / "config" / "personal-data-cases.json"
+CASES = Path(__file__).resolve().parents[3] / "config" / "personal-data-cases.json"
 
 
 class PersonalTest(unittest.TestCase):

@@ -15,6 +15,8 @@
       "rust-toolchain.toml"
     ],
     "dawneer": [
+      "config/identity-route-policies.contract.json",
+      "config/listing.contract.json",
       "apps/dawneer/**",
       "packages/**",
       "package.json",
@@ -32,6 +34,7 @@
       "tools/biome/**"
     ],
     "gongzzang-web": [
+      "contracts/by-pnu-documents/**",
       "e2e/**",
       "apps/gongzzang/**",
       "tools/technology-versions.contract.json",
@@ -102,18 +105,38 @@
       "tools/technology-versions.contract.json"
     ],
     "foundation": [
+      "scripts/ops/**",
       "apps/gongzzang/web/service.json",
       "apps/identity/infra/compose/*.sql",
       "apps/identity/config/**",
       "scripts/ci/docker-pull.sh",
       "scripts/ci/lakekeeper-canary.py",
+      "apps/identity/Cargo.lock",
       "apps/identity/migrations/**",
       "apps/dawneer/Dockerfile",
       "apps/dawneer/Dockerfile.dockerignore",
       "apps/gongzzang/web/Dockerfile",
       "apps/gongzzang/web/Dockerfile.dockerignore",
       "apps/identity/services/identity-api/Dockerfile",
-      "**",
+      ".config/**",
+      ".dockerignore",
+      "Cargo.lock",
+      "Cargo.toml",
+      "clippy.toml",
+      "apps/edge/**",
+      "apps/foundation-*/**",
+      "config/**",
+      "contracts/**",
+      "crates/**",
+      "datasets/**",
+      "docs/catalog/**",
+      "generated/**",
+      "infra/**",
+      "jobs/**",
+      "migrations/**",
+      "orchestration/**",
+      "scripts/lakehouse/**",
+      "scripts/schema_registry.py",
       "apps/gongzzang/web/lib/map/zoning-families.ts",
       "apps/gongzzang/web/lib/session/db.ts",
       "packages/web-session/session.sql",
@@ -171,7 +194,7 @@
       "paths": [
         "@foundation"
       ],
-      "reaches": "platforms/foundation-platform"
+      "reaches": "."
     },
     "foundation-suites": {
       "workflow": "ci.yml",
@@ -195,9 +218,9 @@
       "paths": [
         "@foundation"
       ],
-      "reaches": "platforms/foundation-platform",
+      "reaches": ".",
       "main_only": true,
-      "database_tests": "platforms/foundation-platform"
+      "database_tests": "."
     },
     "foundation-db-before": {
       "workflow": "ci.yml",
@@ -285,7 +308,7 @@
     }
   },
   "crates": {
-    "$comment": "Which crates of a Cargo workspace a pull request verifies. `cargo xtask verify|integration <area> --affected` asks `change_scope.py crates --workspace <dir>`. A changed path selects the member whose directory holds it, then every member whose Rust sources name it (or a directory above it) in quotes, then every member that depends on those (nextest's rdeps()). A pull request, and a push read as one, narrows: the nightly run and a manual run verify every crate. A path matching `run_all` (from the repository root) or `run_all_in_workspace` (from the workspace directory), Rust outside every member, the selector or this file verifies every crate.",
+    "$comment": "Which crates of a Cargo workspace a pull request verifies. `cargo xtask verify|integration <area> --affected` asks `change_scope.py crates --workspace <dir>`. A changed path selects the member whose directory holds it, then every member whose Rust sources name it (or a directory above it) in quotes, then every member that depends on those (nextest's rdeps()). A pull request, and a push read as one, narrows: the nightly run and a manual run verify every crate. A path matching `run_all` (from the repository root) or `run_all_in_workspace` (from the workspace directory), Rust outside every member (`other_workspaces` are the folders the root workspace's Cargo.toml excludes), the selector or this file verifies every crate.",
     "run_all": [
       "**/Cargo.lock",
       "rust-toolchain.toml",
@@ -300,6 +323,12 @@
       "tools/pinned-artifacts.json",
       "scripts/ci/rust-setup.sh",
       "scripts/ci/generate-declared.sh"
+    ],
+    "other_workspaces": [
+      "apps/dawneer",
+      "apps/gongzzang",
+      "apps/identity",
+      "tools"
     ],
     "run_all_in_workspace": [
       "Cargo.toml",

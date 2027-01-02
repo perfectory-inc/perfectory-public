@@ -136,8 +136,8 @@
         "lakekeeper-prod": {
           "../../${local.reconciler.declaration}": ["config/lakekeeper-declaration.v1.json"],
           "../../config/lakekeeper-${var.environment}.contract.json": ["config/lakekeeper-*.contract.json"],
-          "../../../../${name}": ["config/lakekeeper-canary.contract.json#upgrade_canary.inputs"],
-          "../../../../${…}": ["config/lakekeeper-canary.contract.json#upgrade_canary.inputs"]
+          "../../${name}": ["config/lakekeeper-canary.contract.json#upgrade_canary.inputs"],
+          "../../${…}": ["config/lakekeeper-canary.contract.json#upgrade_canary.inputs"]
         },
         "identity-edge": {
           "../../${document}": ["generated/openapi/*.json"]
@@ -1731,7 +1731,7 @@
         "environment": {
           "PYTHON": "/usr/local/bin/python",
           "READER_DIR": "/opt/intelligence/jobs/document_text",
-          "EXTRACTION": "/opt/intelligence/config/document-extraction.contract.json",
+          "EXTRACTION": "/opt/intelligence/jobs/document_text/config/document-extraction.contract.json",
           "PLATFORM_DIR": "/opt/foundation-platform/current",
           "MAX_COMPLEXES": "360"
         },
@@ -1761,7 +1761,7 @@
         "environment": {
           "PYTHON": "/usr/local/bin/python",
           "READER_DIR": "/opt/intelligence/jobs/document_text",
-          "EXTRACTION": "/opt/intelligence/config/document-extraction.contract.json",
+          "EXTRACTION": "/opt/intelligence/jobs/document_text/config/document-extraction.contract.json",
           "PLATFORM_DIR": "/opt/foundation-platform/current",
           "MAX_PAPERS": "450"
         },

@@ -24,7 +24,7 @@ fn images_build_from_the_lock_and_run_as_no_root() -> TestResult {
         "apps/foundation-api/Dockerfile",
         "apps/foundation-outbox-publisher/Dockerfile.lakehouse-control",
     ] {
-        let contents = read_area_file(dockerfile)?;
+        let contents = read_repo_file(dockerfile)?;
         assert!(contents.contains("--locked"), "{dockerfile}");
         assert!(contents.contains("USER 10001:10001"), "{dockerfile}");
     }
@@ -33,7 +33,7 @@ fn images_build_from_the_lock_and_run_as_no_root() -> TestResult {
 
 #[test]
 fn api_image_carries_the_repository_files_it_reads_at_run_time() -> TestResult {
-    let dockerfile = read_area_file("apps/foundation-api/Dockerfile")?;
+    let dockerfile = read_repo_file("apps/foundation-api/Dockerfile")?;
     let runtime = dockerfile
         .split("AS runtime")
         .nth(1)
@@ -67,7 +67,7 @@ fn api_image_carries_the_repository_files_it_reads_at_run_time() -> TestResult {
 
 #[test]
 fn foundation_api_cannot_write_parcel_publication_ledgers_directly() -> TestResult {
-    let grants = read_area_file("infra/compose/grant-foundation-runtime.sql")?;
+    let grants = read_repo_file("infra/compose/grant-foundation-runtime.sql")?;
     for protected_table in [
         "catalog.parcel_publication_source_evidence",
         "serving_postgis.parcel_boundary_mirror_rebuild_run",
@@ -89,7 +89,7 @@ fn foundation_api_cannot_write_parcel_publication_ledgers_directly() -> TestResu
 
 #[test]
 fn r2_connection_contract_is_the_single_non_secret_source_for_examples() -> TestResult {
-    let contract_text = read_area_file("config/r2-connections.contract.json")?;
+    let contract_text = read_repo_file("config/r2-connections.contract.json")?;
     let contract: serde_json::Value = serde_json::from_str(&contract_text)?;
     assert_eq!(contract["schema_version"], 2);
     assert_eq!(contract["provider"], "cloudflare-r2");
@@ -97,8 +97,8 @@ fn r2_connection_contract_is_the_single_non_secret_source_for_examples() -> Test
     let connections = contract["connections"]
         .as_object()
         .ok_or("R2 connection contract must contain an object of connections")?;
-    let example = read_area_file(".env.example")?;
-    let local_example = read_area_file(".env.local.example")?;
+    let example = read_repo_file(".env.example")?;
+    let local_example = read_repo_file(".env.local.example")?;
 
     for (purpose, connection) in connections {
         let required_env = connection["required_env"]
@@ -153,7 +153,7 @@ fn r2_connection_contract_is_the_single_non_secret_source_for_examples() -> Test
 #[test]
 fn profile_gateway_policy_is_versioned_and_complete() -> TestResult {
     let contract: serde_json::Value =
-        serde_json::from_str(&read_area_file("config/r2-connections.contract.json")?)?;
+        serde_json::from_str(&read_repo_file("config/r2-connections.contract.json")?)?;
     assert_eq!(contract["schema_version"], 2);
 
     let gateway = contract["profile_gateway"]
@@ -208,7 +208,7 @@ fn profile_gateway_policy_is_versioned_and_complete() -> TestResult {
 #[test]
 fn profile_gateway_reuses_existing_public_url_and_cors_env_contract() -> TestResult {
     let contract: serde_json::Value =
-        serde_json::from_str(&read_area_file("config/r2-connections.contract.json")?)?;
+        serde_json::from_str(&read_repo_file("config/r2-connections.contract.json")?)?;
     let gateway = &contract["profile_gateway"];
     let expected = [
         (
@@ -220,8 +220,8 @@ fn profile_gateway_reuses_existing_public_url_and_cors_env_contract() -> TestRes
             "FOUNDATION_PLATFORM_R2_LAKEHOUSE_PUBLIC_BASE_URL",
         ),
     ];
-    let example = read_area_file(".env.example")?;
-    let local_example = read_area_file(".env.local.example")?;
+    let example = read_repo_file(".env.example")?;
+    let local_example = read_repo_file(".env.local.example")?;
 
     for (field, key) in expected {
         assert_eq!(gateway[field], key, "profile_gateway.{field} drifted");
@@ -302,13 +302,8 @@ fn foundation_baseline_migration_set_is_complete() -> TestResult {
     Ok(())
 }
 
-/// Reads a path relative to the **area** root, `platforms/foundation-platform`.
-///
-/// It was named `read_repo_file`, which reads as the repository root. Sibling tests do resolve
-/// against the repository root, so the two conventions sit side by side and the wrong name made
-/// this file's paths look like repository paths — `scripts/deploy/...` here is
-/// `scripts/deploy/...`, a different file from the one at the root.
-fn read_area_file(relative: &str) -> Result<String, std::io::Error> {
+/// Reads a path relative to the repository root.
+fn read_repo_file(relative: &str) -> Result<String, std::io::Error> {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     fs::read_to_string(root.join(relative))
 }

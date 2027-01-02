@@ -45,7 +45,11 @@ FROM chef AS planner
 COPY Cargo.toml Cargo.lock /src/
 COPY crates /src/crates
 COPY config /src/config
-COPY services /src/services
+COPY apps/foundation-api /src/apps/foundation-api
+COPY apps/foundation-data-api /src/apps/foundation-data-api
+COPY apps/foundation-listing-api /src/apps/foundation-listing-api
+COPY apps/foundation-member-api /src/apps/foundation-member-api
+COPY apps/foundation-outbox-publisher /src/apps/foundation-outbox-publisher
 COPY contracts /src/contracts
 COPY datasets /src/datasets
 RUN cargo chef prepare --recipe-path /src/recipe.json
@@ -63,10 +67,15 @@ RUN --mount=type=secret,id=sccache --mount=type=bind,from=sccache,target=/opt/sc
 COPY Cargo.toml Cargo.lock /src/
 COPY crates /src/crates
 COPY config /src/config
-COPY services /src/services
+COPY apps/foundation-api /src/apps/foundation-api
+COPY apps/foundation-data-api /src/apps/foundation-data-api
+COPY apps/foundation-listing-api /src/apps/foundation-listing-api
+COPY apps/foundation-member-api /src/apps/foundation-member-api
+COPY apps/foundation-outbox-publisher /src/apps/foundation-outbox-publisher
 # Everything the crates compile in (include_str!) lives in these folders, copied whole.
 COPY contracts /src/contracts
 COPY datasets /src/datasets
+COPY apps/edge/foundation-by-pnu-gateway/src /src/apps/edge/foundation-by-pnu-gateway/src
 
 RUN --mount=type=secret,id=sccache --mount=type=bind,from=sccache,target=/opt/sccache \
     if [ -s /run/secrets/sccache ]; then . /run/secrets/sccache; "$RUSTC_WRAPPER" --start-server || unset RUSTC_WRAPPER; fi \
