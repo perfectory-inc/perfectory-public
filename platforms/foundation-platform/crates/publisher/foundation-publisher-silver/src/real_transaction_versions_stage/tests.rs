@@ -405,10 +405,27 @@ fn hundreds_of_deals(seeded: &mut Seeded) -> anyhow::Result<(Vec<Lot>, Vec<Strin
     Ok((land, deals))
 }
 
-/// Of hundreds of deals ([`hundreds_of_deals`]), some on lots that had another number: whatever changes, the build of
-/// what the change names and a build of everything give the same documents.
-#[test]
-fn a_build_of_the_change_is_a_build_of_everything() -> anyhow::Result<()> {
+const ADDED: &str = "INSERT INTO new_deals SELECT * FROM all_deals WHERE right(row_key, 2) = '99';";
+const CORRECTED: &str =
+    "UPDATE new_deals SET deal_amount_10k_krw = 77, land_area_m2 = land_area_m2 + 3.1 \
+     WHERE right(row_key, 2) = '11';";
+const CANCELLED: &str = "UPDATE new_deals SET cancelled = true, cancel_date = DATE '2098-01-05' \
+     WHERE right(row_key, 2) = '22';";
+const WITHDRAWN: &str = "DELETE FROM new_deals WHERE right(row_key, 2) = '33';";
+/// The register moves the parcels a masked deal may be on.
+const REGISTER: &str = "UPDATE new_land SET area_m2 = area_m2 + 40 WHERE hash(pnu) % 7 = 0;";
+/// Parcels are renumbered: their documents, and those of the parcels sold with them, show the new number.
+const RENUMBERED: &str =
+    "UPDATE gold_place_id_registry SET current_code = left(current_code, 11) || '7' || right(current_code, 7) \
+      WHERE hash(place_id) % 11 = 0; \
+     INSERT INTO gold_place_number SELECT r.current_code, n.place_id, n.place_unit, 1 \
+      FROM gold_place_number n JOIN old_registry o ON o.place_id = n.place_id AND o.current_code = n.pnu \
+      JOIN gold_place_id_registry r ON r.place_id = n.place_id AND r.current_code <> n.pnu;";
+
+/// Of hundreds of deals ([`hundreds_of_deals`]), some on lots that had another number: whichever of `changes` comes, the
+/// build of what it names and a build of everything give the same documents. How many documents each built, and how many
+/// parcels there are.
+fn built_alike(changes: &[&str]) -> anyhow::Result<(Vec<usize>, usize)> {
     let mut seeded = Seeded(7);
     let (land, deals) = hundreds_of_deals(&mut seeded)?;
     let parcels: Vec<String> = land.iter().map(|(parcel, ..)| parcel.clone()).collect();
@@ -457,30 +474,34 @@ fn a_build_of_the_change_is_a_build_of_everything() -> anyhow::Result<()> {
         )?;
         Ok(built_from_the_change(&connection, dir.path(), base.path())?.len())
     };
-    let added = "INSERT INTO new_deals SELECT * FROM all_deals WHERE right(row_key, 2) = '99';";
     connection.execute_batch("CREATE TABLE all_deals AS SELECT * FROM deals_raw;")?;
-    let corrected =
-        "UPDATE new_deals SET deal_amount_10k_krw = 77, land_area_m2 = land_area_m2 + 3.1 \
-                     WHERE right(row_key, 2) = '11';";
-    let cancelled = "UPDATE new_deals SET cancelled = true, cancel_date = DATE '2098-01-05' \
-                     WHERE right(row_key, 2) = '22';";
-    let withdrawn = "DELETE FROM new_deals WHERE right(row_key, 2) = '33';";
-    for change in [added, corrected, cancelled, withdrawn] {
-        let count = named(change)?;
-        assert!(count < parcels.len(), "{change}: {count}");
-    }
-    // The register moves the parcels a masked deal may be on.
-    let register = "UPDATE new_land SET area_m2 = area_m2 + 40 WHERE hash(pnu) % 7 = 0;";
-    named(register)?;
-    // Parcels are renumbered: their documents, and those of the parcels sold with them, show the new number.
-    let renumbered = "UPDATE gold_place_id_registry SET current_code = left(current_code, 11) || '7' || right(current_code, 7) \
-                       WHERE hash(place_id) % 11 = 0; \
-                      INSERT INTO gold_place_number SELECT r.current_code, n.place_id, n.place_unit, 1 \
-                       FROM gold_place_number n JOIN old_registry o ON o.place_id = n.place_id AND o.current_code = n.pnu \
-                       JOIN gold_place_id_registry r ON r.place_id = n.place_id AND r.current_code <> n.pnu;";
-    named(renumbered)?;
-    named(&[added, corrected, cancelled, withdrawn, register, renumbered].concat())?;
+    let built = changes
+        .iter()
+        .map(|change| named(change))
+        .collect::<Result<_, _>>()?;
+    Ok((built, parcels.len()))
+}
+
+// One build of everything takes seconds, so the changes are three tests side by side.
+#[test]
+fn a_build_of_changed_deals_is_a_build_of_everything() -> anyhow::Result<()> {
+    let (built, parcels) = built_alike(&[ADDED, CORRECTED, CANCELLED, WITHDRAWN])?;
+    assert!(
+        built.iter().all(|count| *count < parcels),
+        "{built:?} of {parcels}"
+    );
     Ok(())
+}
+
+#[test]
+fn a_build_of_changed_lots_is_a_build_of_everything() -> anyhow::Result<()> {
+    built_alike(&[REGISTER, RENUMBERED]).map(drop)
+}
+
+#[test]
+fn a_build_of_every_change_at_once_is_a_build_of_everything() -> anyhow::Result<()> {
+    built_alike(&[&[ADDED, CORRECTED, CANCELLED, WITHDRAWN, REGISTER, RENUMBERED].concat()])
+        .map(drop)
 }
 
 /// 분양권·입주권 is collected and loaded but out of the launch (owner 2026-12-18): the contract's one
