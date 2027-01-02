@@ -1450,6 +1450,31 @@ fn a_lane_names_no_content_of_its_own() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Two files in a row close an office of the brokers' roster, for a file cut short leaves out offices that stand, and one
+/// does an office it says is closed. No other lane waits for a second.
+#[test]
+fn an_office_of_the_roster_is_closed_by_two_files_or_by_its_own_word() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let stage = crate::duckdb_parquet_stage::DuckDbParquetStage::open(directory.path())?;
+    for lane in Lane::all() {
+        let lane_contract = lane.contract()?;
+        let Some(at_once) = lane_contract.compare_closed_at_once_when else {
+            assert_ne!(lane, Lane::named("real-estate-broker-office"));
+            continue;
+        };
+        assert_eq!(lane, Lane::named("real-estate-broker-office"));
+        let said: Vec<bool> = stage
+            .connection()
+            .prepare(&format!(
+                "SELECT ({at_once}) IS TRUE FROM (VALUES ('폐업'), ('영업중'), (NULL)) t(status_name)"
+            ))?
+            .query_map([], |row| row.get(0))?
+            .collect::<Result<_, _>>()?;
+        assert_eq!(said, [true, false, false]);
+    }
+    Ok(())
+}
+
 #[test]
 fn a_geometry_tolerance_is_measured_bounded_and_over_the_tables_geometry() -> anyhow::Result<()> {
     // The zone lane tolerates a provider's few-centimetre re-projection; no other lane does.

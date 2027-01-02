@@ -15,6 +15,7 @@ use super::{
 use crate::{
     duckdb_parquet_stage::{column_names, literal, DuckDbParquetStage},
     row_fold::changed_keys_sql,
+    silver_changes::REMOVED,
 };
 
 const PAST_SQL: &str = include_str!("past.sql");
@@ -114,11 +115,11 @@ pub fn close(
         ("{release}", release.to_owned()),
         (
             "{stamped}",
-            stamped(&columns, rule, Some(&edition), next, "r", false),
+            stamped(&columns, rule, Some(&edition), next, "r", None),
         ),
         (
             "{marker}",
-            stamped(&columns, rule, Some(&edition), next, "m", true),
+            stamped(&columns, rule, Some(&edition), next, "m", Some(REMOVED)),
         ),
         ("{key}", rule.key.join(", ")),
         ("{k_key}", qualified(rule, "k")),

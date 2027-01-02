@@ -440,6 +440,15 @@ impl<'a> Table<'a> {
              digits, each once"
         );
         ensure!(self.delimited().len() == 1, "one byte parts the cells");
+        ensure!(
+            self.definition.closed_at_once_when.is_none()
+                || (self.changes.is_none()
+                    && versions.is_none()
+                    && run.as_ref().is_some_and(|run| run.compared_within.is_none())
+                    && key.iter().all(|name| columns.get(name).is_some_and(|column| column.required))),
+            "two releases in a row close a key of a lane whose every release is the whole table, ordered by its edition, and \
+             every row has its key"
+        );
         if let Some(run) = run {
             ensure!(
                 run.changes_within_hours.is_some() || self.is_one_file(),
@@ -829,6 +838,9 @@ impl<'a> Table<'a> {
                 }
                 if let Some(changes) = self.changes {
                     refresh["changes_source"] = json!(changes.bronze);
+                }
+                if let Some(at_once) = &self.definition.closed_at_once_when {
+                    refresh["compare"]["closed_at_once_when"] = json!(at_once);
                 }
                 if self.delimited() != "," {
                     document["csv_delimiter"] = json!(self.delimited());

@@ -63,6 +63,12 @@ pub struct LakehouseCurrentRowLatest {
 /// Rust twin of `platform_contracts.REMOVED`.
 pub const REMOVED_MARKER: &str = "removed";
 
+/// The value of the same column on a key the newest whole list left out for the first time.
+///
+/// The key is still current: a list moves while its pages are read, and the next one often holds the key again. The next
+/// to leave it out removes it.
+pub const MISSED_MARKER: &str = "missed";
+
 /// How a table's rows pile up, and so which rows a reader takes as current.
 ///
 /// Required on every contract: a table that appends without saying how is what failed the complex

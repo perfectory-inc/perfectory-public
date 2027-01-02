@@ -1,4 +1,4 @@
-# 온비드가 지금 입찰을 받는 부동산 물건의 회차. 목록에서 빠진 회차는 닫힌 것이다.
+# 온비드가 지금 입찰을 받는 부동산 물건의 회차. 끝까지 읽은 목록에서 두 번 이어 빠진 회차는 닫힌 것이다.
 table: silver.onbid_real_estate_item
 key: [cltr_mng_no, pbct_cdtn_no]
 split: object
@@ -17,4 +17,6 @@ functions:
   onbid_pnu: datasets/functions/onbid_pnu.sql
 sql: rows.sql
 removed_when: removed_when.sql
+# 입찰이 끝난 회차는 그 날짜가 끝이라고 말하므로 한 번 빠지면 닫는다.
+closed_at_once_when: bid_ends_at <= compared_at
 parcel: parcel.sql

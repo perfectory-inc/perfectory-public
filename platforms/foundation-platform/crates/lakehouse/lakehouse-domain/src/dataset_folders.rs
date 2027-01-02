@@ -3277,7 +3277,7 @@ pub const FOLDER_LANES: &[FolderLane] = &[
             Some("road_address_code"),],
         delimiter: ",",
         changes: None,
-        source_document: "{\"handoff_prefix\":\"work/vworldkr__real_estate_broker_office\",\"handoff_suffix\":\".parquet\",\"schema_version\":1,\"silver_refresh\":{\"compare\":{\"bucket_prefix_length\":2},\"completeness\":{\"load_granularity\":\"listed\",\"regions\":[\"00\"]},\"export\":\"export-real-estate-broker-office-silver-handoff\",\"lane\":\"real-estate-broker-office\",\"member_name\":\"^AL_D171_(?P<region>[0-9]{2})_(?P<vintage>[0-9]{8})\\\\.csv$\",\"source\":\"vworldkr__real_estate_broker\",\"table\":\"silver.real_estate_broker_office\"},\"source\":\"bronze/source=vworldkr__real_estate_broker\"}",
+        source_document: "{\"handoff_prefix\":\"work/vworldkr__real_estate_broker_office\",\"handoff_suffix\":\".parquet\",\"schema_version\":1,\"silver_refresh\":{\"compare\":{\"bucket_prefix_length\":2,\"closed_at_once_when\":\"status_name = '폐업'\"},\"completeness\":{\"load_granularity\":\"listed\",\"regions\":[\"00\"]},\"export\":\"export-real-estate-broker-office-silver-handoff\",\"lane\":\"real-estate-broker-office\",\"member_name\":\"^AL_D171_(?P<region>[0-9]{2})_(?P<vintage>[0-9]{8})\\\\.csv$\",\"source\":\"vworldkr__real_estate_broker\",\"table\":\"silver.real_estate_broker_office\"},\"source\":\"bronze/source=vworldkr__real_estate_broker\"}",
     },
 ];
 

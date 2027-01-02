@@ -191,12 +191,12 @@ fn texts(
     Ok(found)
 }
 
-/// [`placed_folder`] of a list that is always whole.
-fn placed_list() -> anyhow::Result<ObjectDataset> {
+/// [`placed_folder`] of a list that is always whole, with more lines of its definition.
+fn placed_list(defined: &str) -> anyhow::Result<ObjectDataset> {
     placed(
         "",
         "SELECT cltr_mng_no, pbct_cdtn_no, [org_name] AS addresses FROM rows",
-        "removed_when: whole.sql\n",
+        &format!("removed_when: whole.sql\n{defined}"),
     )
 }
 
@@ -330,22 +330,132 @@ const fn night<'a>(run: &'a str, key: &'a str, path: &'a Path) -> LandedObject<'
     }
 }
 
-/// The items of [`CHANGES`], and whether each is a marker.
-fn changed(stage: &DuckDbParquetStage) -> anyhow::Result<Vec<(String, bool)>> {
+/// The items of [`CHANGES`], and what each that is marked is marked.
+fn changed(stage: &DuckDbParquetStage) -> anyhow::Result<Vec<String>> {
     Ok(stage
         .connection()
         .prepare(&format!(
-            "SELECT cltr_mng_no, row_state IS NOT NULL FROM {CHANGES} ORDER BY 1, 2"
+            "SELECT concat_ws(' ', cltr_mng_no, row_state) FROM {CHANGES} ORDER BY 1"
         ))?
-        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .query_map([], |row| row.get(0))?
         .collect::<Result<_, _>>()?)
+}
+
+/// What each object of a list adds to what those before it left, one pass over them all: an object's items, `!` after one
+/// its source says is over.
+fn told(folder: &ObjectDataset, objects: &[(&str, &[&str])]) -> anyhow::Result<Vec<Vec<String>>> {
+    let directory = tempfile::tempdir()?;
+    let stage = DuckDbParquetStage::open(directory.path())?;
+    let pass = PassRows::open(&stage, folder.contract(), None)?;
+    let mut told = Vec::new();
+    for (run, items) in objects {
+        let lines: Vec<_> = items
+            .iter()
+            .map(|item| {
+                let over = item.ends_with('!').then_some("over");
+                json!({"name": item.trim_end_matches('!'), "road": over}).to_string()
+            })
+            .collect();
+        let path = stage.directory().join(run);
+        std::fs::write(&path, lines.join("\n"))?;
+        if told.is_empty() {
+            load_places(&stage, folder, &path)?;
+        }
+        let object = night(run, run, &path);
+        let read = folder.read(&stage, &object)?;
+        let found = folder.changes(&stage, &object, &read, pass.current(), false)?;
+        let rows = changed(&stage)?;
+        assert_eq!(found.rows, u64::try_from(rows.len())?);
+        let removed = rows.iter().filter(|row| row.ends_with(" removed"));
+        assert_eq!(found.removed, u64::try_from(removed.count())?);
+        pass.add(&stage, CHANGES)?;
+        told.push(rows);
+    }
+    Ok(told)
+}
+
+/// A list moves while its pages are read: 1,551 of the 3,597 sales one list had left out were back within a day
+/// (2026-12-23). The first list without an item says it was missed, the next closes it; one that holds it again, whole or
+/// not, starts the count anew, and a list read again counts once.
+#[test]
+fn an_item_is_closed_by_the_second_list_in_a_row_without_it() -> anyhow::Result<()> {
+    let list = placed_list("")?;
+    let (first, second, third, fourth) = ("20990101", "20990102", "20990103", "20990104");
+    assert_eq!(
+        told(
+            &list,
+            &[
+                (first, &["a", "b"]),
+                (second, &["b"]),
+                (second, &["b"]),
+                (third, &["b"]),
+                (fourth, &["b"]),
+            ]
+        )?,
+        [
+            vec!["a", "b"],
+            vec!["a missed"],
+            vec![],
+            vec!["a removed"],
+            vec![]
+        ]
+    );
+    assert_eq!(
+        told(
+            &list,
+            &[
+                (first, &["a", "b"]),
+                (second, &["b"]),
+                (third, &["a", "b"]),
+                (fourth, &["b"]),
+            ]
+        )?,
+        [
+            vec!["a", "b"],
+            vec!["a missed"],
+            vec!["a"],
+            vec!["a missed"]
+        ]
+    );
+    // An older list that comes late says nothing of an item a newer one told of.
+    assert_eq!(
+        told(&list, &[(second, &["a", "b"]), (first, &["b"])])?[1],
+        Vec::<String>::new()
+    );
+    Ok(())
+}
+
+/// Where the last row of an item says its source is done with it, one list is enough.
+#[test]
+fn an_item_its_source_says_is_over_is_closed_by_the_first_list_without_it() -> anyhow::Result<()> {
+    let over =
+        "closed_at_once_when: item_name = 'over' AND compared_at < '2099-01-01'::TIMESTAMPTZ\n";
+    assert_eq!(
+        told(
+            &placed_list(over)?,
+            &[("20990101", &["a!", "b", "c"]), ("20990102", &["c"])]
+        )?,
+        [vec!["a", "b", "c"], vec!["a removed", "b missed"]]
+    );
+    for refused in [
+        "closed_at_once_when: ' '\n",
+        "closed_at_once_when: EXISTS (FROM other)\n",
+    ] {
+        assert!(placed_list(refused).is_err(), "{refused}");
+    }
+    let parcel = "SELECT cltr_mng_no, pbct_cdtn_no, [org_name] AS addresses FROM rows";
+    assert!(
+        placed("", parcel, over).is_err(),
+        "no object is the whole list"
+    );
+    Ok(())
 }
 
 /// One whole list no longer holds an item, the next list of the same pass holds it again. Against the head and the rows
 /// the first list added, the second appends it again; against the head alone it would read as unchanged and stay marked.
 #[test]
 fn an_item_listed_again_after_it_left_in_one_pass_is_appended() -> anyhow::Result<()> {
-    let folder = placed_list()?;
+    let folder = placed_list("")?;
     let directory = tempfile::tempdir()?;
     let stage = DuckDbParquetStage::open(directory.path())?;
     let file = |name: &str, numbers: &[&str]| -> anyhow::Result<PathBuf> {
@@ -372,20 +482,19 @@ fn an_item_listed_again_after_it_left_in_one_pass_is_appended() -> anyhow::Resul
     let object = night("20990102T000000Z", "left", &left);
     let read = folder.read(&stage, &object)?;
     let found = folder.changes(&stage, &object, &read, pass.current(), false)?;
-    assert_eq!((found.rows, found.removed), (2, 1));
-    let marked = [("a".to_owned(), true), ("b".to_owned(), false)];
-    assert_eq!(changed(&stage)?, marked);
+    assert_eq!((found.rows, found.removed), (2, 0));
+    assert_eq!(changed(&stage)?, ["a missed", "b"]);
     pass.add(&stage, CHANGES)?;
 
     let object = night("20990103T000000Z", "back", &back);
     let read = folder.read(&stage, &object)?;
     let found = folder.changes(&stage, &object, &read, pass.current(), false)?;
     assert_eq!((found.rows, found.removed), (1, 0));
-    assert_eq!(changed(&stage)?, [("a".to_owned(), false)]);
+    assert_eq!(changed(&stage)?, ["a"]);
     folder.changes(&stage, &object, &read, "head_rows", false)?;
     assert_eq!(
         changed(&stage)?,
-        [("b".to_owned(), false)],
+        ["b"],
         "against the head alone the item that came back is lost"
     );
     Ok(())

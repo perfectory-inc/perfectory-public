@@ -17,7 +17,8 @@
         "why_this_file_exists": "For readers.",
         "how_measured": "How the numbers of a source contract were measured, for readers.",
         "measured_at_utc": "When they were.",
-        "pending_regions_means": "What a list of a source contract means, for readers."
+        "pending_regions_means": "What a list of a source contract means, for readers.",
+        "closed_at_once_when": "When one list without a key closes it, and not two: it is asked of the next list read, and no row read before reads otherwise."
       },
       "columns": {
         "meaning": "What the source calls a column; an entry of a `columns` mapping says it, for readers and the catalog.",

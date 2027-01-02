@@ -240,6 +240,49 @@ fn a_building_file_that_says_its_lots_or_its_month_wrong_is_refused() {
     }
 }
 
+/// A table two releases in a row close a key of says what its last row says when one is enough; one whose releases are
+/// no whole table, have no order of their own or leave a row without its key cannot.
+#[test]
+fn a_release_closes_a_key_by_two_where_the_folder_says_when_one_is_enough() -> anyhow::Result<()> {
+    let of = CODES.replace(
+        "versions:\n  latest: {newest_first: [ingested_at_utc]}\n",
+        "",
+    );
+    let of = of.replace(
+        "member: CODES.csv}",
+        "member: 'C_{region}_{vintage}.csv', regions: ['00']}",
+    );
+    let of = of.replace("{compared_by: 0}", "{changes_within_hours: 9}");
+    let twice = of.replace("run:", "closed_at_once_when: code = 'x'\nrun:");
+    let compare = |of: &str| -> anyhow::Result<serde_json::Value> {
+        Ok(made(of)?.0["silver_refresh"]["compare"].clone())
+    };
+    assert!(compare(&of)?["closed_at_once_when"].is_null());
+    assert_eq!(compare(&twice)?["closed_at_once_when"], "code = 'x'");
+    for (said, instead) in [
+        ("code = 'x'", "' '"),
+        (", required: true", ""),
+        (
+            "run:",
+            "versions:\n  latest: {newest_first: [ingested_at_utc]}\nrun:",
+        ),
+        (
+            "changes_within_hours: 9",
+            "changes_within_hours: 9, compared_within: code",
+        ),
+    ] {
+        assert!(
+            made(&of.replace(said, instead)).is_ok() || said == "code = 'x'",
+            "{instead}"
+        );
+        assert!(twice.contains(said), "{said}");
+        assert!(made(&twice.replace(said, instead)).is_err(), "{instead}");
+    }
+    assert!(made(&CHANGED.replace("run:", "closed_at_once_when: closed = '1'\nrun:")).is_err());
+    assert!(made(&BUILDING.replace("run:", "closed_at_once_when: mgmt_key = '1'\nrun:")).is_err());
+    Ok(())
+}
+
 #[test]
 fn a_folder_that_says_what_no_such_file_has_is_refused() {
     for (of, said, instead) in [

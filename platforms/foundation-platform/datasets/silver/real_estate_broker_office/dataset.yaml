@@ -8,6 +8,8 @@ covers: {since: 2026년 10월 28일 판. 원천은 가장 새 판 하나만 보�
 key: [sigungu_code, registration_no]
 sort: [sigungu_code, registration_no]
 rules: [sigungu_code_not_null, registration_no_not_null]
+# 잘린 파일은 있는 사무소도 없다고 말한다. 그래서 두 판에 이어 없는 사무소만 닫고, 폐업이라 적힌 사무소는 한 번에 닫는다.
+closed_at_once_when: status_name = '폐업'
 as_of: data_reference_date
 stamps: vworld_release
 reads:

@@ -11,8 +11,9 @@ use lakehouse_domain::{
 
 use super::{
     buckets, check_pnu_null_share, check_release, compare_bucket, copy_release, edition_text, fold,
-    past, release_relation, tolerate, Bucket, BucketChanges, CompareRule, GeometryTolerance,
-    HistoryChange, Stamp,
+    past, release_relation, tolerate,
+    twice::{left, note_left},
+    Bucket, BucketChanges, CompareRule, GeometryTolerance, HistoryChange, Stamp,
 };
 use crate::{
     duckdb_parquet_stage::DuckDbParquetStage,
@@ -147,6 +148,7 @@ fn a_bucket_appends_the_changed_keys_rows_and_one_marker_per_vanished_key() -> a
             // B, C, E and F; D vanished.
             changed_keys: 4,
             removed_keys: 1,
+            missed_rows: 0,
             fewer_row_keys: 0,
         }
     );
@@ -200,6 +202,80 @@ fn a_bucket_appends_the_changed_keys_rows_and_one_marker_per_vanished_key() -> a
         |row| row.get(0),
     )?;
     assert_eq!(untouched, 0);
+    Ok(())
+}
+
+/// Of a table two releases in a row close a key of, the first without one keeps all of its rows, marked missed, and the
+/// account of the release still counts them in the table; the next removes it. One that holds it again says so, one read
+/// again counts once, and one row that says its source is done with it needs no second.
+#[test]
+fn a_key_is_closed_by_the_second_release_in_a_row_without_it() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let stage = DuckDbParquetStage::open(directory.path())?;
+    let contract = contract()?;
+    let rule = CompareRule::of(contract)?.closing_twice("remark = 'over'")?;
+    let pair = "('9999900000000000001', 'A', 'r', '{e}', 1, NULL::VARCHAR), ('9999900000000000001', 'B', 'r', '{e}', 1, NULL::VARCHAR)";
+    let over = "('9999900000000000002', 'A', 'over', '{e}', 1, NULL::VARCHAR)";
+    let kept = "('9999900000000000003', 'A', 'r', '{e}', 1, NULL::VARCHAR)";
+    let at = |edition: &str, rows: &[&str]| rows.join(", ").replace("{e}", edition);
+    table(&stage, "main_rows", &at("e1", &[pair, over, kept]))?;
+    let loaded = |edition: &str,
+                  rows: &[&str]|
+     -> anyhow::Result<(Vec<String>, [u64; 2], serde_json::Value)> {
+        table(&stage, "release", &at(edition, rows))?;
+        let run_at = DateTime::from_timestamp(4_071_000_000, 0).context("an instant")?;
+        let stamp = Stamp {
+            source_snapshot_id: edition,
+            edition: Some(edition),
+            run_at,
+        };
+        let found = compare_bucket(
+            &stage,
+            contract,
+            &rule,
+            "release",
+            "main_rows",
+            "TRUE",
+            stamp,
+        )?;
+        note_left(&stage, &rule)?;
+        let account = release_account(
+            stage.connection(),
+            contract,
+            &rule.as_committed("release"),
+            Replaces::CurrentOf {
+                table: "main_rows",
+                covered: &left(&rule),
+            },
+        )?;
+        let said = stage
+            .connection()
+            .prepare("SELECT concat_ws(' ', right(pnu, 1), zone_code, row_state) FROM rc_changes ORDER BY 1")?
+            .query_map([], |row| row.get(0))?
+            .collect::<Result<_, _>>()?;
+        stage.connection().execute_batch(
+            "INSERT INTO main_rows BY NAME SELECT * FROM rc_changes; DROP TABLE rc_left;",
+        )?;
+        Ok((
+            said,
+            [found.removed_keys, found.missed_rows],
+            account.to_json()["groups"]["99"].clone(),
+        ))
+    };
+    let counted = |read: u64, replaced: u64| serde_json::json!({"read": read, "dropped": {}, "replaced": replaced});
+    let (said, counts, account) = loaded("e2", &[kept])?;
+    assert_eq!(said, ["1 A missed", "1 B missed", "2 A removed"]);
+    assert_eq!((counts, account), ([1, 2], counted(1, 2)));
+    let (said, counts, account) = loaded("e2", &[kept])?;
+    assert_eq!(said, Vec::<String>::new());
+    assert_eq!((counts, account), ([0, 0], counted(1, 1)));
+    let (said, ..) = loaded("e3", &[pair, kept])?;
+    assert_eq!(said, ["1 A", "1 B"]);
+    let (said, ..) = loaded("e4", &[kept])?;
+    assert_eq!(said, ["1 A missed", "1 B missed"]);
+    let (said, counts, account) = loaded("e5", &[kept])?;
+    assert_eq!(said, ["1 A removed"]);
+    assert_eq!((counts, account), ([1, 0], counted(1, 3)));
     Ok(())
 }
 
@@ -617,6 +693,7 @@ fn a_table_ordered_by_an_instant_edition_gets_the_releases_instant_on_every_row(
         BucketChanges {
             changed_keys: 1,
             removed_keys: 1,
+            missed_rows: 0,
             fewer_row_keys: 0,
         }
     );

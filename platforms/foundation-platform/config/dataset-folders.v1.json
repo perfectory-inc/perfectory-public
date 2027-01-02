@@ -21588,6 +21588,7 @@
     },
     "silver/onbid-item-list": {
       "definition": {
+        "closed_at_once_when": "bid_ends_at <= compared_at",
         "contracts": {
           "onbid": "datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json"
         },
@@ -22000,6 +22001,7 @@
           }
         ],
         "as_of": "data_reference_date",
+        "closed_at_once_when": "status_name = '폐업'",
         "columns": {
           "data_reference_date": {
             "from": "데이터기준일자",
@@ -22122,7 +22124,8 @@
           "schema_version": 1,
           "silver_refresh": {
             "compare": {
-              "bucket_prefix_length": 2
+              "bucket_prefix_length": 2,
+              "closed_at_once_when": "status_name = '폐업'"
             },
             "completeness": {
               "load_granularity": "listed",

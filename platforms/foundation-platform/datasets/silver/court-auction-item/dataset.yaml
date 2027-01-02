@@ -1,4 +1,4 @@
-# 법원경매가 지금 진행하는 물건. 목록에서 빠진 물건은 닫힌 것이다.
+# 법원경매가 지금 진행하는 물건. 끝까지 읽은 목록에서 두 번 이어 빠진 물건은 닫힌 것이다.
 table: silver.court_auction_item
 key: [court_office_code, case_no, property_seq, item_seq]
 split: object

@@ -312,6 +312,10 @@ struct CompareBlock {
     /// tolerance): a provider's re-projection moved every zone 5-7 cm between two vintages.
     #[serde(default)]
     geometry_tolerance: Option<GeometryToleranceBlock>,
+    /// A key has left the source when two releases in a row do not hold it, or one where this predicate over its last
+    /// row holds. Absent: when one does not.
+    #[serde(default)]
+    closed_at_once_when: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -363,6 +367,8 @@ pub(in crate::remote_lakehouse_job) struct LaneContract {
     /// The compare's `--geometry-tolerance` value, `GEOMETRY,CHECKSUM,METRES`
     /// (`CompareBlock::geometry_tolerance`).
     pub compare_geometry_tolerance: Option<String>,
+    /// What closes a key by one release, of a table two do (`CompareBlock::closed_at_once_when`).
+    pub compare_closed_at_once_when: Option<String>,
     /// Every Bronze object is its own release, loaded oldest first (`Block::release_unit`).
     pub releases_each_object: bool,
 }
@@ -534,6 +540,7 @@ impl LaneContract {
                 block.release_unit.is_none(),
                 "a land lane's release is its vintage's regions, not one object"
             );
+            let compare_closed_at_once_when = block.compare.closed_at_once_when.clone();
             let (
                 compare_bucket_prefix_length,
                 compare_release_buckets_only,
@@ -553,6 +560,7 @@ impl LaneContract {
                 compare_release_buckets_only,
                 compare_release_scope,
                 compare_geometry_tolerance,
+                compare_closed_at_once_when,
                 releases_each_object: false,
             });
         }
@@ -562,6 +570,11 @@ impl LaneContract {
                 && block.changes_source.is_none()
                 && block.completeness.is_none(),
             "a hub lane reads roles from the ledger month, not land member names"
+        );
+        ensure!(
+            block.compare.closed_at_once_when.is_none(),
+            "{}: two releases in a row close a key of a V-World table alone",
+            block.table
         );
         let (
             compare_bucket_prefix_length,
@@ -623,6 +636,7 @@ impl LaneContract {
             compare_release_buckets_only,
             compare_release_scope,
             compare_geometry_tolerance,
+            compare_closed_at_once_when: None,
             releases_each_object,
         })
     }

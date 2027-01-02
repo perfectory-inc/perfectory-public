@@ -39,8 +39,8 @@ use crate::{
     },
     release_compare_stage::{
         buckets, check_pnu_null_share, check_release, compare_bucket, copy_release, edition_text,
-        fold, past, release_relation, tolerate, BucketChanges, CompareRule, GeometryTolerance,
-        HistoryChange, Stamp, HISTORY_GATE,
+        fold, past, release_relation, tolerate, twice, BucketChanges, CompareRule,
+        GeometryTolerance, HistoryChange, Stamp, HISTORY_GATE,
     },
     row_account_count::{add_held, release_account, rows_by_group, Replaces},
     silver_changes,
@@ -82,6 +82,8 @@ pub(super) struct ReleaseAppend {
     pub changed_key_rows: u64,
     /// The removal markers.
     pub removed_keys: u64,
+    /// The rows of the keys it is the first release without, still current.
+    pub missed_rows: u64,
     /// Changed keys the lane's geometry tolerance kept unchanged.
     pub tolerated_keys: u64,
     /// The rows and removal markers an edition set under the ones held says for the one after it (`past::close`).
@@ -519,6 +521,11 @@ pub(super) async fn append_release(
 ) -> anyhow::Result<ReleaseAppend> {
     let table = contract.table;
     let (table_contract, rule) = fits(table.as_str())?;
+    // An edition set under the ones held closes nothing: what it lacks is its own to say, and the one after it says the rest.
+    let rule = match &contract.compare_closed_at_once_when {
+        Some(at_once) if !release.past => rule.closing_twice(at_once)?,
+        _ => rule,
+    };
     let root = duckdb_root(contract)?;
     let committer = LakehouseDataCommitter::from_env().await?;
     // A table is born on its first commit.
@@ -543,6 +550,7 @@ pub(super) async fn append_release(
         buckets: 0,
         changed_key_rows: 0,
         removed_keys: 0,
+        missed_rows: 0,
         tolerated_keys: 0,
         seam_rows: 0,
         history: None,
@@ -874,14 +882,19 @@ pub(super) async fn append_release(
             ..found
         };
         println!(
-            "silver-refresh {table} bucket {}: {} changed keys ({tolerated} more within the geometry tolerance) and {} removal markers",
+            "silver-refresh {table} bucket {}: {} changed keys ({tolerated} more within the geometry tolerance), {} removal markers and {} rows missed once",
             bucket.label(),
             found.changed_keys,
-            found.removed_keys
+            found.removed_keys,
+            found.missed_rows
         );
         report.removed_keys += found.removed_keys;
+        report.missed_rows += found.missed_rows;
         report.fewer_row_keys += found.fewer_row_keys;
-        if found.changed_keys + found.removed_keys == 0 {
+        if rule.closed_at_once_when.is_some() {
+            twice::note_left(&stage, &rule)?;
+        }
+        if found.changed_keys + found.removed_keys + found.missed_rows == 0 {
             continue;
         }
         let mut appended = vec![("rc_changes", index)];
@@ -969,10 +982,8 @@ pub(super) async fn append_release(
     }
     report.staged_files = files.len();
     report.changed_key_rows = staged_rows
-        .checked_sub(report.removed_keys + report.seam_rows)
-        .context(
-            "the staged files hold fewer rows than the removal markers and the edition after's",
-        )?;
+        .checked_sub(report.removed_keys + report.missed_rows + report.seam_rows)
+        .context("the staged files hold fewer rows than the markers and the edition after's")?;
     report.compare_seconds = seconds(started);
 
     // The one write: the release's objects, its change record, its edition and its version in
@@ -1044,6 +1055,17 @@ pub(super) async fn append_release(
             Replaces::CurrentOf {
                 table: &main,
                 covered: &covered,
+            },
+        )?
+    } else if rule.closed_at_once_when.is_some() && !every.is_empty() {
+        // A key missed once stays beside the release's rows.
+        release_account(
+            stage.connection(),
+            table_contract,
+            &committed_rows,
+            Replaces::CurrentOf {
+                table: &main,
+                covered: &twice::left(&rule),
             },
         )?
     } else {
@@ -1227,6 +1249,7 @@ mod tests {
             BucketChanges {
                 changed_keys: 1,
                 removed_keys: 1,
+                missed_rows: 0,
                 fewer_row_keys: 0,
             }
         );

@@ -72,8 +72,13 @@ pub struct Definition {
     pub sql: String,
     /// The file of the statement that says which part of the table an object read to its end: a key of that part the
     /// object does not hold has left the source. It returns one row, `whole`, when the object is the whole list, and no
-    /// row when it is not. Only of a table cut by object whose contract names a removal column.
+    /// row when it is not. Only of a table cut by object whose contract names a removal column. A list moves while its
+    /// pages are read, so a key has left when two such objects in a row do not hold it.
     pub removed_when: Option<String>,
+    /// Of a table whose key has left when two lists in a row do not hold it: what its last row says, in SQL over the
+    /// table's columns and `compared_at` (the load's instant), when its source is done with it and one is enough. A table
+    /// of `removed_when` is one; V-World's file is one when it says this, and closes a key by itself when it does not.
+    pub closed_at_once_when: Option<String>,
     /// The file of the statement that tells what each row's parcel is found by, from the table's own columns alone
     /// (`dataset_object`). Only of a table cut by object.
     pub parcel: Option<String>,
@@ -168,6 +173,13 @@ impl Definition {
         ensure!(
             read.stamps.is_some() || (read.gone_when.is_none() && read.named_by.is_empty()),
             "gone_when and named_by are of V-World's daily changes"
+        );
+        ensure!(
+            read.closed_at_once_when.as_ref().is_none_or(|said| {
+                !said.trim().is_empty()
+                    && (read.removed_when.is_some() || read.stamps == Some(Stamps::VworldRelease))
+            }),
+            "closed_at_once_when is of a table two lists close a key of: one that says removed_when, or V-World's file"
         );
         ensure!(
             read.stamps == Some(Stamps::HubRelease)

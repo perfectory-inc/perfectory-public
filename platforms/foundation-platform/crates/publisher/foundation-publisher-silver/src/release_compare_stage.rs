@@ -35,6 +35,7 @@ pub const HISTORY_GATE: &str = "silver_history_shrink";
 mod fold;
 pub use fold::{fold, TIMES_COLUMN};
 pub mod past;
+pub mod twice;
 const COMPARE_SQL: &str = include_str!("release_compare_stage/compare.sql");
 const INSTANT_COLUMN: &str = "ingested_at_utc";
 
@@ -52,6 +53,9 @@ pub struct CompareRule {
     pub edition_column: Option<&'static str>,
     /// The columns a row's content is ([`LakehouseTableContract::content_columns`]).
     pub content: Vec<&'static str>,
+    /// Of a table two releases in a row close a key of ([`twice`]): what its last row says when its source is done with
+    /// it, so one does.
+    pub closed_at_once_when: Option<String>,
 }
 
 impl CompareRule {
@@ -87,7 +91,22 @@ impl CompareRule {
             removal_column,
             edition_column: editions.first().copied(),
             content: contract.content_columns(),
+            closed_at_once_when: None,
         })
+    }
+
+    /// The rule of a table a key leaves when two releases in a row do not hold it, or one where `at_once_when` (a predicate
+    /// over its columns and [`crate::silver_changes::COMPARED_AT`]) holds.
+    ///
+    /// # Errors
+    /// The table orders its releases by no edition: one without a key is not told from the one before it.
+    pub fn closing_twice(mut self, at_once_when: &str) -> anyhow::Result<Self> {
+        ensure!(
+            self.edition_column.is_some(),
+            "a key is closed by two releases in a row of a table ordered by their edition"
+        );
+        self.closed_at_once_when = Some(at_once_when.to_owned());
+        Ok(self)
     }
 
     /// `release` as its commit leaves it: every row under one instant and one edition ([`stamped`]).
@@ -198,6 +217,8 @@ pub struct BucketChanges {
     pub changed_keys: u64,
     /// Keys with current rows and none in the release: one removal marker each.
     pub removed_keys: u64,
+    /// The rows of those the release is the first without, still current ([`twice`]).
+    pub missed_rows: u64,
     /// Of the changed keys, those with fewer rows than their current ones: a table that still holds
     /// equal rows loses them once, on the first release folded.
     pub fewer_row_keys: u64,
@@ -348,28 +369,40 @@ pub fn render(
         ("{fingerprint}", fingerprint),
         (
             "{stamped}",
-            stamped(&columns, rule, edition.as_ref(), stamp, "r", false),
+            stamped(&columns, rule, edition.as_ref(), stamp, "r", None),
         ),
         (
             "{marker}",
-            stamped(&columns, rule, edition.as_ref(), stamp, "m", true),
+            stamped(&columns, rule, edition.as_ref(), stamp, "m", Some(REMOVED)),
         ),
         ("{marker_order}", marker_order(&columns, rule)),
     ] {
         sql = sql.replace(name, &value);
     }
+    if let Some((at_once_when, edition)) = rule.closed_at_once_when.as_deref().zip(edition.as_ref())
+    {
+        sql = twice::render(
+            (&sql, at_once_when),
+            contract,
+            rule,
+            (main, in_bucket),
+            edition,
+            stamp,
+        )
+        .context("a compared table keeps a newest row per key")?;
+    }
     Ok(sql)
 }
 
 /// A row's columns as the compare appends them: the run's instant and the release's edition on
-/// every row; on a marker also the removal value and the release's `source_snapshot_id`.
+/// every row; on a marker also its `state` in the removal column and the release's `source_snapshot_id`.
 fn stamped(
     columns: &[&str],
     rule: &CompareRule,
     edition: Option<&(&str, String)>,
     stamp: Stamp<'_>,
     alias: &str,
-    marker: bool,
+    state: Option<&str>,
 ) -> String {
     columns
         .iter()
@@ -382,10 +415,10 @@ fn stamped(
                     return format!("{value} AS {column}");
                 }
             }
-            if marker && *column == rule.removal_column {
-                return format!("'{REMOVED}' AS {column}");
+            if let Some(state) = state.filter(|_| *column == rule.removal_column) {
+                return format!("'{state}' AS {column}");
             }
-            if marker && *column == "source_snapshot_id" {
+            if state.is_some() && *column == "source_snapshot_id" {
                 return format!("{} AS {column}", literal(stamp.source_snapshot_id));
             }
             format!("{alias}.{column}")
@@ -448,6 +481,7 @@ pub fn compare_bucket(
     Ok(BucketChanges {
         changed_keys: u64::try_from(changed)?,
         removed_keys: u64::try_from(removed)?,
+        missed_rows: twice::missed_rows(stage, rule)?,
         fewer_row_keys: u64::try_from(fewer)?,
     })
 }

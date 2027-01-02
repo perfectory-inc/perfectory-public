@@ -43,8 +43,8 @@ use crate::{
     place_identity_stage,
     row_account_count::read_cells,
     silver_changes::{
-        changed_editions_of, changed_of, is_load_column, removal_changes_of, removal_column,
-        removed, same, table_key,
+        changed_editions_of, changed_of, is_load_column, list_changes_of, removal_column, removed,
+        same, table_key, COMPARED_AT,
     },
 };
 
@@ -109,7 +109,7 @@ pub struct ObjectRows {
 /// What of an object its table does not hold yet.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ObjectChanges {
-    /// The rows of [`CHANGES`], the markers among them.
+    /// The rows of [`CHANGES`], the markers among them: of the keys missed once too.
     pub rows: u64,
     /// Of them, the markers of the keys that left the source.
     pub removed: u64,
@@ -150,6 +150,8 @@ pub struct ObjectDataset {
     sql: &'static str,
     /// The statement that says the object is the whole list; `None`: no object of the source is.
     removed_when: Option<&'static str>,
+    /// What a row says when its source is done with it ([`list_changes_of`]).
+    closed_at_once_when: Option<String>,
     /// The statement that tells what each row's parcel is found by; `None`: the table's rows are placed on none.
     parcel: Option<&'static str>,
 }
@@ -198,6 +200,7 @@ impl ObjectDataset {
             steps,
             sql,
             removed_when,
+            closed_at_once_when,
             parcel,
             documents_of,
             ..
@@ -248,6 +251,13 @@ impl ObjectDataset {
             reads_only(sql, &BTreeSet::from([PARCEL_ROWS]))
                 .with_context(|| format!("the parcel SQL of {table}"))?;
         }
+        if let Some(over) = &closed_at_once_when {
+            reads_only(
+                &format!("SELECT {over} FROM {PARCEL_ROWS}, (SELECT now() AS {COMPARED_AT})"),
+                &BTreeSet::from([PARCEL_ROWS]),
+            )
+            .with_context(|| format!("closed_at_once_when of {table}"))?;
+        }
         Ok(Self {
             contract,
             key,
@@ -265,6 +275,7 @@ impl ObjectDataset {
             fields: read.columns,
             sql,
             removed_when,
+            closed_at_once_when,
             parcel,
         })
     }
@@ -493,7 +504,7 @@ impl ObjectDataset {
     ///
     /// Compared with `current`, the table's rows as the load shows them to this object
     /// (`crate::silver_load_pass::PassRows::current`): the rows whose key is new or whose content changed, and of a whole
-    /// list a marker for each current key it does not hold; of a table that appends whole lists, every row of a list that
+    /// list a marker for each current key it does not hold, which the second in a row closes ([`list_changes_of`]); of a table that appends whole lists, every row of a list that
     /// is new or changed ([`changed_editions_of`]). `rederived`: the object is read again under a new code
     /// version, so a row or a list the table holds a newer answer of is not one.
     ///
@@ -508,12 +519,12 @@ impl ObjectDataset {
         rederived: bool,
     ) -> anyhow::Result<ObjectChanges> {
         if self.follows_a_list() {
-            let (rows, removed) = removal_changes_of(
+            let (rows, removed) = list_changes_of(
                 stage,
                 self.contract,
-                Some(current),
+                current,
                 (ROWS, CHANGES),
-                read.whole,
+                (read.whole, self.closed_at_once_when.as_deref()),
                 (
                     object.object_key,
                     object.source_snapshot_id,

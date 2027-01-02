@@ -6,7 +6,8 @@
 
 use anyhow::{ensure, Context};
 use lakehouse_domain::{
-    lakehouse::REMOVED_MARKER, LakehouseRowVersions, LakehouseTableContract, LOAD_STAMPS,
+    lakehouse::{MISSED_MARKER, REMOVED_MARKER},
+    LakehouseRowVersions, LakehouseTableContract, LOAD_STAMPS,
 };
 
 use crate::duckdb_parquet_stage::{with_contract_columns, DuckDbParquetStage};
@@ -364,6 +365,22 @@ pub const REMOVED: &str = REMOVED_MARKER;
 /// keeps it, marked [`REMOVED`], when it never held the key.
 pub const ENDED: &str = "ended";
 
+/// The name a source's own word of an end (`closed_at_once_when`) reads the load's instant by.
+pub const COMPARED_AT: &str = "compared_at";
+
+/// What becomes of a current key the staged rows do not hold.
+#[derive(Clone, Copy, Debug)]
+enum Missing<'a> {
+    /// Nothing: what was read is not the whole list.
+    Stays,
+    /// It is removed: what was read is the whole, as its source put it up.
+    Leaves,
+    /// It is marked [`MISSED_MARKER`] by the first whole list without it and removed by the next: a list moves while its
+    /// pages are read. Where this predicate over the table's columns and [`COMPARED_AT`] holds, its source has said it is
+    /// over, and the first removes it.
+    LeavesTwice(Option<&'a str>),
+}
+
 /// Builds `out` from `staged` of a newest-per-key table that keeps removal markers.
 ///
 /// `out` holds the keys new or changed against the current rows of `table` (the table's rows the load compares with: a pass's
@@ -381,7 +398,36 @@ pub fn removal_changes_of(
     complete: bool,
     load: (&str, &str, i64),
 ) -> anyhow::Result<(u64, u64)> {
-    removal_changes_in(stage, contract, table, tables, complete, "TRUE", load)
+    let missing = if complete {
+        Missing::Leaves
+    } else {
+        Missing::Stays
+    };
+    removal_changes_in(stage, contract, table, tables, missing, "TRUE", load)
+}
+
+/// [`removal_changes_of`] of a list read page by page, which moves meanwhile: a key has left when two lists in a row, each
+/// read `whole`, do not hold it, or one where `closed_at_once_when` holds.
+///
+/// `out` also holds what the first such list marks missed, and what is back after one. Of the keys it returns those removed
+/// alone are the second number.
+///
+/// # Errors
+/// As [`removal_changes_of`], and a table whose rows are ordered by no list.
+pub fn list_changes_of(
+    stage: &DuckDbParquetStage,
+    contract: &LakehouseTableContract,
+    table: &str,
+    tables: (&str, &str),
+    (whole, closed_at_once_when): (bool, Option<&str>),
+    load: (&str, &str, i64),
+) -> anyhow::Result<(u64, u64)> {
+    let missing = if whole {
+        Missing::LeavesTwice(closed_at_once_when)
+    } else {
+        Missing::Stays
+    };
+    removal_changes_in(stage, contract, Some(table), tables, missing, "TRUE", load)
 }
 
 /// [`removal_changes_of`] of a load whose object is the whole of one part of the table.
@@ -400,7 +446,15 @@ pub fn removal_changes_within(
     within: &str,
     load: (&str, &str, i64),
 ) -> anyhow::Result<(u64, u64)> {
-    removal_changes_in(stage, contract, Some(table), tables, true, within, load)
+    removal_changes_in(
+        stage,
+        contract,
+        Some(table),
+        tables,
+        Missing::Leaves,
+        within,
+        load,
+    )
 }
 
 // `{name}` is a placeholder of the SQL text, not a format argument.
@@ -410,7 +464,7 @@ fn removal_changes_in(
     contract: &LakehouseTableContract,
     table: Option<&str>,
     tables: (&str, &str),
-    complete: bool,
+    missing: Missing<'_>,
     within: &str,
     load: (&str, &str, i64),
 ) -> anyhow::Result<(u64, u64)> {
@@ -426,11 +480,35 @@ fn removal_changes_in(
         .map(|column| column.name)
         .collect::<Vec<_>>();
     let key = table_key(contract)?;
-    let removal = removal_column(contract);
+    let removal = removal_column(contract)
+        .with_context(|| format!("{} keeps no removal markers", contract.table_name))?;
+    let (leaves, gone) = match missing {
+        Missing::Stays => ("FALSE".to_owned(), "TRUE".to_owned()),
+        Missing::Leaves => ("TRUE".to_owned(), "TRUE".to_owned()),
+        Missing::LeavesTwice(ended_when) => {
+            ensure!(
+                contract.current_row_latest().is_some_and(|latest| {
+                    latest.newest_first.first() == Some(&"source_snapshot_id")
+                }),
+                "{} orders its rows by no list: one without a key is not told from the one before it",
+                contract.table_name
+            );
+            (
+                // A list read again, or an older one, says nothing of what a later one told.
+                format!("c.source_snapshot_id < '{snapshot_id}'"),
+                format!(
+                    "(({}) IS TRUE OR c.{removal} IS NOT DISTINCT FROM '{MISSED_MARKER}')",
+                    ended_when.unwrap_or("FALSE")
+                ),
+            )
+        }
+    };
     let markers = columns
         .iter()
         .map(|column| match *column {
-            name if removal == Some(name) => format!("'{REMOVED}' AS {name}"),
+            name if removal == name => format!(
+                "CASE WHEN c.foundation_gone THEN '{REMOVED}' ELSE '{MISSED_MARKER}' END AS {name}"
+            ),
             "source_snapshot_id" => format!("'{snapshot_id}' AS source_snapshot_id"),
             "ingested_at_utc" => {
                 format!("to_timestamp({ingested_at_epoch_seconds}) AS ingested_at_utc")
@@ -460,7 +538,16 @@ fn removal_changes_in(
                 .replace("{key}", &key.join(", "))
                 .replace("{key_matches}", &same(&key))
                 .replace("{content_matches}", &same(&contract.content_columns()))
-                .replace("{complete}", if complete { "true" } else { "false" })
+                .replace(
+                    "{told}",
+                    &format!("c.{removal} IS DISTINCT FROM '{MISSED_MARKER}'"),
+                )
+                .replace("{leaves}", &leaves)
+                .replace("{gone}", &gone)
+                .replace(
+                    "{compared_at}",
+                    &format!("to_timestamp({ingested_at_epoch_seconds}) AS {COMPARED_AT}"),
+                )
                 .replace("{columns}", &columns.join(", "))
                 .replace("{marker_columns}", &markers),
         )
