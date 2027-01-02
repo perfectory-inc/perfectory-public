@@ -212,7 +212,11 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
     return {
       told: [words, "1234567000", "12억 3,456만", "가상시 가상동"].filter((one) => text.includes(one)),
       /** What is there to read before any code comes. */
-      drawn: text.replaceAll(/<script.*?<\/script>/gs, ""),
+      drawn: await visitor.evaluate((served) => {
+        const page = new DOMParser().parseFromString(served, "text/html");
+        for (const script of page.querySelectorAll("script")) script.remove();
+        return page.documentElement.textContent;
+      }, text),
       names: [/<title>([^<]*)/, /property="og:title" content="([^"]*)/].map((name) => name.exec(text)?.[1]),
       head: text.slice(0, text.indexOf("</head>")),
     };

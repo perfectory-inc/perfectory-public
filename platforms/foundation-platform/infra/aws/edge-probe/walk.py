@@ -19,13 +19,12 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from html.parser import HTMLParser
 
 # RFC 7636's example challenge: a public client must send one, and the walk stops at the login page, so no code is ever
 # redeemed.
 PKCE_CHALLENGE = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
 MAX_REDIRECTS = 5
-# The words of every screen travel in its scripts: only what is outside them is on the screen.
-SCRIPT = re.compile(r"<script\b.*?</script>", re.DOTALL)
 CODE = re.compile(r'"(/_next/static/[^"]+\.js)"')
 REDIRECTS = (301, 302, 303, 307, 308)
 TILE_ZOOM = 16
@@ -61,6 +60,31 @@ def getter(within: float, opener=None):
     return get
 
 
+class _Screen(HTMLParser):
+    """A page but for its scripts: the words of every screen travel in them, so only what is outside them is on this one."""
+
+    def __init__(self, page: str):
+        super().__init__()
+        self.shown: list[str] = []
+        self.in_script = False
+        self.feed(page)
+        self.close()
+
+    def handle_starttag(self, tag, attrs):
+        self.in_script = tag == "script"
+        if not self.in_script:
+            self.shown.append(self.get_starttag_text())
+
+    def handle_endtag(self, tag):
+        if not self.in_script:
+            self.shown.append(f"</{tag}>")
+        self.in_script = False
+
+    def handle_data(self, data):
+        if not self.in_script:
+            self.shown.append(data)
+
+
 def opened(get, url: str, shows: str) -> tuple[str | None, str]:
     """`url` opened as a browser opens it, its redirects followed on its own host: (why it is not a page of 200 with
     `shows` on it, None when it is; the page)."""
@@ -76,7 +100,8 @@ def opened(get, url: str, shows: str) -> tuple[str | None, str]:
     said = f"GET {url.split('?authRequest=')[0]} answered"
     if status != 200:
         return f"{said} {status or body}, not 200", body
-    return (None if shows in SCRIPT.sub("", body) else f"{said} 200 without {shows!r}"), body
+    # A photo and a script's file open here too, and are no page to read.
+    return (None if not shows or shows in "".join(_Screen(body).shown) else f"{said} 200 without {shows!r}"), body
 
 
 def member_site(issuer: str, app: dict) -> str | None:

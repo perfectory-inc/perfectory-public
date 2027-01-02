@@ -438,7 +438,9 @@ class TheSignIn(unittest.TestCase):
         self.assertEqual(walk.sign_in(self.ISSUER, member, 10, opener=asks), [])
         self.assertEqual(asks.opened, [f"{self.SITE}/api/auth/login", f"{self.AUTHORIZE}?scope=openid+org", there[1]],
                          "the request the product makes, not one of the walk's own")
-        for page, why in (((500, None), "500, not 200"), ((200, None, '<script>name="password"</script>'), "200 without 'name=\"password\"'")):
+        hidden = "200 without 'name=\"password\"'"
+        for page, why in (((500, None), "500, not 200"), ((200, None, '<script>name="password"</script>'), hidden),
+                          ((200, None, '<SCRIPT>"<b>" + name="password"</SCRIPT\n>'), hidden), ((200, None, '<script>name="password"'), hidden)):
             opener = SignInOpener({**self.BUTTON, self.AUTHORIZE: there, f"{self.SITE}/login": page})
             self.assertEqual(walk.sign_in(self.ISSUER, member, 10, opener=opener), [f"GET {self.SITE}/login answered {why}"])
         broken = SignInOpener({f"{self.SITE}/api/auth/login": (303, "/login?error=unavailable")})
