@@ -6,19 +6,19 @@ The following bundled third-party material is excluded from that license.
 
 ## Pretendard 1.3.9
 
-- Covered files: `products/gongzzang/apps/web/public/fonts/**/*.woff2` and
+- Covered files: `apps/gongzzang/web/public/fonts/**/*.woff2` and
   `pretendardvariable-dynamic-subset.css`
 - Copyright: Copyright (c) 2021, Kil Hyung-jin
 - Reserved Font Name: Pretendard
 - License: SIL Open Font License 1.1
 - Upstream: https://github.com/orioncactus/pretendard/tree/v1.3.9
 - Bundled license:
-  `products/gongzzang/apps/web/public/fonts/LICENSE-PRETENDARD.txt`
+  `apps/gongzzang/web/public/fonts/LICENSE-PRETENDARD.txt`
 
 ## aws-smithy-runtime 1.16.2: the client rate limiter
 
 - Covered file:
-  `platforms/foundation-platform/crates/technical/foundation-provider-pace/src/client_rate_limiter.rs`
+  `crates/foundation-provider-pace/src/client_rate_limiter.rs`
 - Copyright: Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
 - License: Apache License 2.0
 - Upstream: https://github.com/smithy-lang/smithy-rs/blob/main/rust-runtime/aws-smithy-runtime/src/client/retries/client_rate_limiter.rs

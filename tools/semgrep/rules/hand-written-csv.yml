@@ -30,8 +30,8 @@ rules:
         - /**/*.rs
       exclude:
         # Not CSV: an SQL identifier in a DuckDB partition expression (`partition."<field>"`).
-        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/lakehouse_partitions.rs
+        - /apps/foundation-outbox-publisher/src/lakehouse_partitions.rs
         # A const fn finds a key of the maintenance contract's JSON while compiling (reader_tag!), where
         # serde_json cannot run.
-        - /platforms/foundation-platform/crates/lakehouse/lakehouse-infrastructure/src/snapshot_pin.rs
+        - /crates/lakehouse-infrastructure/src/snapshot_pin.rs
     pattern-regex: b?'"'\s*(=>|if\b)|b?'"'\s*,\s*b?"\\"\\""|extend_from_slice\(\s*b"\\"\\""\s*\)

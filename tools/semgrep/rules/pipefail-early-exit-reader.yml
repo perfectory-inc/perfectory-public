@@ -1,6 +1,6 @@
 # Under `set -o pipefail` no pipeline may end in a reader that stops before its input does.
 #
-# Prevents: on 2026-10-28 CI refused a valid unit. platforms/foundation-platform/scripts/ops/
+# Prevents: on 2026-10-28 CI refused a valid unit. scripts/ops/
 # by-pnu-pack-operator.sh ran `printf '%s\n' "${table_units[@]}" | grep -qxF -- "$1" || refuse ...`
 # and rejected "parcel", which is in the list: `grep -q` exits at its first match and closes the
 # pipe, printf takes SIGPIPE (exit 141), and pipefail reports the pipeline as failed, so the match

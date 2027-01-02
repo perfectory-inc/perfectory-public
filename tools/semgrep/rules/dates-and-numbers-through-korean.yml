@@ -10,13 +10,13 @@ rules:
       Write this with @perfectory/korean (formatNumber, formatDay, formatTime, ...). A shape it does not have is added there.
     paths:
       include:
-        - /products/gongzzang/apps/web/**/*.ts
-        - /products/gongzzang/apps/web/**/*.tsx
-        - /consoles/dawneer/web/src/**/*.ts
-        - /consoles/dawneer/web/src/**/*.tsx
+        - /apps/gongzzang/web/**/*.ts
+        - /apps/gongzzang/web/**/*.tsx
+        - /apps/dawneer/web/src/**/*.ts
+        - /apps/dawneer/web/src/**/*.tsx
         - /tools/semgrep/rules/dates-and-numbers-through-korean.ts
       exclude:
-        - /products/gongzzang/apps/web/tests/**
+        - /apps/gongzzang/web/tests/**
         - "*.test.ts"
         - "*.test.tsx"
     pattern-either:

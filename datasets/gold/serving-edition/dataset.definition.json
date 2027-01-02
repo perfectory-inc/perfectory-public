@@ -1,0 +1,198 @@
+{
+  "$schema": "scripts/catalog/definition.v1.schema.json",
+  "definition": "foundation-platform.definition.v1",
+  "group": "serving-edition",
+  "aws_jobs": [
+    {
+      "id": "serving_edition_switch",
+      "dagster_group": "gold",
+      "started_by": "inputs",
+      "commits": "at_end",
+      "description": "Which edition every answer is from: the publisher's switch-serving-edition puts the edition the lanes built beside the one in service into service at once, when every part of it is there, every number leads to the document of its land, and the data API tells of it what the lanes gave. Where none is built beside it, what customers are told of the edition in service is looked at again.",
+      "pipeline_graph_edges": [
+        "gold-place-id-registry-to-serving-edition",
+        "parcel-place-files-to-serving-edition",
+        "search-name-index-to-serving-edition",
+        "deal-year-files-to-serving-edition",
+        "nearby-facility-file-to-serving-edition",
+        "factory-point-file-to-serving-edition",
+        "industrial-complex-edge-documents-to-serving-edition",
+        "parcel-tiles-to-serving-edition",
+        "admin-tiles-to-serving-edition",
+        "complex-tiles-to-serving-edition",
+        "zoning-overlay-tiles-to-serving-edition",
+        "parcel-document-to-serving-edition",
+        "parcel-daily-document-to-serving-edition",
+        "parcel-units-to-serving-edition",
+        "parcel-unit-prices-to-serving-edition"
+      ]
+    }
+  ],
+  "assets": [
+    {
+      "id": "serving-edition",
+      "type": "serving_surface",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "title": "서비스 중인 판(데이터 API)",
+      "description": "모든 답이 나오는 판 하나. 레인들이 옆에 지은 다음 판이 다 갖춰지고, 번호와 문서가 서로 맞고, 손님의 길로 받은 답이 레인이 낸 줄과 같을 때 한 번에 바뀐다. 사람은 다음 판을 미리 보거나, 앞 판이나 한 자료의 앞 목록으로 되돌린다.",
+      "evidence_refs": [
+        "apps/foundation-outbox-publisher/src/serving_edition_lane.rs",
+        "crates/foundation-serving-files/src/write.rs"
+      ],
+      "surface_kind": "api"
+    }
+  ],
+  "dependencies": [
+    {
+      "from": "gold-place-id-registry",
+      "to": "serving-edition",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "apps/foundation-outbox-publisher/src/serving_edition_lane.rs"
+      ],
+      "description": "등록부의 지금 스냅숏이 다음 판의 이름이다. 시도마다 서 있는 땅의 수를 세어 지은 파일과 맞춘다."
+    },
+    {
+      "from": "parcel-place-files",
+      "to": "serving-edition",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "crates/foundation-serving-files/src/check.rs"
+      ],
+      "description": "번호마다 문서가 있는지, 없어진 번호와 끝난 땅이 몇인지 견준다."
+    },
+    {
+      "from": "search-name-index",
+      "to": "serving-edition",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "apps/foundation-outbox-publisher/src/search_name_index_sync/tables.rs"
+      ],
+      "description": "지역의 이름과 옮겨 간 코드, 산업단지의 경계와 단지가 걸친 법정동, 도로의 건물번호를 그 판의 파일로 낸다."
+    },
+    {
+      "from": "deal-year-files",
+      "to": "serving-edition",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "apps/foundation-outbox-publisher/src/deals_sync/edition.rs"
+      ],
+      "description": "토지, 상업·업무, 공장·창고의 거래를 지금 쓰는 법정동 코드로, 산업단지마다, 지도 칸마다, 지역마다의 값으로 그 판의 파일로 낸다."
+    },
+    {
+      "from": "nearby-facility-file",
+      "to": "serving-edition",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "apps/foundation-outbox-publisher/src/nearby_facilities_sync.rs"
+      ],
+      "description": "주변 시설, 상가가 선 점, 시군구마다의 고속도로 나들목을 그 판의 파일로 낸다."
+    },
+    {
+      "from": "factory-point-file",
+      "to": "serving-edition",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "apps/foundation-outbox-publisher/src/factory_points_sync.rs"
+      ],
+      "description": "지도에 놓는 공장 점의 답과, 법정동마다 업종을 모르거나 점이 없는 공장의 수를 그 판의 파일로 낸다."
+    },
+    {
+      "from": "industrial-complex-edge-documents",
+      "to": "serving-edition",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "apps/foundation-outbox-publisher/src/industrial_complex_gold_profile_export/complexes.rs"
+      ],
+      "description": "산업단지마다 목록의 한 줄과 문서를 그 판의 파일로 낸다."
+    },
+    {
+      "from": "parcel-tiles",
+      "to": "serving-edition",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "crates/foundation-publisher-tiles/src/lakehouse_tile_bake_assets.rs"
+      ],
+      "description": "필지 지도의 칸과 그 조각의 목록을 그 판의 파일로 낸다. 땅의 번호가 바뀐 판에는 그 판의 지도가 있어야 한다."
+    },
+    {
+      "from": "admin-tiles",
+      "to": "serving-edition",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "crates/foundation-publisher-tiles/src/lakehouse_tile_bake_assets.rs"
+      ],
+      "description": "행정구역 경계를 두 경계가 함께 드는 지도 하나의 파일로 낸다."
+    },
+    {
+      "from": "complex-tiles",
+      "to": "serving-edition",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "crates/foundation-publisher-tiles/src/lakehouse_tile_bake_assets.rs"
+      ],
+      "description": "산업단지 경계를 두 경계가 함께 드는 지도 하나의 파일로 낸다."
+    },
+    {
+      "from": "zoning-overlay-tiles",
+      "to": "serving-edition",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "crates/foundation-publisher-tiles/src/lakehouse_tile_bake_assets.rs"
+      ],
+      "description": "규제 구역 지도의 칸과 그 조각의 목록을 그 판의 파일로 낸다."
+    },
+    {
+      "from": "parcel-document",
+      "to": "serving-edition",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "crates/foundation-serving-files/src/customer.rs"
+      ],
+      "description": "갈래마다 지은 줄 백 개를 손님의 길로 묻고, 받은 답이 그 줄과 같은지 견준다."
+    },
+    {
+      "from": "parcel-daily-document",
+      "to": "serving-edition",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "crates/foundation-serving-files/src/customer.rs"
+      ],
+      "description": "갈래마다 지은 줄 백 개를 손님의 길로 묻고, 받은 답이 그 줄과 같은지 견준다."
+    },
+    {
+      "from": "parcel-units",
+      "to": "serving-edition",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "crates/foundation-serving-files/src/customer.rs"
+      ],
+      "description": "갈래마다 지은 줄 백 개를 손님의 길로 묻고, 받은 답이 그 줄과 같은지 견준다."
+    },
+    {
+      "from": "parcel-unit-prices",
+      "to": "serving-edition",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "crates/foundation-serving-files/src/customer.rs"
+      ],
+      "description": "갈래마다 지은 줄 백 개를 손님의 길로 묻고, 받은 답이 그 줄과 같은지 견준다."
+    }
+  ]
+}

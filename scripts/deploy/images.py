@@ -38,7 +38,7 @@ import inputs  # noqa: E402
 from redact import redact  # noqa: E402
 
 ROOT = inputs.ROOT
-CONTRACT = json.loads((ROOT / "platforms/foundation-platform/config/aws-platform.contract.json").read_text(encoding="utf-8"))
+CONTRACT = json.loads((ROOT / "config" / "aws-platform.contract.json").read_text(encoding="utf-8"))
 PINS = json.loads((ROOT / "tools/technology-versions.contract.json").read_text(encoding="utf-8"))["container_images"]
 BAKE = json.loads((ROOT / "docker-bake.json").read_text(encoding="utf-8"))
 REGISTRY = f"{CONTRACT['account']['id']}.dkr-ecr.{CONTRACT['region']}.on.aws"
@@ -58,8 +58,8 @@ SERVICES = [name for name in IMAGES if "SOURCE_DATE_EPOCH" in BAKE["target"][nam
 VARIABLES = {"dagster_service_image": "dagster", "dagster_image": "code-location", **{
     f"{name.replace('-', '_')}_image": name for name in IMAGES if name not in ("dagster", "code-location", *SERVICES)}}
 
-EXTENSIONS = "platforms/foundation-platform/contracts/lakehouse/duckdb-extensions.contract.json"
-AGENT = "platforms/foundation-platform/config/provider-agent-packages.contract.json"
+EXTENSIONS = "contracts/lakehouse/duckdb-extensions.contract.json"
+AGENT = "config/provider-agent-packages.contract.json"
 # What a build takes besides its context: the directories fetched below, by the pins that say what is in them. The compiler
 # cache changes no image.
 FETCHED = {".build/extensions": {EXTENSIONS}, ".build/cosign": {"tools/cosign.env", "tools/pinned-artifacts.json"}, ".build/sccache": set()}
@@ -187,8 +187,8 @@ def bases() -> list[str]:
 # --- the web's static files -----------------------------------------------------------------------------
 
 WEB = "gongzzang-web"
-# Where its image has them (products/gongzzang/apps/web/Dockerfile).
-STATIC = "/app/products/gongzzang/apps/web/.next/static"
+# Where its image has them (apps/gongzzang/web/Dockerfile).
+STATIC = "/app/apps/gongzzang/web/.next/static"
 # The script and style files say their characters are UTF-8; the AWS CLI names the others by their extension.
 TEXT = {"*.js": "text/javascript; charset=utf-8", "*.css": "text/css; charset=utf-8"}
 

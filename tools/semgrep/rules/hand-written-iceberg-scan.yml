@@ -20,13 +20,13 @@ rules:
       and duckdb_parquet_stage::table_at).
     paths:
       include:
-        - /platforms/foundation-platform/**/*.rs
+        - /**/*.rs
         - /tools/semgrep/rules/hand-written-iceberg-scan.rs
       exclude:
         # The reader itself.
-        - /platforms/foundation-platform/crates/lakehouse/src/snapshot_scan.rs
-        - /platforms/foundation-platform/crates/lakehouse/src/snapshot_scan/
-        - /platforms/foundation-platform/crates/lakehouse/src/lib.rs
+        - /crates/lakehouse/src/snapshot_scan.rs
+        - /crates/lakehouse/src/snapshot_scan/
+        - /crates/lakehouse/src/lib.rs
         # The one place that still reads with it: the stage's own tests.
-        - /platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/duckdb_parquet_stage/tests.rs
+        - /crates/foundation-publisher-silver/src/duckdb_parquet_stage/tests.rs
     pattern-regex: \bsnapshot_scan\b

@@ -12,11 +12,11 @@ rules:
       give null instead of `enabled` when there is nothing to ask.
     paths:
       include:
-        - /products/gongzzang/apps/web/**/*.ts
-        - /products/gongzzang/apps/web/**/*.tsx
+        - /apps/gongzzang/web/**/*.ts
+        - /apps/gongzzang/web/**/*.tsx
         - /tools/semgrep/rules/gongzzang-reads-say-when-they-fail.ts
       exclude:
-        - /products/gongzzang/apps/web/tests/**
+        - /apps/gongzzang/web/tests/**
         - "*.test.ts"
         - "*.test.tsx"
     pattern-either:

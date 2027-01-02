@@ -25,7 +25,7 @@ py() { if command -v python3 >/dev/null 2>&1 && python3 -c '' >/dev/null 2>&1; t
 root="$test_root/real"
 mkdir -p "$root"
 { git ls-files -z -- '*.json' '*.jsonc' '*.env.example' '*.env.local.example' 'scripts/catalog/*' '*/lane/src/runtime_environment.rs'
-  printf '%s\0' platforms/foundation-platform/generated/data-contracts/*.odcs.yaml; } | tar --null -T - -cf - | tar -xf - -C "$root"
+  printf '%s\0' generated/data-contracts/*.odcs.yaml; } | tar --null -T - -cf - | tar -xf - -C "$root"
 git -C "$root" init -q
 git -C "$root" add -A
 git -C "$root" -c user.name=t -c user.email=t@example.invalid commit -qm fixture
@@ -37,9 +37,9 @@ edit_fixture() {
   py - "$root" "$edit" <<'PY'
 import json, pathlib, subprocess, sys
 root, edit = pathlib.Path(sys.argv[1]), sys.argv[2]
-definitions = root / "platforms/foundation-platform/jobs"
+definitions = root / "jobs"
 groups = [*sorted(p for p in definitions.glob("*.definition.json") if p.name != "platform.definition.json"),
-          *sorted((root / "platforms/foundation-platform/datasets").rglob("dataset.definition.json"))]
+          *sorted((root / "datasets").rglob("dataset.definition.json"))]
 def rewrite(path, change):
     doc = json.loads(path.read_text(encoding="utf-8"))
     change(doc)
@@ -52,17 +52,17 @@ elif edit == "twice":
     job = json.loads(with_jobs[0].read_text(encoding="utf-8"))["aws_jobs"][0]
     rewrite(with_jobs[1], lambda doc: doc["aws_jobs"].append(job))
 elif edit == "undeclared-bucket":
-    wrangler = next(p for p in sorted(root.glob("platforms/foundation-platform/services/*/wrangler*.jsonc"))
+    wrangler = next(p for p in sorted(root.glob("apps/*/wrangler*.jsonc"))
                     if '"bucket_name": "' in p.read_text(encoding="utf-8"))
     wrangler.write_text(wrangler.read_text(encoding="utf-8").replace('"bucket_name": "', '"bucket_name": "undeclared-', 1),
                         encoding="utf-8")
 elif edit == "deleted-section":
     rewrite(with_jobs[0], lambda doc: doc.update(a_section_deleted_since=[]))
 elif edit == "hand-edit":
-    path = root / "platforms/foundation-platform/orchestration/jobs.v1.json"
+    path = root / "orchestration/jobs.v1.json"
     path.write_text(path.read_text(encoding="utf-8").replace('"aws_jobs": [', '"aws_jobs": [{"id": "written_by_hand"},', 1), encoding="utf-8")
 elif edit == "tracked":
-    subprocess.run(["git", "-C", str(root), "add", "-f", "platforms/foundation-platform/orchestration/jobs.v1.json"], check=True)
+    subprocess.run(["git", "-C", str(root), "add", "-f", "orchestration/jobs.v1.json"], check=True)
 PY
 }
 
@@ -73,7 +73,7 @@ if ! refusal="$(py "$checker" check --root "$root" 2>&1)"; then
 fi
 # A commit gives back what a renderer makes of it: `show` lays out every file the renderers read, or no reader of an
 # older commit gets an answer.
-rendered=platforms/foundation-platform/orchestration/job-tables.v1.json
+rendered=orchestration/job-tables.v1.json
 py "$checker" show --root "$root" --rev HEAD --path "$rendered" | cmp -s - "$root/$rendered" || fail "show does not give $rendered back"
 # So does one that writes a section deleted since.
 edit_fixture deleted-section

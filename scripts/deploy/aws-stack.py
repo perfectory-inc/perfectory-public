@@ -92,7 +92,7 @@ import tempfile
 from typing import Callable
 
 # The shared redaction of what a subprocess printed (orchestration/redaction/redact.py, W130).
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "platforms/foundation-platform/orchestration/redaction"))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "orchestration" / "redaction"))
 from redact import redact  # noqa: E402
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import images  # noqa: E402
@@ -101,7 +101,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "ci"))
 import release_before  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-PLATFORM = ROOT / "platforms" / "foundation-platform"
+PLATFORM = ROOT
 CONTRACT = PLATFORM / "config" / "aws-platform.contract.json"
 RELEASE_WORKFLOW = "release.yml"
 # A manual snapshot this script made before an apply: <instance>-pre-apply-<commit 12>-<UTC yyyymmddhhmm>.

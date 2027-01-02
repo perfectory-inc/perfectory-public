@@ -30,10 +30,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 # The shared redaction of what a subprocess printed (orchestration/redaction/redact.py, W130).
-sys.path.insert(0, str(ROOT / "platforms/foundation-platform/orchestration/redaction"))
+sys.path.insert(0, str(ROOT / "orchestration" / "redaction"))
 from redact import redact  # noqa: E402
 
-CONTRACT = ROOT / "platforms/foundation-platform/config/aws-platform.contract.json"
+CONTRACT = ROOT / "config" / "aws-platform.contract.json"
 REFERENCE = "https://servicereference.us-east-1.amazonaws.com/"
 ITEM = "read-only-access-data-read"
 COUNT = "read-only-access-data-read-count"

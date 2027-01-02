@@ -11,8 +11,8 @@ rules:
       Use /healthz and /readyz (dependency detail under /readyz/<dep>), not $PATH.
     paths:
       include:
-        - "/products/*/services/**"
-        - "/platforms/*/services/**"
+        - "/products/*/apps/**"
+        - "/platforms/*/apps/**"
     patterns:
       - pattern: $ROUTER.route($PATH, ...)
       - metavariable-regex:

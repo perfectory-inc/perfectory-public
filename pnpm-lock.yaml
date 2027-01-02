@@ -195,7 +195,7 @@ importers:
 
   .: {}
 
-  consoles/dawneer/web:
+  apps/dawneer/web:
     dependencies:
       '@perfectory/korean':
         specifier: workspace:*
@@ -267,6 +267,133 @@ importers:
       vitest:
         specifier: 5.0.5
         version: 5.0.5(@types/node@24.19.5)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.5)(jiti@2.7.0)(yaml@2.9.1))
+
+  apps/gongzzang:
+    devDependencies:
+      '@biomejs/biome':
+        specifier: 2.5.12
+        version: 2.5.12
+      knip:
+        specifier: ^6.57.0
+        version: 6.57.0
+      markdownlint-cli2:
+        specifier: ^0.23.2
+        version: 0.23.3(supports-color@10.2.2)
+      rimraf:
+        specifier: ^6.1.3
+        version: 6.1.6
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+
+  apps/gongzzang/web:
+    dependencies:
+      '@aws-sdk/client-sts':
+        specifier: ^3.1190.0
+        version: 3.1199.0
+      '@perfectory/korean':
+        specifier: workspace:*
+        version: link:../../../packages/korean
+      '@perfectory/platform':
+        specifier: workspace:*
+        version: link:../../../packages/platform
+      '@perfectory/ui':
+        specifier: workspace:*
+        version: link:../../../packages/ui
+      '@perfectory/web-session':
+        specifier: workspace:*
+        version: link:../../../packages/web-session
+      '@suspensive/react':
+        specifier: ^3.21.4
+        version: 3.21.4(react@19.2.8)
+      '@tanstack/react-query':
+        specifier: ^5.102.8
+        version: 5.108.9(@types/react@19.3.4)(react@19.2.8)
+      es-toolkit:
+        specifier: ^1.52.0
+        version: 1.54.0
+      ky:
+        specifier: ^2.1.0
+        version: 2.3.0
+      next:
+        specifier: 16.4.6
+        version: 16.4.6(@playwright/test@1.66.1)(@types/node@26.6.12)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+      next-intl:
+        specifier: ^4.14.2
+        version: 4.17.4(@swc/helpers@0.5.24)(@types/react@19.3.4)(next@16.4.6(@playwright/test@1.66.1)(@types/node@26.6.12)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(react@19.2.8)
+      pg:
+        specifier: ^8.23.1
+        version: 8.23.1
+      react:
+        specifier: 19.2.8
+        version: 19.2.8
+      react-dom:
+        specifier: 19.2.8
+        version: 19.2.8(react@19.2.8)
+      zod:
+        specifier: ^4.6.6
+        version: 4.6.7
+      zustand:
+        specifier: ^5.0.15
+        version: 5.1.0(@types/react@19.3.4)(react@19.2.8)(use-sync-external-store@1.7.0(react@19.2.8))
+    devDependencies:
+      '@biomejs/biome':
+        specifier: 2.5.12
+        version: 2.5.12
+      '@playwright/test':
+        specifier: ^1.63.0
+        version: 1.66.1
+      '@react-aria/optimize-locales-plugin':
+        specifier: 2.1.1
+        version: 2.1.1
+      '@size-limit/file':
+        specifier: ^13.1.1
+        version: 13.1.1(size-limit@13.1.1)
+      '@testing-library/jest-dom':
+        specifier: ^7.0.1
+        version: 7.0.1(@testing-library/dom@10.4.2)(vitest@5.0.5(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.4(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.1)))
+      '@testing-library/react':
+        specifier: ^16.3.3
+        version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+      '@types/navermaps':
+        specifier: ^3.9.2
+        version: 3.10.1
+      '@types/node':
+        specifier: ^26.5.0
+        version: 26.6.12
+      '@types/pg':
+        specifier: ^8.23.1
+        version: 8.23.1
+      '@types/react':
+        specifier: ^19.2.18
+        version: 19.3.4
+      '@types/react-dom':
+        specifier: ^19.2.7
+        version: 19.3.0(@types/react@19.3.4)
+      '@vitejs/plugin-react':
+        specifier: ^6.1.1
+        version: 6.3.1(vite@8.4.4(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.1))
+      happy-dom:
+        specifier: ^21.0.4
+        version: 21.0.4
+      openapi-typescript:
+        specifier: ^7.13.0
+        version: 7.13.0(typescript@5.9.3)
+      size-limit:
+        specifier: ^13.1.1
+        version: 13.1.1
+      stylelint:
+        specifier: 18.3.0
+        version: 18.3.0
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vite:
+        specifier: 8.4.4
+        version: 8.4.4(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.1)
+      vitest:
+        specifier: 5.0.5
+        version: 5.0.5(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.4(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.1))
 
   packages/korean:
     devDependencies:
@@ -399,133 +526,6 @@ importers:
       vitest:
         specifier: 5.0.5
         version: 5.0.5(@types/node@24.19.5)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.5)(jiti@2.7.0)(yaml@2.9.1))
-
-  products/gongzzang:
-    devDependencies:
-      '@biomejs/biome':
-        specifier: 2.5.12
-        version: 2.5.12
-      knip:
-        specifier: ^6.57.0
-        version: 6.57.0
-      markdownlint-cli2:
-        specifier: ^0.23.2
-        version: 0.23.3(supports-color@10.2.2)
-      rimraf:
-        specifier: ^6.1.3
-        version: 6.1.6
-      typescript:
-        specifier: 5.9.3
-        version: 5.9.3
-
-  products/gongzzang/apps/web:
-    dependencies:
-      '@aws-sdk/client-sts':
-        specifier: ^3.1190.0
-        version: 3.1199.0
-      '@perfectory/korean':
-        specifier: workspace:*
-        version: link:../../../../packages/korean
-      '@perfectory/platform':
-        specifier: workspace:*
-        version: link:../../../../packages/platform
-      '@perfectory/ui':
-        specifier: workspace:*
-        version: link:../../../../packages/ui
-      '@perfectory/web-session':
-        specifier: workspace:*
-        version: link:../../../../packages/web-session
-      '@suspensive/react':
-        specifier: ^3.21.4
-        version: 3.21.4(react@19.2.8)
-      '@tanstack/react-query':
-        specifier: ^5.102.8
-        version: 5.108.9(@types/react@19.3.4)(react@19.2.8)
-      es-toolkit:
-        specifier: ^1.52.0
-        version: 1.54.0
-      ky:
-        specifier: ^2.1.0
-        version: 2.3.0
-      next:
-        specifier: 16.4.6
-        version: 16.4.6(@playwright/test@1.66.1)(@types/node@26.6.12)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
-      next-intl:
-        specifier: ^4.14.2
-        version: 4.17.4(@swc/helpers@0.5.24)(@types/react@19.3.4)(next@16.4.6(@playwright/test@1.66.1)(@types/node@26.6.12)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(react@19.2.8)
-      pg:
-        specifier: ^8.23.1
-        version: 8.23.1
-      react:
-        specifier: 19.2.8
-        version: 19.2.8
-      react-dom:
-        specifier: 19.2.8
-        version: 19.2.8(react@19.2.8)
-      zod:
-        specifier: ^4.6.6
-        version: 4.6.7
-      zustand:
-        specifier: ^5.0.15
-        version: 5.1.0(@types/react@19.3.4)(react@19.2.8)(use-sync-external-store@1.7.0(react@19.2.8))
-    devDependencies:
-      '@biomejs/biome':
-        specifier: 2.5.12
-        version: 2.5.12
-      '@playwright/test':
-        specifier: ^1.63.0
-        version: 1.66.1
-      '@react-aria/optimize-locales-plugin':
-        specifier: 2.1.1
-        version: 2.1.1
-      '@size-limit/file':
-        specifier: ^13.1.1
-        version: 13.1.1(size-limit@13.1.1)
-      '@testing-library/jest-dom':
-        specifier: ^7.0.1
-        version: 7.0.1(@testing-library/dom@10.4.2)(vitest@5.0.5(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.4(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.1)))
-      '@testing-library/react':
-        specifier: ^16.3.3
-        version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
-      '@types/navermaps':
-        specifier: ^3.9.2
-        version: 3.10.1
-      '@types/node':
-        specifier: ^26.5.0
-        version: 26.6.12
-      '@types/pg':
-        specifier: ^8.23.1
-        version: 8.23.1
-      '@types/react':
-        specifier: ^19.2.18
-        version: 19.3.4
-      '@types/react-dom':
-        specifier: ^19.2.7
-        version: 19.3.0(@types/react@19.3.4)
-      '@vitejs/plugin-react':
-        specifier: ^6.1.1
-        version: 6.3.1(vite@8.4.4(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.1))
-      happy-dom:
-        specifier: ^21.0.4
-        version: 21.0.4
-      openapi-typescript:
-        specifier: ^7.13.0
-        version: 7.13.0(typescript@5.9.3)
-      size-limit:
-        specifier: ^13.1.1
-        version: 13.1.1
-      stylelint:
-        specifier: 18.3.0
-        version: 18.3.0
-      typescript:
-        specifier: 5.9.3
-        version: 5.9.3
-      vite:
-        specifier: 8.4.4
-        version: 8.4.4(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.1)
-      vitest:
-        specifier: 5.0.5
-        version: 5.0.5(@types/node@26.6.12)(happy-dom@21.0.4)(vite@8.4.4(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.1))
 
 packages:
 

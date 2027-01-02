@@ -20,14 +20,14 @@ pre-commit:
         - rebase
         - run: "! command -v gitleaks >/dev/null 2>&1"
     gz-biome:
-      root: "products/gongzzang/"
+      root: "apps/gongzzang/"
       glob: "*.{ts,tsx,js,jsx,mjs,cjs,json,jsonc,css}"
       run: pnpm biome check --write --no-errors-on-unmatched {staged_files}
       stage_fixed: true
       skip:
         - merge
         - rebase
-        - run: "! (cd products/gongzzang && pnpm biome --version) >/dev/null 2>&1"
+        - run: "! (cd apps/gongzzang && pnpm biome --version) >/dev/null 2>&1"
     # Fixable lint is fixed before it is committed (owner 2026-12-17, "빨강이 안 뜨게"): the pinned ruff's safe fixes
     # and rustfmt, both already CI's tools. What they cannot fix is left for `checks` below.
     py-ruff-fix:
@@ -51,13 +51,13 @@ pre-commit:
         - rebase
         - run: "! rustfmt --version >/dev/null 2>&1"
     gz-markdownlint:
-      root: "products/gongzzang/"
+      root: "apps/gongzzang/"
       glob: "*.md"
       run: pnpm markdownlint-cli2 {staged_files}
       skip:
         - merge
         - rebase
-        - run: "! (cd products/gongzzang && pnpm markdownlint-cli2 --version) >/dev/null 2>&1"
+        - run: "! (cd apps/gongzzang && pnpm markdownlint-cli2 --version) >/dev/null 2>&1"
 
 # Local hooks are a fast pre-filter; the merge gate is CI.
 # Budget: each step finishes in seconds and the whole hook in under two minutes on a 16 GB
@@ -139,6 +139,6 @@ checks:
       run: python3 scripts/ci/aqua.py exec -- jscpd --baseline-from-ref origin/main --fail-on-new-clones=0 --new-only
     # A published document's schema changes only by a compatible revision.
     schema-registry:
-      run: python3 platforms/foundation-platform/scripts/schema_registry.py check --platform platforms/foundation-platform --base origin/main
+      run: python3 scripts/schema_registry.py check --platform platforms/foundation-platform --base origin/main
     undone-commits:
       run: python3 scripts/ci/undone_commits.py

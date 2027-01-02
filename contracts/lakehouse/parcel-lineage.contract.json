@@ -1,0 +1,12 @@
+{
+  "$comment": "The methods that link an old parcel to a new one in silver.parcel_lineage, in order: one line per method (method, kind, version). A link's evidence_kind is its method and its grade the method's kind. official goes before inferred whatever the order; the order names the method of a pair two methods make. A method's kind is what it is: the derivation refuses an inference declared official. Turning a method off is deleting its line: the groups it reaches are derived again without it (a group's rows name the methods that reach it, with their versions; parcel_lineage_schedule.rs methods_reaching), and its links are not read (crates/foundation-publisher-silver/src/parcel_lineage_stage.rs, derive.sql). min_lots_share: how much of a new 동 one old 동 must have held for the lots to link the two, and how much of a 동 the registry has never held must have an origin of its own before an edition with it is registered (parcel_registry_stage.rs unknown_dongs). Over the editions 202606 to 202612 every one of the 3,041 동 renumbered between two of them is linked at 0.8, each to the 동 the official record or its name gives; 2 are not at 0.9 and 5 at 0.95. Nothing else restates these values.",
+  "version": 1,
+  "min_lots_share": 0.8,
+  "link_methods": [
+    {"method": "code_change_official", "kind": "official", "version": 1},
+    {"method": "registration_conversion", "kind": "official", "version": 2},
+    {"method": "jibun_change", "kind": "official", "version": 2},
+    {"method": "parcel_number_change", "kind": "official", "version": 2},
+    {"method": "code_change_by_lots", "kind": "inferred", "version": 1}
+  ]
+}

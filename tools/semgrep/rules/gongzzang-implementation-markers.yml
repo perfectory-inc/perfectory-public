@@ -1,5 +1,5 @@
 # Gongzzang source carries no unfinished-work markers, no borrowed brand names and no broken encoding
-# (products/gongzzang/AGENTS.md).
+# (apps/gongzzang/AGENTS.md).
 #
 # Prevents: `TEMP_`/`임시` names and `HACK:` comments that ship as permanent code, a design spec copied
 # from another company's site (`Claude.com spec mapping`), and comments re-encoded through the wrong
@@ -16,7 +16,7 @@ rules:
     # source (the engine has no AND of directory and extension, so the non-source kinds are listed).
     paths:
       include:
-        - "/products/gongzzang/apps/**"
+        - "/apps/gongzzang/apps/**"
       exclude:
         - "*.md"
         - "*.toml"

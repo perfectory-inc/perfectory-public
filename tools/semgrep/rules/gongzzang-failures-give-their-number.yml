@@ -11,8 +11,8 @@ rules:
       `notDone(error, words)` (@/lib/api/not-done), or with `useRefusal` or `refusalDetail` when the service says why.
     paths:
       include:
-        - /products/gongzzang/apps/web/screens/**
-        - /products/gongzzang/apps/web/features/**
+        - /apps/gongzzang/web/screens/**
+        - /apps/gongzzang/web/features/**
         - /tools/semgrep/rules/gongzzang-failures-give-their-number.tsx
       exclude:
         - "*.test.ts"

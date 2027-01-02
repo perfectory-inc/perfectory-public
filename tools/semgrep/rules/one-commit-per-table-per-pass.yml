@@ -17,8 +17,8 @@ rules:
       commit the pass once per table.
     paths:
       include:
-        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/*_load.rs
-        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/*_load/
+        - /apps/foundation-outbox-publisher/src/*_load.rs
+        - /apps/foundation-outbox-publisher/src/*_load/
         - /tools/semgrep/rules/one-commit-per-table-per-pass.rs
     pattern-either:
       - pattern: $COMMITTER.append_at_head(...)

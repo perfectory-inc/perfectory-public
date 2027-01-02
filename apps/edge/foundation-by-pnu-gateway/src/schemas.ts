@@ -1,0 +1,49 @@
+import registry from "../../../../contracts/schema-registry/registry.json";
+
+/// The schema registry, bundled when the Worker is built. A lane whose subject it
+/// lists serves documents of the subject's major only: the manifest's record of the document
+/// schema (`section_packs.document_schema_version`, and a patch's own) must be one of its strings,
+/// `<subject>.v<major>`, the one its revision writes, or an alias documents were served under. The Worker reads no
+/// field of a document. A lane published in documents this build does not read serves its last readable state
+/// (index.ts `resolvePlan`), and a build that reads none of a served lane's states is rolled back by its deploy
+/// (by-pnu-edge-probe.py asks every lane).
+interface Revision {
+  major: number;
+  schema_version: string;
+  aliases?: readonly string[];
+}
+
+export interface LaneSubject {
+  subject: string;
+  /// Every `schema_version` a document of the major carries.
+  strings: ReadonlySet<string>;
+}
+
+/// The registered subject of `lane`'s documents, `null` when the registry lists none. A subject of a
+/// part of them (the building pages) is not what a manifest records.
+export function subjectOfLane(lane: string): LaneSubject | null {
+  const entry = registry.subjects.find(
+    (subject) => subject.owner.lane === lane && !("part" in subject.owner),
+  );
+  if (entry === undefined) return null;
+  const revision = entry.revision as Revision;
+  const strings = new Set<string>([
+    `${entry.subject}.v${revision.major}`,
+    revision.schema_version,
+    ...(revision.aliases ?? []),
+  ]);
+  return { subject: entry.subject, strings };
+}
+
+/// Whether a `section_packs` block records only documents of the lane's subject's major; a lane
+/// the registry does not list is not held to it.
+export function recordsReadableDocuments(lane: string, block: Record<string, unknown>): boolean {
+  const subject = subjectOfLane(lane);
+  if (subject === null) return true;
+  const recorded = [block.document_schema_version];
+  for (const patch of Array.isArray(block.patches) ? (block.patches as unknown[]) : []) {
+    const own = (patch as { document_schema_version?: unknown } | null)?.document_schema_version;
+    if (own !== undefined) recorded.push(own);
+  }
+  return recorded.every((version) => typeof version === "string" && subject.strings.has(version));
+}

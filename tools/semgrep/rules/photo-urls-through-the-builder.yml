@@ -16,10 +16,10 @@ rules:
       photoSrcSet), which builds it from the contract's parcel_media.display.
     paths:
       include:
-        - /products/gongzzang/apps/web/**/*.ts
-        - /products/gongzzang/apps/web/**/*.tsx
-        - /consoles/dawneer/**/*.ts
-        - /consoles/dawneer/**/*.tsx
+        - /apps/gongzzang/web/**/*.ts
+        - /apps/gongzzang/web/**/*.tsx
+        - /apps/dawneer/**/*.ts
+        - /apps/dawneer/**/*.tsx
         - /packages/ui/**/*.ts
         - /packages/ui/**/*.tsx
         - /tools/semgrep/rules/photo-urls-through-the-builder.ts
@@ -27,9 +27,9 @@ rules:
         # The builder itself.
         - /packages/ui/photo-src.ts
         # Generated types repeat the documents' own descriptions and build nothing.
-        - /consoles/dawneer/web/src/api/*.d.ts
+        - /apps/dawneer/web/src/api/*.d.ts
         # Tests assert the URLs the builder makes.
         - "*.test.ts"
         - "*.test.tsx"
-        - /products/gongzzang/apps/web/tests/
+        - /apps/gongzzang/web/tests/
     pattern-regex: display/sha256|/cdn-cgi/image

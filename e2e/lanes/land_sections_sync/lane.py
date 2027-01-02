@@ -12,7 +12,7 @@ import pathlib
 import re
 
 HERE = pathlib.Path(__file__).resolve().parent
-PLATFORM = HERE.parents[2] / "platforms" / "foundation-platform"
+PLATFORM = HERE.parents[2]
 SECTIONS = PLATFORM / "datasets" / "parcel"
 CONTRACTS = json.loads((PLATFORM / "contracts" / "lakehouse" / "industrial_complex_lakehouse_contracts.json")
                        .read_text(encoding="utf-8"))["contracts"]

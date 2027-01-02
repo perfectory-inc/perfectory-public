@@ -14,13 +14,13 @@ import yaml
 
 
 ROOT = Path(__file__).resolve().parents[2]
-ENDPOINT_CATALOG = ROOT / "platforms/foundation-platform/contracts/public-source-endpoint-catalog.v1.json"
-SOURCES = ROOT / "platforms/foundation-platform/datasets/sources"
+ENDPOINT_CATALOG = ROOT / "contracts" / "public-source-endpoint-catalog.v1.json"
+SOURCES = ROOT / "datasets" / "sources"
 # The task group and task of each building HUB dataset that is received.
 HUB_SOURCE = SOURCES / "building-hub/source.yaml"
-OUTPUT = ROOT / "platforms/foundation-platform/docs/catalog/public-data-collection-catalog.md"
+OUTPUT = ROOT / "docs" / "catalog" / "public-data-collection-catalog.md"
 # The site's page of sources reads this and nothing else.
-SITE_SOURCES = ROOT / "products/gongzzang/apps/web/lib/data-sources.json"
+SITE_SOURCES = ROOT / "apps" / "gongzzang" / "web" / "lib" / "data-sources.json"
 
 
 def load_json(path: Path) -> dict[str, Any]:

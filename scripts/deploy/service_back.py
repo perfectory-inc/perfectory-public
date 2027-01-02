@@ -25,7 +25,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts" / "ci"))
 import release_before  # noqa: E402
 
-CONTRACT = json.loads((ROOT / "platforms/foundation-platform/config/aws-platform.contract.json").read_text(encoding="utf-8"))
+CONTRACT = json.loads((ROOT / "config" / "aws-platform.contract.json").read_text(encoding="utf-8"))
 CLUSTER = CONTRACT["ecs"]["cluster"]
 
 
