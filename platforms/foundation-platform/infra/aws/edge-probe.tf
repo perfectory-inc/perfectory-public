@@ -42,7 +42,7 @@ resource "aws_iam_role" "edge_probe" {
 }
 
 resource "aws_cloudwatch_log_group" "edge_probe" {
-  name              = "/aws/lambda/${local.edge_probe_name}"
+  name              = local.edge_probe.log_group
   retention_in_days = local.contract.logs.retention_days
 }
 
