@@ -96,7 +96,7 @@ class TheDatabaseProvesItself(unittest.TestCase):
     def test_every_image_that_asks_a_database_names_the_file_it_holds(self) -> None:
         roots = "/opt/foundation-platform/current/config/rds-ca.crt"
         asking = [image for image in DEPLOY.glob("Dockerfile.*")
-                  if re.search(r"^COPY .*(?:foundation-(?:outbox-publisher|listing-api|member-api) |dagster\.yaml )", image.read_text(encoding="utf-8"), re.M)]
+                  if re.search(r"^COPY .*(?:foundation-(?:pipeline|listing-api|member-api) |dagster\.yaml )", image.read_text(encoding="utf-8"), re.M)]
         self.assertGreaterEqual(len(asking), 5, asking)
         for image in asking:
             with self.subTest(image=image.name):

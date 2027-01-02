@@ -11,7 +11,7 @@
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "apps/foundation-outbox-publisher/src/land_sections_sync.rs",
+        "apps/foundation-pipeline/src/land_sections_sync.rs",
         "crates/foundation-publisher-silver/src/dataset_stage/section.rs"
       ],
       "surface_kind": "r2_baked_documents"
@@ -24,7 +24,7 @@
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "apps/foundation-outbox-publisher/src/land_sections_sync.rs",
+        "apps/foundation-pipeline/src/land_sections_sync.rs",
         "crates/foundation-publisher-silver/src/dataset_stage/section.rs"
       ],
       "surface_kind": "r2_baked_documents"
@@ -37,7 +37,7 @@
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "apps/foundation-outbox-publisher/src/land_sections_sync.rs",
+        "apps/foundation-pipeline/src/land_sections_sync.rs",
         "crates/foundation-publisher-silver/src/dataset_stage/section.rs"
       ],
       "surface_kind": "r2_baked_documents"
@@ -50,7 +50,7 @@
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "apps/foundation-outbox-publisher/src/land_sections_sync.rs",
+        "apps/foundation-pipeline/src/land_sections_sync.rs",
         "crates/foundation-publisher-silver/src/dataset_stage/section.rs"
       ],
       "surface_kind": "r2_baked_documents"

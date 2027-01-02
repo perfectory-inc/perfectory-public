@@ -23,7 +23,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "apps/foundation-outbox-publisher/src/industrial_complex_boundary_load.rs",
+        "apps/foundation-pipeline/src/industrial_complex_boundary_load.rs",
         "crates/foundation-publisher-silver/src/industrial_complex_boundary_stage.rs"
       ],
       "source_slugs": [
@@ -36,7 +36,7 @@
       "relation": "joins",
       "status": "implemented",
       "via": [
-        "apps/foundation-outbox-publisher/src/industrial_complex_boundary_load.rs",
+        "apps/foundation-pipeline/src/industrial_complex_boundary_load.rs",
         "crates/foundation-publisher-silver/src/industrial_complex_boundary_stage.rs"
       ]
     }

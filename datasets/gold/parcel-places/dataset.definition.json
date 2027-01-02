@@ -26,7 +26,7 @@
       "title": "땅의 자리와 번호 파일(데이터 API)",
       "description": "땅마다 서 있는지, 지금 번호와 지금까지의 번호, 지도의 점을 적은 문서의 갈래 `place` 와, 땅을 찾는 두 길. 번호로 찾는 길은 그 땅이 가졌던 모든 번호에서, 장소 번호로 찾는 길은 다른 땅에 합쳐진 번호에서 지금 땅으로 간다. 모두 등록부의 한 판이다.",
       "evidence_refs": [
-        "apps/foundation-outbox-publisher/src/parcel_places_sync.rs",
+        "apps/foundation-pipeline/src/parcel_places_sync.rs",
         "crates/foundation-publisher-silver/src/place_files_stage.rs"
       ],
       "surface_kind": "api"

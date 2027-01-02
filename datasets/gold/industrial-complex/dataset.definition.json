@@ -11,7 +11,7 @@
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "apps/foundation-outbox-publisher/src/industrial_complex_gold_profile_export.rs"
+        "apps/foundation-pipeline/src/industrial_complex_gold_profile_export.rs"
       ],
       "surface_kind": "r2_baked_documents"
     }

@@ -85,7 +85,7 @@
       "businessImpact": "The build stops before anything is appended; a code version or an input's rule that moved is recorded instead and explains a change of any size, once.",
       "implementation": {
         "evaluatedBy": [
-          "apps/foundation-outbox-publisher/src/gold_versions_support.rs"
+          "apps/foundation-pipeline/src/gold_versions_support.rs"
         ],
         "tables": [
           "gold.administrative_boundary",
@@ -118,7 +118,7 @@
       "businessImpact": "A rebuild past it is refused before it writes, and the served Gold stays: an input that lost a region or a broken join never reaches a reader.",
       "implementation": {
         "evaluatedBy": [
-          "apps/foundation-outbox-publisher/src/gold_versions_support.rs"
+          "apps/foundation-pipeline/src/gold_versions_support.rs"
         ],
         "tables": [
           "gold.administrative_boundary",
@@ -180,7 +180,7 @@
       "businessImpact": "A build that lost a region of a section (every parcel still has its row, so the row bound sees nothing) is refused, and the served Gold stays.",
       "implementation": {
         "evaluatedBy": [
-          "apps/foundation-outbox-publisher/src/gold_versions_commit.rs"
+          "apps/foundation-pipeline/src/gold_versions_commit.rs"
         ],
         "tables": [
           "gold.parcel_real_transaction"
@@ -313,7 +313,7 @@
       "businessImpact": "A renumbered 시도 whose parcels lose their points is refused: a parcel without one is on no map and in no nearby search, and a listing on it is left off the map, with nothing said.",
       "implementation": {
         "evaluatedBy": [
-          "apps/foundation-outbox-publisher/src/search_index_contract.rs"
+          "apps/foundation-pipeline/src/search_index_contract.rs"
         ],
         "thresholds": {
           "parcels_without_a_point": {
@@ -342,7 +342,7 @@
       ],
       "implementation": {
         "evaluatedBy": [
-          "apps/foundation-outbox-publisher/src/parcel_registry_load.rs"
+          "apps/foundation-pipeline/src/parcel_registry_load.rs"
         ],
         "tables": [
           "silver.parcel_registry"

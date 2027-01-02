@@ -5,7 +5,7 @@ use crate::{parse_command, Command};
 
 #[test]
 fn unknown_command_is_rejected() -> anyhow::Result<()> {
-    let error = match parse_command(["foundation-outbox-publisher", "publish-now"]) {
+    let error = match parse_command(["foundation-pipeline", "publish-now"]) {
         Ok(command) => anyhow::bail!("expected parse failure, got {command:?}"),
         Err(error) => error,
     };
@@ -28,7 +28,7 @@ fn the_command_line_is_well_formed() {
 fn contract_named_commands_parse_to_their_tables() -> anyhow::Result<()> {
     for lane in lakehouse_domain::hub_family_lanes() {
         assert_eq!(
-            parse_command(["foundation-outbox-publisher", lane.export])?,
+            parse_command(["foundation-pipeline", lane.export])?,
             Command::ExportHubFamilySilverHandoff(Table(HubFamilyExport(lane.id))),
             "{}",
             lane.export

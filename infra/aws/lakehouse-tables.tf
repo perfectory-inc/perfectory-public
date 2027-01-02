@@ -179,7 +179,7 @@ resource "aws_ecs_task_definition" "lakehouse_tables" {
     name       = "lakehouse-tables"
     image      = var.dagster_image
     essential  = true
-    entryPoint = ["/opt/foundation-platform/release/foundation-outbox-publisher"]
+    entryPoint = ["/opt/foundation-platform/release/foundation-pipeline"]
     command    = ["reconcile-lakehouse-tables"]
     environment = [for name, value in merge(local.glue_catalog, {
       # Gzipped, as the other catalog's: ECS takes a definition of 64 KiB.

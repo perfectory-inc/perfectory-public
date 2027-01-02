@@ -43,10 +43,10 @@ rules:
       include:
         - /crates/collect/src/bronze.rs
         - /crates/foundation-publisher-silver/src/dataset_object.rs
-        - /apps/foundation-outbox-publisher/src/dataset_object_load.rs
+        - /apps/foundation-pipeline/src/dataset_object_load.rs
         - /crates/foundation-publisher-silver/src/data_go_kr_file_data_stage/lines.rs
         - /crates/foundation-publisher-silver/src/silver_load_plan.rs
-        - /apps/foundation-outbox-publisher/src/silver_load_objects.rs
+        - /apps/foundation-pipeline/src/silver_load_objects.rs
         - /crates/collect/src/sources/onbid.rs
         - /crates/collect/src/mode/posts.rs
     patterns:

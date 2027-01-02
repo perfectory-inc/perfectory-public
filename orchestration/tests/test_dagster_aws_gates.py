@@ -23,7 +23,7 @@ except ImportError:  # pragma: no cover - the CI image has it
 
 
 REPOSITORY = pathlib.Path(__file__).resolve().parents[2]
-PUBLISHER = REPOSITORY / "apps" / "foundation-outbox-publisher" / "src"
+PUBLISHER = REPOSITORY / "apps" / "foundation-pipeline" / "src"
 
 
 def reports(source, gate):

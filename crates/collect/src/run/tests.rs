@@ -1,5 +1,5 @@
-use collection_domain::CollectionError;
 use ::lane::provider_outcome::{is_blocked, is_stop};
+use collection_domain::CollectionError;
 use object_store::FileObjectStorage;
 
 use super::*;

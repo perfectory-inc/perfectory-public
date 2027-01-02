@@ -10,9 +10,9 @@ use clap::{ArgMatches, FromArgMatches, Parser, Subcommand};
 
 use crate::{describe_checks, Command};
 
-/// `foundation-outbox-publisher <command>`.
+/// `foundation-pipeline <command>`.
 #[derive(Debug, Parser)]
-#[command(name = "foundation-outbox-publisher")]
+#[command(name = "foundation-pipeline")]
 pub struct Cli {
     /// What to run.
     #[command(subcommand)]

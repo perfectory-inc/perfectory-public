@@ -112,7 +112,7 @@ LANE_PREFIXES = PLATFORM_ROOT / "config" / "collect-lane-prefixes.v1.json"  # ea
 LAKEKEEPER_CONTRACT = PLATFORM_ROOT / "config" / "lakekeeper-prod.contract.json"
 CONTRACTS = PLATFORM_ROOT / "generated" / "data-contracts"
 SERVING_EDITION = "serving/edition.json"  # names the files of every dataset an edition has (foundation-serving-files)
-PUBLISHER = "foundation-outbox-publisher"
+PUBLISHER = "foundation-pipeline"
 MATERIALIZES = "changed"
 # WAITING: an input is not there yet (pipes::not_ready); HELD: a current table a build reads is not built
 WAITING, HELD, CURRENT_TABLE_UNBUILT = "waiting", "held", "current_table_unbuilt"  # the last: a held summary's why
