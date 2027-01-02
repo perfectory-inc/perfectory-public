@@ -21,7 +21,7 @@
 # Prints one line; a test points the paths at its own tree (AI_NODE_BOOT_ROOT) and its own commands (PATH).
 set -Eeuo pipefail
 
-# platforms/intelligence-platform/config/ai-node.contract.json gpu_unit.kernel (a test holds them equal): the
+# infra/ai-node/ai-node.contract.json gpu_unit.kernel (a test holds them equal): the
 # deploy carries only this platform.
 contract_kernel=6.8.0-124-generic
 

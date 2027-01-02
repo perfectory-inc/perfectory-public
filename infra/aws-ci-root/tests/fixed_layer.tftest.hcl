@@ -388,7 +388,7 @@ run "the_fixed_layer" {
       can(regex(join("(?s).*", [
         "\ncommit='\\{\\{ commit \\}\\}'\n", "'\\+refs/heads/main:refs/remotes/origin/main'",
         "\nif ! git -C \"\\$checkout\" merge-base --is-ancestor \"\\$commit\" refs/remotes/origin/main; then\n[^\n]*\n  exit 1\nfi\n",
-        " checkout -q --force \"\\$commit\"\nexec ansible-playbook [^\n]* \"\\$checkout/platforms/intelligence-platform/infra/ai-node/site.yml\"",
+        " checkout -q --force \"\\$commit\"\nexec ansible-playbook [^\n]* \"\\$checkout/infra/ai-node/site.yml\"",
       ]), join("\n", jsondecode(aws_ssm_document.ai_node_converge.content).mainSteps[0].inputs.runCommand))),
       length(regexall("checkout -q", join("\n", jsondecode(aws_ssm_document.ai_node_converge.content).mainSteps[0].inputs.runCommand))),
     ] == ["perfectory-ai-node-converge", "Command", "^[0-9a-f]{40}$", true, 1]

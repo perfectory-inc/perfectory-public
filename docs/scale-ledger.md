@@ -60,7 +60,7 @@ last_reviewed: 2026-12-22
 | S10 | 동시 run 상한 8(카탈로그의 인가 서비스가 지금 크기로 답하는 것을 잰 수. DB 연결 150 을 모든 접속자에게 나눠도 더 들어간다) | 연결 풀러(RDS Proxy·PgBouncer) 뒤에서 더 많이 | run 대기가 길어질 때 | RDS Proxy 는 vCPU 당 과금 | `config/aws-platform.contract.json` (`dagster.run_queue`, `database.connection_budget`), `orchestration/deploy/dagster.yaml` (`max_concurrent_runs`) |
 | S11 | 자동화 센서 300초 간격, 12월 말까지 일정·센서 모두 멈춤 | 데몬 크기에 맞춘 짧은 간격 | 데몬의 CPU 에 여유가 생길 때: 일정이 멈춘 날에도 평균 40%·최대 100% 였다(2026-12-17). S98 뒤에 다시 잰다 | 데몬 크기에 따름 | `config/aws-platform.contract.json` (`dagster.automation`) |
 | S98 | Dagster 데몬이 센서·일정·백필을 하나씩 평가한다(기본값) | `use_threads`·`num_workers` 로 나란히 | 평가가 간격 안에 못 끝날 때. DB 에 질의가 몰려 부하를 먼저 본다 | 0 | `orchestration/deploy/dagster.yaml` |
-| S12 | AI 노드는 물리 호스트 한 대(GPU 하나) | 여러 노드나 관리형 추론 | 모델이 그 호스트의 메모리·디스크에 안 맞을 때, 호스트 장애 | 미정 | `platforms/intelligence-platform/config/ai-node.contract.json` |
+| S12 | AI 노드는 물리 호스트 한 대(GPU 하나) | 여러 노드나 관리형 추론 | 모델이 그 호스트의 메모리·디스크에 안 맞을 때, 호스트 장애 | 미정 | `infra/ai-node/ai-node.contract.json` |
 
 ### 데이터베이스
 

@@ -9,7 +9,7 @@
 crates/ · apps/foundation-* · apps/edge/ · orchestration/ · datasets/ · infra/
                             플랫폼(Foundation): 공공데이터 수집, 레이크하우스, 카탈로그·데이터·매물·회원 API, 지도·by-PNU 서빙
 apps/identity/              직원·서비스 신원의 인증과 정책 결정 (/identity/v1)
-apps/document-text/ · platforms/intelligence-platform/   문서에서 글자·사실을 뽑는 작업과 AI 노드 설정
+apps/document-text/ · infra/ai-node/   문서에서 글자·사실을 뽑는 작업과 AI 노드 설정
 apps/gongzzang/             B2C 제품: 웹 (web)
 apps/dawneer/               직원 콘솔: 파이프라인·데이터·승인·감사 화면
 scripts/ · tools/ · .github/   검증·가드·생성기·CI·버전 핀

@@ -60,7 +60,7 @@
 |---|---|
 | `crates` · `apps/foundation-*` · `apps/edge` · `orchestration` · `datasets` · `infra` · `migrations` | 플랫폼(foundation): 필지·건물·산단 카탈로그, 필지 도형·마커·공공 공간 레이어, 매물(가격·상태·노출·필터)과 회원의 정본과 API, 공공데이터 수집, 레이크하우스 |
 | `apps/identity` | 직원·서비스 인증과 인가 |
-| `apps/document-text` · `platforms/intelligence-platform` | 문서에서 글자·사실을 뽑는 작업과 AI 노드 설정 |
+| `apps/document-text` · `infra/ai-node` | 문서에서 글자·사실을 뽑는 작업과 AI 노드 설정 |
 | `apps/gongzzang` | B2C 제품의 웹. 매물·회원·카탈로그는 플랫폼의 공개 계약으로만 읽고 쓴다 |
 | `apps/dawneer` | 직원 콘솔 |
 | `scripts/` · `tools/` · `.github/` | 검증·가드·CI·버전 핀 |

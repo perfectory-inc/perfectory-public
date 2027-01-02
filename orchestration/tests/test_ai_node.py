@@ -1,5 +1,5 @@
 """The AI node's pieces agree: the fixed layer's ci.ai_node, the platform stack's ai_node, the node's own
-contract (platforms/intelligence-platform/config/ai-node.contract.json), its playbook and the host's one-off step
+contract (infra/ai-node/ai-node.contract.json), its playbook and the host's one-off step
 that registers it."""
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ import jinja2
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 PLATFORM = ROOT
-INTELLIGENCE = ROOT / "platforms" / "intelligence-platform"
+AI_NODE = ROOT / "infra" / "ai-node"
 
 
 def load(path: pathlib.Path) -> dict:
@@ -27,7 +27,7 @@ def load(path: pathlib.Path) -> dict:
 
 
 AWS = load(PLATFORM / "config" / "aws-platform.contract.json")
-NODE = load(INTELLIGENCE / "config" / "ai-node.contract.json")
+NODE = load(AI_NODE / "ai-node.contract.json")
 FIXED = AWS["ci"]["ai_node"]
 STACK = AWS["ai_node"]
 
@@ -37,8 +37,8 @@ class TheContractsAgree(unittest.TestCase):
         playbook = ROOT / FIXED["playbook"]
         self.assertTrue(playbook.is_file(), playbook)
         self.assertTrue(any(FIXED["playbook"].startswith(path) for path in FIXED["sparse"]))
-        self.assertIn("platforms/intelligence-platform/config/", FIXED["sparse"])
-        self.assertIn("../../config/ai-node.contract.json", playbook.read_text(encoding="utf-8"))
+        self.assertIn("playbook_dir ~ '/ai-node.contract.json'", playbook.read_text(encoding="utf-8"))
+        self.assertTrue((playbook.parent / "ai-node.contract.json").is_file())
         self.assertTrue((playbook.parent / "templates" / "amazon-cloudwatch-agent.json.j2").is_file())
 
     def test_the_agent_sends_to_the_stack_s_log_groups_under_the_node_s_name(self) -> None:
@@ -50,7 +50,7 @@ class TheContractsAgree(unittest.TestCase):
         self.assertIn("/", monitoring["disks"])
         # Every file system the agent measures has its full-disk alarm, and no alarm watches one it does not.
         self.assertEqual(sorted(STACK["alarms"]["disk_percent"]), sorted(monitoring["disks"]))
-        playbook = (INTELLIGENCE / "infra" / "ai-node" / "site.yml").read_text(encoding="utf-8")
+        playbook = (AI_NODE / "site.yml").read_text(encoding="utf-8")
         self.assertIn('AWS_REGION: "{{ contract.monitoring.region }}"', playbook)
         self.assertIn('changed_when: (cloudwatch_agent.stdout | from_json).status != "running"', playbook)
 
@@ -60,7 +60,7 @@ class TheContractsAgree(unittest.TestCase):
     def test_the_retired_host_s_units_go_but_the_model_runtime_stays(self) -> None:
         retired = NODE["retired_host_units"]
         self.assertFalse(fnmatch.fnmatch("intelligence-model-runtime-ollama.service", retired["pattern"]))
-        playbook = (INTELLIGENCE / "infra" / "ai-node" / "site.yml").read_text(encoding="utf-8")
+        playbook = (AI_NODE / "site.yml").read_text(encoding="utf-8")
         self.assertIn("contract.retired_host_units.pattern", playbook)
 
     def test_the_retired_host_s_paths_are_exact_and_never_the_owner_s_other_project(self) -> None:
@@ -70,12 +70,12 @@ class TheContractsAgree(unittest.TestCase):
             self.assertTrue(path.startswith("/") and not set("*?[") & set(path), path)
             self.assertFalse(any(fnmatch.fnmatch(path, entry["path"]) or path.startswith(entry["path"].rstrip("*"))
                                  for entry in NODE["foreign_data"]), path)
-        playbook = (INTELLIGENCE / "infra" / "ai-node" / "site.yml").read_text(encoding="utf-8")
+        playbook = (AI_NODE / "site.yml").read_text(encoding="utf-8")
         self.assertIn('loop: "{{ contract.retired_host_paths.paths }}"', playbook)
 
     def test_every_log_has_the_contract_s_bound(self) -> None:
         limits = NODE["log_limits"]
-        playbook = (INTELLIGENCE / "infra" / "ai-node" / "site.yml").read_text(encoding="utf-8")
+        playbook = (AI_NODE / "site.yml").read_text(encoding="utf-8")
         # Docker's data stays on the HDD and every container's log is bounded.
         self.assertTrue(limits["docker"]["data-root"].startswith("/data/"))
         self.assertEqual(limits["docker"]["log-driver"], "json-file")
@@ -128,7 +128,7 @@ class TheRegistrationStep(unittest.TestCase):
 
 
 class ThePatching(unittest.TestCase):
-    TEMPLATE = INTELLIGENCE / "infra" / "ai-node" / "templates" / "52perfectory-patching.j2"
+    TEMPLATE = AI_NODE / "templates" / "52perfectory-patching.j2"
 
     def rendered(self) -> str:
         return jinja2.Template(self.TEMPLATE.read_text(encoding="utf-8"), trim_blocks=True).render(contract=NODE)
@@ -184,7 +184,7 @@ class ThePatching(unittest.TestCase):
             self.assertNotRegex(value, r'["\\;]', value)
 
 
-FILES = INTELLIGENCE / "infra" / "ai-node" / "files"
+FILES = AI_NODE / "files"
 UNIT = NODE["gpu_unit"]
 
 

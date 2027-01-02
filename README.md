@@ -27,8 +27,7 @@ perfectory/
 ├── datasets/ · jobs/ · contracts/ · config/   사람이 고치는 계약: 자료·작업·표 모양·설정
 ├── generated/       위에서 만들어 낸 것
 ├── migrations/      플랫폼 DB
-├── infra/           AWS·Cloudflare
-├── platforms/intelligence-platform/   AI 노드 설정
+├── infra/           AWS·Cloudflare·AI 노드
 ├── e2e/             출시할 이미지로 처음부터 끝까지 도는 시험
 ├── docs/            기술 스택 기준표·공공데이터 카탈로그
 ├── scripts/ · tools/ · .github/   검증·생성기·버전 핀·CI
@@ -45,7 +44,7 @@ perfectory/
 - [Gongzzang](./apps/gongzzang/README.md)
 - [플랫폼의 Rust 라이브러리](./crates/README.md)
 - [Identity](./apps/identity/README.md)
-- [AI 노드](./platforms/intelligence-platform/README.md)
+- [AI 노드](./infra/ai-node/README.md)
 - [Dawneer](./apps/dawneer/README.md)
 
 ## 로컬 개발

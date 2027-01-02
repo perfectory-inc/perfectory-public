@@ -1,13 +1,13 @@
 # The AI node's playbook: Systems Manager runs it as root on ai-server, at a commit of main, through
 # the fixed layer's document perfectory-ai-node-converge (infra/aws-ci-root ai-node.tf); infra/aws ai-node.tf's
 # association gives it the release's commit at every release and once a day. Everything it installs is pinned in
-# platforms/intelligence-platform/config/ai-node.contract.json. It never touches the contract's foreign_data.
+# infra/ai-node/ai-node.contract.json. It never touches the contract's foreign_data.
 - name: The AI node
   hosts: localhost
   connection: local
   gather_facts: true
   vars:
-    contract: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../../config/ai-node.contract.json') | from_json }}"
+    contract: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/ai-node.contract.json') | from_json }}"
     cache: /var/cache/perfectory-ai-node
     cloudwatch: /opt/aws/amazon-cloudwatch-agent
     unit: "{{ contract.gpu_unit }}"

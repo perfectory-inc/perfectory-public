@@ -20,7 +20,7 @@ set -Eeuo pipefail
 registration="${REGISTER_AI_NODE_REGISTRATION:-/var/lib/amazon/ssm/registration}"
 work="${REGISTER_AI_NODE_WORK:-/var/cache/perfectory-ai-node}"
 region=ap-northeast-2
-# platforms/intelligence-platform/config/ai-node.contract.json agents.amazon-ssm-agent (a test holds them equal): the
+# infra/ai-node/ai-node.contract.json agents.amazon-ssm-agent (a test holds them equal): the
 # deploy carries only this platform, and the agent must be there before the node's playbook can run at all.
 agent_version=3.3.5828.0
 agent_url=https://s3.ap-northeast-2.amazonaws.com/amazon-ssm-ap-northeast-2/3.3.5828.0/debian_amd64/amazon-ssm-agent.deb
