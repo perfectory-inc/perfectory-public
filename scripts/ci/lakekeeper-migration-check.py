@@ -28,7 +28,7 @@ state, whose ids are served (config/lakekeeper-prod.contract.json migrated_state
 scheduled run) it says so and passes.
 
 A removed column is refused while anything still reads it: its name, a whole word, in a tracked code file (Rust, Python,
-SQL, TypeScript, JavaScript), dataset folder or definition. A name another table still declares says nothing of whose
+SQL, TypeScript, JavaScript; not a migration or a test), dataset folder or definition. A name another table still declares says nothing of whose
 column it is (`kind`), so for it only the places that name the table with the column count (together()). Code that names
 the table elsewhere is not seen: mostly the table's own writer, which the contract holds to its columns.
 """
@@ -67,9 +67,13 @@ DATA_CONTRACTS = f"{AREA}/generated/data-contracts"
 # Where the table contracts are declared, and with one the constant that code may name the table by.
 TABLE_CONTRACTS = f"{AREA}/crates/lakehouse/lakehouse-domain/src"
 # Where a reader of a column lives: code and the definitions consumers declare their reads in. A generated contract
-# artifact, a data contract and a document name a column without reading it.
+# artifact, a data contract and a document name a column without reading it. Nor is a database migration one (it names
+# the serving database's own columns, and an applied one never changes), nor a test (its own run fails when it asks for
+# a column that is gone).
 READER_FILES = ["*.rs", "*.py", "*.sql", "*.ts", "*.tsx", "*.js", f"{JOB_DEFINITIONS}/*.definition.json",
-                f"{DATASETS}/*/dataset.definition.json", f"{DATASETS}/*/dataset.yaml"]
+                f"{DATASETS}/*/dataset.definition.json", f"{DATASETS}/*/dataset.yaml",
+                *(f":(exclude,glob)**/{place}" for place in ("migrations/**", "tests/**", "tests.rs", "test_*.py",
+                                                             "*.test.ts", "*.test.tsx", "*.spec.ts"))]
 # A quoted text of a code file: a column's name, or SQL.
 QUOTED = r'\bb?r(?P<hashes>#*)".*?"(?P=hashes)|"{3}.*?"{3}|"(?:\\.|[^"\\])*"'
 
@@ -146,7 +150,8 @@ def publishers(declaration: dict, platform: dict, contracts: set[str]) -> set[st
 
 def together(path: str, text: str, names: set[str], column: str) -> bool:
     """Whether the file `path` says a table (one of `names`) and `column` together: in one read of a dataset.yaml, in a
-    SQL file, in a definition (the column a whole value) or in one top-level item of code that quotes the column."""
+    SQL file, in a definition (the column a whole value) or in one top-level item of code that quotes the column, not as
+    the key of an object it writes."""
     table = re.compile(rf"\b(?:{'|'.join(map(re.escape, names))})\b")
     if not table.search(text):
         return False
@@ -165,7 +170,12 @@ def together(path: str, text: str, names: set[str], column: str) -> bool:
     comment = "#" if path.endswith(".py") else "//"
     said = re.sub(rf'''(?P<quoted>{QUOTED})|'\\?"'|{comment}[^\n]*''',
                   lambda found: (found["quoted"] or "").replace("\n", " "), text, flags=re.DOTALL)
-    return any(table.search(item) and any(word.search(quoted[0]) for quoted in re.finditer(QUOTED, item))
+
+    def key(item: str, quoted: re.Match) -> bool:
+        return item[:quoted.start()].rstrip().endswith(("{", ",")) and item[quoted.end():].lstrip().startswith(":")
+
+    return any(table.search(item) and any(word.search(quoted[0]) and not key(item, quoted)
+                                          for quoted in re.finditer(QUOTED, item))
                for item in re.split(r"\n(?=[^\s)\]}])", said))
 
 

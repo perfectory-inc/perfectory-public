@@ -8,6 +8,7 @@ import contextlib
 import importlib.util
 import io
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -102,6 +103,21 @@ class TheReconcilersStep(unittest.TestCase):
         self.assertIn("scripts/ci/lakekeeper-migration-check.py", check.readers(ROOT, "READER_FILES"))
         self.assertEqual(check.readers(ROOT, "synthetic_" + "column_nothing_names"), [])
 
+    def test_a_migration_and_a_test_read_no_column(self):
+        named = "synthetic_mark"
+        reads = ["services/a/src/load.rs", "web/src/list.ts", "jobs/test.py"]
+        others = ["platforms/a/migrations/1_mark.sql", "crates/a/tests/rows.rs", "crates/a/tests/it/rows.rs",
+                  "services/a/src/load/tests.rs", "scripts/test_load.py", "web/src/list.test.ts", "web/src/list.test.tsx",
+                  "web/e2e/list.spec.ts"]
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for path in (*reads, *others):
+                (root / path).parent.mkdir(parents=True, exist_ok=True)
+                (root / path).write_text(named, encoding="utf-8")
+            for command in (["init", "-q"], ["-c", "core.autocrlf=false", "add", "."]):
+                subprocess.run(["git", *command], cwd=root, check=True, capture_output=True)
+            self.assertEqual(sorted(check.readers(root, named)), sorted(reads))
+
     def test_a_name_another_table_has_is_asked_with_the_table(self):
         asked = []
 
@@ -122,6 +138,8 @@ class TheReconcilersStep(unittest.TestCase):
             "lane.json": '{"gold_table": "silver.synthetic_prices", "columns": ["mark"]}',
             "row.rs": 'fn of(row: &Row) -> Text {\n    text(row, "mark").context("a silver.synthetic_prices row")\n}\n',
             "stage.rs": 'const READ: Read = Read {\n    table: &SYNTHETIC,\n    sql: r#"\nSELECT mark, "a"\n"#,\n};\n',
+            "branch.py": 'def of(name):\n    if name == "mark":\n        return "silver.synthetic_prices"\n',
+            "value.rs": 'fn of(row: &Row) -> Json {\n    json!({"of": "silver.synthetic_prices", "as": row["mark"]})\n}\n',
             "ask.py": 'def ask():\n    return """\nSELECT mark\nFROM silver.synthetic_prices__current"""\n',
         }
         apart = {
@@ -132,6 +150,8 @@ class TheReconcilersStep(unittest.TestCase):
             "lane.json": '{"mark": 1, "gold_table": "silver.synthetic_prices", "purpose": "a mark of it"}',
             "comment.rs": 'fn of(row: &Row) -> Text {\n    // its "mark"\n    row.mark(\'"\', "silver.synthetic_prices")\n}\n',
             "text.rs": 'fn row() -> Row {\n    Row::of("silver.synthetic_prices", "{\\"mark\\":1}", "a-mark")\n}\n',
+            "key.rs": 'fn report() -> Json {\n    json!({\n        "of": "silver.synthetic_prices",\n'
+                      '        "mark": if new { "loaded" } else { "held" },\n    })\n}\n',
             "items.rs": 'const TABLE: &Table = &SYNTHETIC;\n\nfn of(row: &Row) -> Text {\n    text(row, "mark")\n}\n',
             "note.py": 'TABLE = "silver.synthetic_prices"  # its "mark"\nMARK = "mark"\n',
         }
