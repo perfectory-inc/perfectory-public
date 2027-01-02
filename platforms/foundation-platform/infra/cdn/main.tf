@@ -646,17 +646,6 @@ module "front_errors" {
   }
 }
 
-# Taken as they are, not made anew: one deploy later these go.
-moved {
-  from = aws_cloudwatch_metric_alarm.front_errors["api"]
-  to   = module.front_errors["api"].aws_cloudwatch_metric_alarm.this
-}
-
-moved {
-  from = aws_cloudwatch_metric_alarm.front_errors["gongzzang"]
-  to   = module.front_errors["gongzzang"].aws_cloudwatch_metric_alarm.this
-}
-
 # Traffic that would cost too much if it went on (contract cost_alarm), told as the errors above are.
 module "front_cost" {
   source   = "../alarm"
@@ -677,17 +666,6 @@ module "front_cost" {
     periods = 1
     missing = "notBreaching"
   }
-}
-
-# Taken as they are, not made anew: one deploy later these go.
-moved {
-  from = aws_cloudwatch_metric_alarm.front_cost["api"]
-  to   = module.front_cost["api"].aws_cloudwatch_metric_alarm.this
-}
-
-moved {
-  from = aws_cloudwatch_metric_alarm.front_cost["gongzzang"]
-  to   = module.front_cost["gongzzang"].aws_cloudwatch_metric_alarm.this
 }
 
 resource "aws_budgets_budget" "free_tier" {

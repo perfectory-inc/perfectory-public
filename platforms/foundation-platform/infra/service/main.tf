@@ -329,12 +329,6 @@ module "failing" {
   }
 }
 
-# Taken as they are, not made anew: one deploy later these go.
-moved {
-  from = aws_cloudwatch_metric_alarm.failing[0]
-  to   = module.failing[0].aws_cloudwatch_metric_alarm.this
-}
-
 # A percentile of a few requests is the slowest of them (a paper being read takes seconds), so CloudWatch leaves the state
 # as it is until there are enough to say it, 200 for a 95th; until then the edge probe's walks tell of a slow service.
 module "slow" {
@@ -355,12 +349,6 @@ module "slow" {
     missing     = "notBreaching"
     few_samples = "ignore"
   }
-}
-
-# Taken as they are, not made anew: one deploy later these go.
-moved {
-  from = aws_cloudwatch_metric_alarm.slow[0]
-  to   = module.slow[0].aws_cloudwatch_metric_alarm.this
 }
 
 # The count is reported only while a server is registered, so none is no number: that breaches too. A deployment starts the
@@ -395,12 +383,6 @@ resource "aws_cloudwatch_log_metric_filter" "sent_failed" {
     name      = "failed"
     value     = "1"
   }
-}
-
-# Taken as they are, not made anew: one deploy later these go.
-moved {
-  from = aws_cloudwatch_metric_alarm.down[0]
-  to   = module.down[0].aws_cloudwatch_metric_alarm.this
 }
 
 resource "aws_ecs_task_definition" "this" {

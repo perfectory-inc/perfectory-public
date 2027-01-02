@@ -464,7 +464,7 @@ pub async fn tell_listing_news(pool: &PgPool) -> sqlx::Result<u64> {
 }
 
 /// Tells the news of listings every [`LISTING_NEWS_EVERY`] while the service runs; a look that fails is tried again at
-/// the next, and news that has waited [`LISTING_NEWS_LATE`] is said in an ERROR line, which the alarm counts.
+/// the next, and news that has waited [`LISTING_NEWS_LATE`] is said in an ERROR line, which the morning message counts.
 pub async fn follow_listing_news(pool: PgPool) {
     let mut every = tokio::time::interval(LISTING_NEWS_EVERY);
     every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);

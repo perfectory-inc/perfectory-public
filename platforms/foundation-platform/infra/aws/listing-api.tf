@@ -83,12 +83,6 @@ module "listing_photo_purge_dead" {
   }
 }
 
-# Taken as they are, not made anew: one deploy later these go.
-moved {
-  from = aws_cloudwatch_metric_alarm.listing_photo_purge_dead
-  to   = module.listing_photo_purge_dead.aws_cloudwatch_metric_alarm.this
-}
-
 # The task's own role: the API asks the R2 credential vendor for its photo keys through its own alias, and sends and
 # takes the keys of photos to purge.
 resource "aws_lambda_alias" "listing_photos" {

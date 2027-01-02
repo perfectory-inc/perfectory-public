@@ -607,12 +607,7 @@
         "log_error_verbosity": "terse",
         "log_min_error_statement": "panic"
       },
-      "alarm": {
-        "count": 10,
-        "period_seconds": 300,
-        "periods": 3
-      },
-      "reason": "Both RDS instances (this one and the catalog's own) write each statement of 1 s or longer to their log, and RDS sends that log to CloudWatch (log_group; the catalog's is named the same way), where the platform's retention applies. Both parameter groups take `parameters` from here; each is dynamic, so none restarts a database. No member's value reaches the log: every service that holds one (Zitadel, the member, listing, staff, identity and Gongzzang services, sqlx, pgx and node-postgres) binds its values, so its statement is written with $1 in their place (log_parameter_max_length 0). Dagster's client (psycopg2) writes values into the statement, so a slow one of its own can carry a run's tags or event text: what its own log already carries to the same reader for the same days (ids, a staff subject), never a member's data, which that login cannot read. An error without its DETAIL, which quotes the row (terse), and without its statement (log_min_error_statement panic) is written, and the logins' passwords are set as bound values (infra/aws-base/role-password.sql). A statement the server ends at its time limit is an error line, not a slow one: the count is in the log, the statement in Performance Insights. The alarm fires at count or more slow statements in each of periods in a row: a first number, judged again after the January run's lines. A month: one metric 0.30 and one alarm 0.10 USD an instance; the lines are few (0.76 USD a GB)."
+      "reason": "Both RDS instances (this one and the catalog's own) write each statement of 1 s or longer to their log, and RDS sends that log to CloudWatch (log_group; the catalog's is named the same way), where the platform's retention applies. Both parameter groups take `parameters` from here; each is dynamic, so none restarts a database. No member's value reaches the log: every service that holds one (Zitadel, the member, listing, staff, identity and Gongzzang services, sqlx, pgx and node-postgres) binds its values, so its statement is written with $1 in their place (log_parameter_max_length 0). Dagster's client (psycopg2) writes values into the statement, so a slow one of its own can carry a run's tags or event text: what its own log already carries to the same reader for the same days (ids, a staff subject), never a member's data, which that login cannot read. An error without its DETAIL, which quotes the row (terse), and without its statement (log_min_error_statement panic) is written, and the logins' passwords are set as bound values (infra/aws-base/role-password.sql). A statement the server ends at its time limit is an error line, not a slow one: the count is in the log, the statement in Performance Insights. No alarm counts them: what they slow is told where a visitor waits (config/promises.contract.json answers), and a database that stays busy by its load (alarms.database.load)."
     },
     "one_off_wait_minutes": 60,
     "one_off_wait_reason": "How long an apply waits for one one-off task (the bootstrap, or the migrate task) to stop before it fails (infra/aws-base/pre-deploy.sh). It bounds the applier's wait only: a task past it keeps running, and the next apply waits for the migrator's lock (sqlx). Not measured on RDS; the data host runs the same migrations inside its deploy.",
@@ -719,50 +714,6 @@
           "why": "디스크가 1GB 도 안 남았고 저절로 안 늘었음. 다 차면 쓰는 일이 모두 멈춤",
           "then": "계약의 max_allocated_storage_gb 를 올림"
         },
-        "cpu": {
-          "metric": "CPUUtilization",
-          "statistic": "Average",
-          "period_seconds": 60,
-          "periods": 5,
-          "operator": "GreaterThanThreshold",
-          "threshold": 90,
-          "missing": "missing",
-          "why": "CPU averaged above 90% for 5 minutes running",
-          "then": "raise the class one step"
-        },
-        "cpu-credits-charged": {
-          "metric": "CPUSurplusCreditsCharged",
-          "statistic": "Sum",
-          "period_seconds": 86400,
-          "periods": 3,
-          "operator": "GreaterThanThreshold",
-          "threshold": 0,
-          "missing": "notBreaching",
-          "why": "paid for surplus CPU credits three days running: its class's baseline is short",
-          "then": "a class with a higher baseline"
-        },
-        "read-latency": {
-          "metric": "ReadLatency",
-          "statistic": "p90",
-          "period_seconds": 60,
-          "periods": 5,
-          "operator": "GreaterThanThreshold",
-          "threshold": 0.02,
-          "missing": "missing",
-          "why": "read latency's p90 was above 20 ms for 5 minutes running",
-          "then": "check the storage's IOPS, then the class"
-        },
-        "write-latency": {
-          "metric": "WriteLatency",
-          "statistic": "p90",
-          "period_seconds": 60,
-          "periods": 5,
-          "operator": "GreaterThanThreshold",
-          "threshold": 0.02,
-          "missing": "missing",
-          "why": "write latency's p90 was above 20 ms for 5 minutes running",
-          "then": "check the storage's IOPS, then the class"
-        },
         "transaction-ids": {
           "metric": "MaximumUsedTransactionIDs",
           "statistic": "Average",
@@ -785,51 +736,15 @@
           "why": "한꺼번에 일하는 수가 15분째 CPU 수(2)보다 많음",
           "then": "무엇을 기다리는지 보고 그 물음을 고치고, 안 되면 한 단계 큰 크기로 올림",
           "told": "morning"
-        },
-        "disk-io-credits": {
-          "metric": "EBSIOBalance%",
-          "statistic": "Average",
-          "period_seconds": 60,
-          "periods": 3,
-          "operator": "LessThanThreshold",
-          "threshold": 10,
-          "missing": "missing",
-          "why": "has less than 10% of its instance's disk I/O burst left",
-          "then": "find what reads or writes so much, then a class with a higher I/O baseline"
-        },
-        "disk-throughput-credits": {
-          "metric": "EBSByteBalance%",
-          "statistic": "Average",
-          "period_seconds": 60,
-          "periods": 3,
-          "operator": "LessThanThreshold",
-          "threshold": 10,
-          "missing": "missing",
-          "why": "has less than 10% of its instance's disk throughput burst left",
-          "then": "find what reads or writes so much, then a class with a higher I/O baseline"
         }
       },
-      "load_reason": "RDS grows its disk by itself (max_allocated_storage) and nothing else: CPU, memory and connections are raised by hand (a class change, thread 2 memo 2026-12-19 section 2). Each signal of `load` alarms on both databases, the platform's (infra/aws dagster.tf) and the catalog's (infra/aws-lakekeeper alarms.tf), from this one list: AWS/RDS metric, statistic over period_seconds for periods running, against threshold (latency in seconds, storage in bytes; a statistic pN is a percentile), `why` and `then` are the alarm's words (infra/alarm), and one that only the weekday morning message tells says `told` morning. Where CloudWatch's recommended alarms for RDS give a value it is used: cpu 90% over five one-minute periods, read and write latency p90 over five one-minute periods (AWS gives no latency threshold: 20 ms is ours, gp3's single-digit milliseconds several times over). storage-low sits below the 10% at which RDS grows the disk, so it fires only when the disk could not grow (at its ceiling, or in the six hours between two growths). A t4g instance runs unlimited by default, so a short baseline shows as surplus credits charged rather than as throttling (12-16: 0.16 credits a day), which AWS's list has no alarm for. transaction-ids, load and the two disk credits are AWS's recommended alarms with its thresholds and windows (load against the class's vCPUs: every db.t4g has 2). CloudWatch's own metrics, 0.10 USD an alarm a month: 9 signals on each of 2 databases, 1.80 USD a month."
-    },
-    "not_running": {
-      "window_minutes": 10,
-      "reason": "A Dagster service's not-running alarm fires only after window_minutes one-minute periods in a row in which ECS published no CPU sample of the service (one a minute while a task runs, none while no task runs, which counts as breaching): M of N is window_minutes of window_minutes. The window is longer than the longest stop a deploy makes: on 2026-11-27 (the apply of #1770) the old daemon service took 86 s to stop and its new task ran 56 s later, 2 min 22 s without a task, and a daemon deploy always stops its old task before it starts the new one (dagster.services_reason). So a gap of up to nine minutes is no alarm and ten minutes is. A brand-new service has no sample before its first task and goes to ALARM once, until that task runs."
-    },
-    "sensor_ticks_failing": {
-      "namespace": "perfectory-platform/dagster",
-      "metric": "SensorTickFailures",
-      "window_minutes": 15,
-      "reason": "A sensor whose ticks keep failing sends nothing: from 2026-12-10 19:50Z the lane incident sensor (alarm_on_lane_incidents) ran past the daemon's 60 s for its tick every minute, so for 11 hours no lane incident was sent and nothing said so (W136, coordinator 2026-12-11). The daemon logs a line for each failed tick (infra/aws dagster.tf aws_cloudwatch_log_metric_filter.sensor_tick_failed counts them as metric in namespace), and the alarm fires when some failed in each 5 minutes of window_minutes: a code server's restart in a deploy (about 50 s to load, health-checked after 120 s) fails the ticks of one or two such periods, not three. About 0.40 USD a month (one custom metric 0.30, one alarm 0.10; the filter itself is free)."
+      "load_reason": "RDS grows its disk by itself (max_allocated_storage) and nothing else: CPU, memory and connections are raised by hand (a class change, thread 2 memo 2026-12-19 section 2). Each signal of `load` alarms on both databases, the platform's (infra/aws dagster.tf) and the catalog's (infra/aws-lakekeeper alarms.tf), from this one list: AWS/RDS metric, statistic over period_seconds for periods running, against threshold (latency in seconds, storage in bytes; a statistic pN is a percentile), `why` and `then` are the alarm's words (infra/alarm), and one that only the weekday morning message tells says `told` morning. CPU, latency and disk bursts are causes, read after one of these or a slow answer tells, and no alarm watches them. storage-low sits below the 10% at which RDS grows the disk, so it fires only when the disk could not grow (at its ceiling, or in the six hours between two growths). transaction-ids and load are AWS's recommended alarms with its thresholds and windows (load against the class's vCPUs: every db.t4g has 2)."
     },
     "judging": {
       "says": "judged by",
       "sensors": ["alarm_on_lane_incidents", "alarm_on_check_failure"],
       "window_minutes": 15,
       "reason": "Whether anybody watches the data. Each of sensors writes says and its name at the end of every judgement, once a minute (orchestration/foundation_dagster/alerts.py tell_judged), and infra/aws alarms.tf alarms when one of them wrote none in each 5 minutes of window_minutes. A line that stops is every way the eye can close at once: the sensor fails, its code server or the daemon is down, or the log cannot go out. The window is longer than what a deploy takes from a code server (about 50 s to load, health-checked after 120 s) or the daemon (2 min 22 s without a task on 2026-11-27)."
-    },
-    "logged_errors": {
-      "period_seconds": 300,
-      "reason": "What a service gives up on, it says in one ERROR line and goes on: its probe, its size and its database look healthy, and nobody reads the line (coordinator 2026-12-23: a relay set events aside after their last retry and said so in the log alone). infra/aws dagster.tf counts the ERROR lines of every service that answers people, whatever they say, so a fault nobody thought of is told too, and one in period_seconds alarms: over the 24 hours to 2026-12-23 07:35Z the six services wrote 3 such lines beside that fault's 222. Gongzzang's web server names no level, so an \"Error:\" counts there too (none in those 24 hours). Dagster's group holds the lanes' errors, which the lane incidents already tell, so it is not counted. One alarm a service, so the channel names it. Its OK means no new line, not that what failed was done after all. About 0.60 USD a month: six alarms at 0.10; a metric is billed only for the hours in which a line was counted."
     },
     "screen_faults": {
       "event": "screen_fault",
@@ -841,7 +756,7 @@
     "route_reason": "Every alarm reaches Slack one way: CloudWatch's alarm state change event (its delivery to EventBridge is guaranteed, CloudWatch user guide, Alarm events and EventBridge), one EventBridge rule, one Chatbot custom notification with the alarm's name and its own words: what nobody can do, where to look and what to do (infra/alarm, which makes every alarm and refuses one without them). An alarm that can wait says so in the same words and is told by the weekday morning message alone (orchestration/foundation_dagster/morning.py), so no list names it. No alarm has actions of its own. Its ALARM in CloudWatch's own format reached the topic (2026-12-22 03:38Z and 04:38Z, about 3,500 bytes each, no failed delivery) and never the channel, while every custom notification did: a tile outage was told to nobody. Its OK action would fire on every move into OK, also out of INSUFFICIENT_DATA, which every new or changed alarm starts in (2026-11-27: six near-limit alarms each sent an OK on creation), so only ALARM to OK is told. Chatbot does not render alarm events that come from EventBridge rules as they are (Amazon Q Developer in chat applications admin guide, related services), so the rule writes the notification.",
     "scaled_out": {
       "hours": 24,
-      "reason": "A service that grows on memory may be leaking, and more tasks would hide it from near_limit (coordinator 2026-12-27). So each such service (scaling memory_target_percent) alarms when it ran more than its min_tasks in every one of hours running. ECS publishes one CPU sample a minute for each running task, so an hour's samples count the tasks (as not_running does), and half a task more than the minimum is the line: a deploy's few minutes of two tasks stay under it. 0.10 USD a month a service."
+      "reason": "A service that grows on memory may be leaking, and more tasks would hide it from near_limit (coordinator 2026-12-27). So each such service (scaling memory_target_percent) alarms when it ran more than its min_tasks in every one of hours running. ECS publishes one CPU sample a minute for each running task, so an hour's samples count the tasks (one a minute while a task runs, none while none does), and half a task more than the minimum is the line: a deploy's few minutes of two tasks stay under it. 0.10 USD a month a service."
     },
     "near_limit": {
       "memory_percent": 90,

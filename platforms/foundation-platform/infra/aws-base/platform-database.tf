@@ -186,8 +186,8 @@ resource "aws_secretsmanager_secret_version" "dagster_database" {
   secret_string_wo_version = local.database.password_versions.dagster_database
 }
 
-# What only a person raises (contract alarms.database.load, the catalog's database alarms on the same list): the disk
-# at its ceiling, CPU, surplus credits and latency. A full disk stops Dagster and every collector at once.
+# What only a person raises (contract alarms.database.load, the catalog's database alarms on the same list). A full disk
+# stops Dagster and every collector at once.
 module "database_load" {
   source   = "../alarm"
   for_each = local.contract.alarms.database.load
@@ -206,90 +206,6 @@ module "database_load" {
     periods = each.value.periods
     missing = each.value.missing
   }
-}
-
-# Taken as they are, not made anew: one deploy later these go.
-moved {
-  from = aws_cloudwatch_metric_alarm.database_load["storage-low"]
-  to   = module.database_load["storage-low"].aws_cloudwatch_metric_alarm.this
-}
-
-moved {
-  from = aws_cloudwatch_metric_alarm.database_load["cpu"]
-  to   = module.database_load["cpu"].aws_cloudwatch_metric_alarm.this
-}
-
-moved {
-  from = aws_cloudwatch_metric_alarm.database_load["cpu-credits-charged"]
-  to   = module.database_load["cpu-credits-charged"].aws_cloudwatch_metric_alarm.this
-}
-
-moved {
-  from = aws_cloudwatch_metric_alarm.database_load["read-latency"]
-  to   = module.database_load["read-latency"].aws_cloudwatch_metric_alarm.this
-}
-
-moved {
-  from = aws_cloudwatch_metric_alarm.database_load["write-latency"]
-  to   = module.database_load["write-latency"].aws_cloudwatch_metric_alarm.this
-}
-
-moved {
-  from = aws_cloudwatch_metric_alarm.database_load["transaction-ids"]
-  to   = module.database_load["transaction-ids"].aws_cloudwatch_metric_alarm.this
-}
-
-moved {
-  from = aws_cloudwatch_metric_alarm.database_load["load"]
-  to   = module.database_load["load"].aws_cloudwatch_metric_alarm.this
-}
-
-moved {
-  from = aws_cloudwatch_metric_alarm.database_load["disk-io-credits"]
-  to   = module.database_load["disk-io-credits"].aws_cloudwatch_metric_alarm.this
-}
-
-moved {
-  from = aws_cloudwatch_metric_alarm.database_load["disk-throughput-credits"]
-  to   = module.database_load["disk-throughput-credits"].aws_cloudwatch_metric_alarm.this
-}
-
-# Statements past the contract's log_min_duration_statement, counted from the database's log (contract
-# database.slow_statements). The log names each one, without its values.
-resource "aws_cloudwatch_log_metric_filter" "slow_statements" {
-  name           = "${local.project}-database-slow-statements"
-  log_group_name = aws_cloudwatch_log_group.database.name
-  pattern        = "\"LOG:  duration:\""
-  metric_transformation {
-    namespace = "${local.project}/database"
-    name      = "SlowStatements"
-    value     = "1"
-    unit      = "Count"
-  }
-}
-
-module "slow_statements" {
-  source = "../alarm"
-  name   = "${local.project}-database-slow-statements"
-  broken = "운영 DB 에 느린 물음이 ${local.database.slow_statements.alarm.period_seconds / 60}분마다 ${local.database.slow_statements.alarm.count}개 넘게, ${local.database.slow_statements.alarm.periods}번 잇달아"
-  look   = "${aws_cloudwatch_log_group.database.name} 의 duration 줄"
-  act    = "그 물음을 고침"
-  told   = "slack"
-  watch = {
-    of = {
-      namespace = "${local.project}/database", metric = aws_cloudwatch_log_metric_filter.slow_statements.metric_transformation[0].name
-      statistic = "Sum", period = local.database.slow_statements.alarm.period_seconds
-    }
-    at_least = local.database.slow_statements.alarm.count
-    periods  = local.database.slow_statements.alarm.periods
-    missing  = "notBreaching"
-  }
-}
-
-# Taken as they are, not made anew: one deploy later these go.
-moved {
-  from = aws_cloudwatch_metric_alarm.slow_statements
-  to   = module.slow_statements.aws_cloudwatch_metric_alarm.this
 }
 
 # The run queue's limit is computed from max_connections and the measured connections of the service and of a
@@ -327,15 +243,4 @@ module "database" {
     periods = local.contract.alarms.database.window_minutes
     missing = "missing"
   }
-}
-
-# Taken as they are, not made anew: one deploy later these go.
-moved {
-  from = aws_cloudwatch_metric_alarm.database["connections"]
-  to   = module.database["connections"].aws_cloudwatch_metric_alarm.this
-}
-
-moved {
-  from = aws_cloudwatch_metric_alarm.database["memory"]
-  to   = module.database["memory"].aws_cloudwatch_metric_alarm.this
 }

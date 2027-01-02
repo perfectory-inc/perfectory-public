@@ -11,11 +11,9 @@ on ai-server foundation-api sat at its memory cap for two weeks and was killed 6
 daemon stood at 379 of its 384 MiB on 2026-11-19. On AWS the sizes are Fargate's smallest, and the daemon's
 CPU grows with every lane's sensors.
 
-The channel hears an alarm and its end, not a deploy or a new alarm (contract alarms.not_running, alarms.route_reason):
-on 2026-11-27 the applies of #1770 and #1771 sent ALARM and OK to Slack for services that were running. The new
-services had no sample yet (missing counts as breaching for not-running), and every new alarm's own OK action
-fired as it left INSUFFICIENT_DATA. So not-running waits a window longer than a deploy's stop, and an OK is sent
-only by one EventBridge rule, after ALARM.
+The channel hears an alarm and its end, not a deploy or a new alarm (contract alarms.route_reason): on 2026-11-27 the
+applies of #1770 and #1771 sent ALARM and OK to Slack for services that were running, since every new alarm's own OK
+action fired as it left INSUFFICIENT_DATA. So an OK is sent only by one EventBridge rule, after ALARM.
 """
 
 import ast
@@ -63,38 +61,6 @@ class EveryProcessIsItsOwnService(unittest.TestCase):
         self.assertIn("local.dagster_processes", references(service["deployment_minimum_healthy_percent"]))
         self.assertIn("local.dagster_processes", references(service["deployment_maximum_percent"]))
 
-    def test_each_service_has_its_not_running_alarm_over_the_contracts_window_of_one_minute_periods(self):
-        alarm = alarms()["dagster_not_running"]
-        self.assertEqual((alarm["for_each"], alarm["told"]), ("${local.dagster.services}", "slack"))
-        watch = alarm["watch"]
-        self.assertIn("aws_ecs_service.dagster", references(watch["of"]["dimensions"]))
-        self.assertEqual((watch["of"]["period"], watch["periods"], watch["under"], watch["missing"]),
-                         (60, "${local.contract.alarms.not_running.window_minutes}", 1, "breaching"))
-        declared = aws_stack.contract()["alarms"]["not_running"]["window_minutes"]
-        # 2 min 22 s without a daemon task on 2026-11-27 (#1770's apply): the window must outlast it.
-        self.assertGreater(declared * 60, 142)
-
-
-class AFailingSensorIsNamed(unittest.TestCase):
-    # W136 2026-12-11: the lane incident sensor's ticks failed every minute for 11 hours and nothing said so.
-    def test_the_daemons_failed_tick_lines_are_counted_and_alarm_when_they_go_on_for_the_window(self):
-        declared = aws_stack.contract()["alarms"]["sensor_ticks_failing"]
-        counted = body("aws_cloudwatch_log_metric_filter.sensor_tick_failed")
-        self.assertEqual(counted["log_group_name"], "${aws_cloudwatch_log_group.dagster.name}")
-        # The line dagster/_daemon/sensor.py logs for each failed tick of any sensor.
-        self.assertEqual(counted["pattern"], '"Sensor daemon caught an error for sensor"')
-        [metric] = counted["metric_transformation"]
-        self.assertEqual((metric["name"], metric["namespace"], metric["value"], metric["default_value"]),
-                         ("${local.contract.alarms.sensor_ticks_failing.metric}",
-                          "${local.contract.alarms.sensor_ticks_failing.namespace}", "1", "0"))
-        watch = alarms()["sensor_ticks_failing"]["watch"]
-        self.assertEqual((watch["of"]["statistic"], watch["of"]["period"], watch["at_least"], watch["periods"]),
-                         ("Sum", 300, 1, "${local.contract.alarms.sensor_ticks_failing.window_minutes / 5}"))
-        self.assertEqual(references(watch["of"]["metric"]),
-                         ["aws_cloudwatch_log_metric_filter.sensor_tick_failed.metric_transformation[0].name"])
-        self.assertEqual(declared["window_minutes"] % 5, 0, "whole 5-minute periods")
-        self.assertGreaterEqual(declared["window_minutes"], 15, "longer than a code server's restart in a deploy")
-
 
 class AClosedEyeIsTold(unittest.TestCase):
     def test_each_sensor_that_judges_the_data_is_counted_by_the_line_it_writes_and_no_line_is_an_alarm(self):
@@ -126,9 +92,9 @@ class WhatSomeoneSentAndWeFailedIsTold(unittest.TestCase):
         self.assertRegex((shell / "run.rs").read_text(encoding="utf-8"), r"tracing_subscriber::fmt\(\)\s*\.json\(\)", "its fields stand under `fields`")
 
 
-class AServicesErrorLineIsTold(unittest.TestCase):
+class AServicesErrorLineIsCounted(unittest.TestCase):
     # 2026-12-23: a relay set events aside for days, one ERROR line each, and nothing said so.
-    def test_every_services_log_group_is_counted_and_one_line_alarms_under_the_services_name(self):
+    def test_every_services_log_group_is_counted_for_the_morning_and_none_alarms(self):
         counted = body("local.logged_errors")
         read = json.loads((aws_stack.PLATFORM / "config" / "reader-log-groups.v1.json").read_text(encoding="utf-8"))
         project = aws_stack.contract()["tags"]["project"]
@@ -146,10 +112,7 @@ class AServicesErrorLineIsTold(unittest.TestCase):
         filtered = body("aws_cloudwatch_log_metric_filter.logged_errors")
         self.assertEqual((filtered["for_each"], filtered["log_group_name"], filtered["pattern"]),
                          ("${local.logged_errors}", "${each.value.group}", "${each.value.pattern}"))
-        alarm = alarms()["logged_errors"]
-        self.assertEqual((alarm["for_each"], alarm["watch"]["at_least"], alarm["watch"]["periods"], alarm["watch"]["missing"]),
-                         ("${local.logged_errors}", 1, 1, "notBreaching"))
-        self.assertIn("each.key", alarm["name"])
+        self.assertNotIn("logged_errors", alarms())
 
 
 class AVisitorsBrokenScreenIsTold(unittest.TestCase):
@@ -168,11 +131,10 @@ class AVisitorsBrokenScreenIsTold(unittest.TestCase):
 
 
 class BothDatabasesAlarmOnWhatOnlyAPersonRaises(unittest.TestCase):
-    # RDS grows the disk alone; CPU, credits and latency wait for a class change, so both databases alarm on one list.
+    # RDS grows the disk alone; the rest waits for a person, so both databases alarm on one list.
     def test_both_stacks_alarm_on_every_signal_of_the_contract_s_one_list(self):
         load = aws_stack.contract()["alarms"]["database"]["load"]
-        self.assertEqual(set(load), {"storage-low", "cpu", "cpu-credits-charged", "read-latency", "write-latency",
-                                     "transaction-ids", "load", "disk-io-credits", "disk-throughput-credits"})
+        self.assertEqual(set(load), {"storage-low", "transaction-ids", "load"})
         for name, signal in load.items():
             self.assertLessEqual(signal["period_seconds"] * signal["periods"], 7 * 86400, name)
             self.assertIn(signal["operator"], ("GreaterThanThreshold", "LessThanThreshold"), name)

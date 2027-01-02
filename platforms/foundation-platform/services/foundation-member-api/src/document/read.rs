@@ -379,7 +379,7 @@ async fn finish(state: &AppState, taken: &Taken, again: bool, made: &Made) -> an
     Ok(())
 }
 
-/// Alarms from four fifths of what the machine may read in a day: an ERROR line does.
+/// Tells from four fifths of what the machine may read in a day: an ERROR line, which the morning message counts.
 async fn alarm(state: &AppState) -> sqlx::Result<()> {
     let read: i64 = sqlx::query_scalar(
         "SELECT coalesce(sum(r.pages), 0) FROM member.document_reading r JOIN member.document d USING (document_id) \

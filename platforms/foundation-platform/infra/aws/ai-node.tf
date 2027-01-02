@@ -109,19 +109,3 @@ module "ai_node_disk" {
     missing = "missing"
   }
 }
-
-# Taken as they are, not made anew: one deploy later these go.
-moved {
-  from = aws_cloudwatch_metric_alarm.ai_node_silent
-  to   = module.ai_node_silent.aws_cloudwatch_metric_alarm.this
-}
-
-moved {
-  from = aws_cloudwatch_metric_alarm.ai_node_disk["/"]
-  to   = module.ai_node_disk["/"].aws_cloudwatch_metric_alarm.this
-}
-
-moved {
-  from = aws_cloudwatch_metric_alarm.ai_node_disk["/data"]
-  to   = module.ai_node_disk["/data"].aws_cloudwatch_metric_alarm.this
-}

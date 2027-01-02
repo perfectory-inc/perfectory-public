@@ -195,9 +195,3 @@ module "backup_late" {
     missing = "breaching"
   }
 }
-
-# Taken as they are, not made anew: one deploy later these go.
-moved {
-  from = aws_cloudwatch_metric_alarm.backup_late
-  to   = module.backup_late.aws_cloudwatch_metric_alarm.this
-}

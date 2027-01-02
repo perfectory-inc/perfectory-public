@@ -106,7 +106,7 @@ impl Decider {
     }
 
     /// Decides the claims that can be while the service runs; one that fails is tried again at the next pass, and one that is
-    /// late is said once in an ERROR line, which the alarm counts.
+    /// late is said once in an ERROR line, which the morning message counts.
     pub async fn run(self) {
         let mut every = tokio::time::interval(EVERY);
         every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);

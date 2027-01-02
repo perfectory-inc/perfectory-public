@@ -82,9 +82,3 @@ module "nat_saturated" {
     missing  = "notBreaching"
   }
 }
-
-# Taken as they are, not made anew: one deploy later these go.
-moved {
-  from = aws_cloudwatch_metric_alarm.nat_saturated
-  to   = module.nat_saturated.aws_cloudwatch_metric_alarm.this
-}

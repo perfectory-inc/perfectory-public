@@ -18,7 +18,7 @@ const Line: z.ZodType<FaultLine> = z.strictObject({
   at: z.string().regex(SHAPE.at).optional(),
 });
 
-// What the alarm on the server's own faults looks for (infra/aws dagster.tf logged_errors): a visitor cannot ring it.
+// What the count of the server's own faults looks for (infra/aws dagster.tf logged_errors): a visitor cannot add to it.
 const RINGS = /ERROR|Error:/;
 
 const answer = (status: number) => new Response(null, { status });

@@ -176,17 +176,6 @@ module "identity_requests" {
   }
 }
 
-# Taken as they are, not made anew: one deploy later these go.
-moved {
-  from = aws_cloudwatch_metric_alarm.identity_requests["slow"]
-  to   = module.identity_requests["slow"].aws_cloudwatch_metric_alarm.this
-}
-
-moved {
-  from = aws_cloudwatch_metric_alarm.identity_requests["faults"]
-  to   = module.identity_requests["faults"].aws_cloudwatch_metric_alarm.this
-}
-
 # The master key encrypts Zitadel's secrets in its database; it can never change once the instance exists (Zitadel's
 # docs, Configure). This stack made the value once and can make no other: were it lost, Zitadel would start on a new one
 # without an error and read none of its secrets. A lost value is put back from its copy by hand; a restored database is

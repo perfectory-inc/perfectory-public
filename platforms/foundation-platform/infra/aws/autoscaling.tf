@@ -101,9 +101,3 @@ module "scaled_out" {
     missing = "notBreaching"
   }
 }
-
-# Taken as they are, not made anew: one deploy later these go.
-moved {
-  from = aws_cloudwatch_metric_alarm.scaled_out["perfectory-platform-gongzzang"]
-  to   = module.scaled_out["perfectory-platform-gongzzang"].aws_cloudwatch_metric_alarm.this
-}
